@@ -290,7 +290,8 @@ final class AppModel: ObservableObject {
     /// bus is actually reporting a live position.
     var canFollowLiveBus: Bool {
         if let journey = selectedJourney {
-            return journey.liveBusRide != nil && vehicles.contains { $0.isRealtime }
+            return LiveCapability.supports(journey, store: store)
+                && vehicles.contains { $0.isRealtime }
         }
         return !vehicles.isEmpty
     }
@@ -560,7 +561,7 @@ final class AppModel: ObservableObject {
     func previewJourney(_ journey: TransitJourney, refineWalking: Bool = true) {
         selectedJourney = journey
         selectedRoutePlan = nil
-        focusedLegID = journey.rideLegs.first { $0.mode?.isRoadTransit == true }?.id
+        focusedLegID = journey.rideLegs.first { LiveCapability.supports($0, store: store) }?.id
         routePlans = []
         directionsOverlay = makeOverlay(for: journey)
 
@@ -622,7 +623,7 @@ final class AppModel: ObservableObject {
     /// trip uses two lines).
     func focusLeg(_ leg: TransitJourneyLeg) {
         guard leg.kind == .ride,
-              leg.mode?.isRoadTransit == true,
+              LiveCapability.supports(leg, store: store),
               let routeIndex = leg.routeIndex,
               let direction = leg.direction else { return }
         focusedLegID = leg.id
@@ -694,12 +695,12 @@ final class AppModel: ObservableObject {
                 return leg
             }
         }
-        return journey.liveBusRide
+        return orderedRoadLegs(in: journey).first
     }
 
     /// Road legs of a journey, with the tapped leg promoted to the front.
     private func orderedRoadLegs(in journey: TransitJourney) -> [TransitJourneyLeg] {
-        var legs = journey.rideLegs.filter { $0.mode?.isRoadTransit == true }
+        var legs = journey.rideLegs.filter { LiveCapability.supports($0, store: store) }
         if let focusedLegID,
            let index = legs.firstIndex(where: { $0.id == focusedLegID }) {
             legs.insert(legs.remove(at: index), at: 0)
@@ -735,7 +736,8 @@ final class AppModel: ObservableObject {
             // shifting every leg would invent buses that never run. Those
             // journeys keep their scheduled times and still show the live ETA.
             guard journey.rideLegs.count == 1,
-                  let ride = journey.liveBusRide,
+                  let ride = journey.rideLegs.first,
+                  LiveCapability.supports(ride, store: store),
                   let scheduledDeparture = ride.departure else { return journey }
             let walkMinutes = journey.legs.first?.minutes ?? 0
             let walkReady = now.addingTimeInterval(TimeInterval(walkMinutes * 60))
@@ -768,8 +770,7 @@ final class AppModel: ObservableObject {
         boardingStopIndex: Int
     ) -> [LiveBusArrival] {
         guard let route = store.route(at: routeIndex),
-              route.mode.isRoadTransit,
-              route.agency == "ANM",
+              LiveCapability.supports(route),
               let snapshot = realtimeSnapshot,
               let boardingStop = store.stop(at: boardingStopIndex) else { return [] }
 
@@ -1162,7 +1163,7 @@ final class AppModel: ObservableObject {
             cancelLeaveNotification()
             return
         }
-        if let journey = selectedJourney, journey.liveBusRide == nil {
+        if let journey = selectedJourney, !LiveCapability.supports(journey, store: store) {
             return
         }
         // When a journey is previewed, follow the bus named in its live ETA;
@@ -1203,11 +1204,11 @@ final class AppModel: ObservableObject {
     /// Replaces the single pending "leave now / bus arriving" reminder with the
     /// latest live ETA. Called after every successful realtime poll.
     private func scheduleLeaveNotificationIfNeeded() {
-        guard isRiding, notificationsAuthorized else { return }
-        notificationCenter.removePendingNotificationRequests(withIdentifiers: [Self.leaveNotificationID])
-
-        guard let journey = selectedJourney,
+        guard isRiding, notificationsAuthorized,
+              let journey = selectedJourney,
+              LiveCapability.supports(journey, store: store),
               let live = liveArrival(forJourney: journey) else { return }
+        notificationCenter.removePendingNotificationRequests(withIdentifiers: [Self.leaveNotificationID])
 
         let leaveIn = live.leaveInMinutes ?? live.minutes
         let content = UNMutableNotificationContent()
@@ -1278,7 +1279,7 @@ final class AppModel: ObservableObject {
             return
         }
 
-        if route.mode.isRoadTransit && route.agency == "ANM" {
+        if LiveCapability.supports(route) {
             requestRealtimeIfNeeded()
         }
 
@@ -1333,7 +1334,7 @@ final class AppModel: ObservableObject {
 
         var result: [LiveVehicle] = []
 
-        if route.mode.isRoadTransit, route.agency == "ANM", let snapshot = realtimeSnapshot {
+        if LiveCapability.supports(route), let snapshot = realtimeSnapshot {
             let externalRouteID = route.id.hasPrefix("ANM:") ? String(route.id.dropFirst(4)) : route.id
             let onRoute = snapshot.vehicles.filter { $0.routeID == externalRouteID }
             for vehicle in onRoute where vehicle.direction == nil || vehicle.direction == direction.direction {
@@ -1385,7 +1386,7 @@ final class AppModel: ObservableObject {
 
         vehicles = result
 
-        if route.agency != "ANM" || !route.mode.isRoadTransit {
+        if !LiveCapability.supports(route) {
             feedStatus = .timetable
         } else if isFetchingRealtime && realtimeSnapshot == nil {
             feedStatus = .connecting
@@ -1409,11 +1410,11 @@ final class AppModel: ObservableObject {
         var seen = Set(vehicles.map(\.id))
         let now = Date()
 
-        for leg in journey.rideLegs where leg.mode?.isRoadTransit == true {
+        for leg in journey.rideLegs where LiveCapability.supports(leg, store: store) {
             guard let routeIndex = leg.routeIndex,
                   let direction = leg.direction,
                   let route = store.route(at: routeIndex),
-                  route.agency == "ANM" else { continue }
+                  LiveCapability.supports(route) else { continue }
 
             let externalRouteID = route.id.hasPrefix("ANM:")
                 ? String(route.id.dropFirst(4))

@@ -267,12 +267,6 @@ struct TransitJourney: Identifiable, Sendable {
         rideLegs.first
     }
 
-    /// The first leg that runs on the road network and can therefore carry a
-    /// live ANM vehicle. Rail, metro and funicular legs are schedule-only.
-    var liveBusRide: TransitJourneyLeg? {
-        rideLegs.first { $0.mode?.isRoadTransit == true }
-    }
-
     var totalText: String {
         if totalMinutes < 60 { return "\(totalMinutes) min" }
         let hours = totalMinutes / 60

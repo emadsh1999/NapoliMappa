@@ -27,7 +27,7 @@ exists. Step 1 is diagnostic only and makes no app change.
   marked frequency-based OSM data), support cross-operator transfers, and pass
   the acceptance case Campi Flegrei `40.8279,14.1893` → Centro Storico
   `40.8497,14.2563` through `SensibleRoutePolicy`.
-- [ ] **Step 6 — Live capability is bus-only.** Use one capability check so
+- [x] **Step 6 — Live capability is bus-only.** Use one capability check so
   live vehicles, countdowns, notifications and Live Activities are offered
   only for buses. Add a unit test.
 - [ ] **Step 7 — Saved places.** Persist `SavedPlace` in App Group
@@ -434,6 +434,48 @@ reported instead of being patched with invented dates.
   directory is missing.
 - Line 2 is schedule-only: it has no GTFS-Realtime feed and must never call
   BusOne.
+
+## Step 6 — One live-capability check
+
+### What changed
+
+- Added `Sources/Features/LiveCapability.swift`. The rule is now in one place:
+  `agency == "ANM"` and mode `bus` or `trolleybus`. Trams, metro, rail,
+  funiculars and every EAV/Trenitalia line are schedule-only.
+- Replaced every ad-hoc `mode.isRoadTransit && agency == "ANM"` test in
+  `AppModel` with `LiveCapability`:
+  - realtime polling for the selected line (`refresh`);
+  - live vehicles on the selected line (`rebuildVehicles`);
+  - live feed status / “LIVE” badge;
+  - live arrivals and countdowns (`liveArrivals`);
+  - journey vehicle overlays (`appendJourneyVehicles`);
+  - leg focus, road-leg ordering and live-bus selection;
+  - re-pricing of single-ride journeys;
+  - ride mode (`canFollowLiveBus`);
+  - local leave/arrival notifications.
+- Removed `TransitJourney.liveBusRide`, whose unchecked “first road leg” rule
+  could classify an EAV rail or Line 2 leg as live. `AppModel.liveBusRide(for:)`
+  now returns a capability-checked leg.
+- Step 9's Live Activity will use the same check when it is added.
+
+### Verification
+
+- `Tests/LiveCapabilityTests.swift`:
+  - ANM bus and trolleybus are live;
+  - ANM metro, rail, tram and funicular are not;
+  - EAV and Trenitalia buses/rail are not;
+  - bundled L2 route and an L2-only journey are not live;
+  - a bundled ANM bus route is live.
+- Full suite: **37 tests, 0 failures**. `xcodebuild … test` →
+  `** TEST SUCCEEDED **`.
+
+### Unverified
+
+- The feed was empty when checked, so this step proves the capability logic,
+  not that a specific ANM trolleybus is currently reporting. The bus/trolleybus
+  split can be tightened if BusOne later documents which vehicle types it
+  publishes.
+
 
 
 
