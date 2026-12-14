@@ -70,6 +70,9 @@ final class AppModel: ObservableObject {
     @Published var routePlans: [RoutePlan] = []
     @Published var selectedJourney: TransitJourney?
     @Published var selectedRoutePlan: RoutePlan?
+    /// The bus leg the rider last tapped, used to choose which live ETA and
+    /// vehicle the follow screen talks about when an itinerary has two buses.
+    @Published var focusedLegID: String?
     @Published var directionsOverlay: DirectionsOverlay?
     @Published var isPlanningDirections = false
     @Published var directionsError: String?
@@ -366,6 +369,7 @@ final class AppModel: ObservableObject {
     private func resetDirectionResults() {
         selectedJourney = nil
         selectedRoutePlan = nil
+        focusedLegID = nil
         transitJourneys = []
         scheduledTransitJourneys = []
         routePlans = []
@@ -482,6 +486,7 @@ final class AppModel: ObservableObject {
     func previewJourney(_ journey: TransitJourney, refineWalking: Bool = true) {
         selectedJourney = journey
         selectedRoutePlan = nil
+        focusedLegID = journey.rideLegs.first { $0.mode?.isRoadTransit == true }?.id
         routePlans = []
         directionsOverlay = makeOverlay(for: journey)
 
@@ -513,6 +518,7 @@ final class AppModel: ObservableObject {
     func selectRoutePlan(_ plan: RoutePlan, closeSheet: Bool = true) {
         selectedRoutePlan = plan
         selectedJourney = nil
+        focusedLegID = nil
         transitJourneys = []
 
         selectedRouteIndex = nil
@@ -542,8 +548,10 @@ final class AppModel: ObservableObject {
     /// trip uses two lines).
     func focusLeg(_ leg: TransitJourneyLeg) {
         guard leg.kind == .ride,
+              leg.mode?.isRoadTransit == true,
               let routeIndex = leg.routeIndex,
               let direction = leg.direction else { return }
+        focusedLegID = leg.id
         selectedRouteIndex = routeIndex
         selectedDirectionID = "\(routeIndex)-\(direction)"
         selectedStopIndex = leg.boardingStopIndex
@@ -580,7 +588,7 @@ final class AppModel: ObservableObject {
     /// Tries every road leg, so a live second bus is still reported when the
     /// first bus has no vehicle in the feed.
     func liveArrival(forJourney journey: TransitJourney) -> LiveBusArrival? {
-        for leg in journey.rideLegs where leg.mode?.isRoadTransit == true {
+        for leg in orderedRoadLegs(in: journey) {
             if let live = liveArrival(
                 for: leg,
                 notBefore: earliestCatch(for: leg, in: journey)
@@ -591,15 +599,25 @@ final class AppModel: ObservableObject {
         return nil
     }
 
-    /// The road leg the map should follow: the first one with live data,
-    /// otherwise the first road leg (which still shows the scheduled board).
+    /// The road leg the map should follow: the tapped leg first, then the
+    /// first one with live data, otherwise the first road leg.
     func liveBusRide(for journey: TransitJourney) -> TransitJourneyLeg? {
-        for leg in journey.rideLegs where leg.mode?.isRoadTransit == true {
+        for leg in orderedRoadLegs(in: journey) {
             if liveArrival(for: leg, notBefore: earliestCatch(for: leg, in: journey)) != nil {
                 return leg
             }
         }
         return journey.liveBusRide
+    }
+
+    /// Road legs of a journey, with the tapped leg promoted to the front.
+    private func orderedRoadLegs(in journey: TransitJourney) -> [TransitJourneyLeg] {
+        var legs = journey.rideLegs.filter { $0.mode?.isRoadTransit == true }
+        if let focusedLegID,
+           let index = legs.firstIndex(where: { $0.id == focusedLegID }) {
+            legs.insert(legs.remove(at: index), at: 0)
+        }
+        return legs
     }
 
     /// A bus can only be caught after the preceding walk/ride and close to its
@@ -840,6 +858,7 @@ final class AppModel: ObservableObject {
         routePlans = []
         selectedJourney = nil
         selectedRoutePlan = nil
+        focusedLegID = nil
         directionsOverlay = nil
         directionsError = nil
         journeyRouteIndex = nil
@@ -860,6 +879,7 @@ final class AppModel: ObservableObject {
         selectedDirectionID = nil
         selectedStopIndex = nil
         trackedDestinationIndex = nil
+        focusedLegID = nil
         realtimeSnapshot = nil
         feedStatus = .none
         resetRideState()
@@ -1054,6 +1074,7 @@ final class AppModel: ObservableObject {
         }
 
         rebuildVehicles(route: route, routeIndex: routeIndex, direction: direction, current: current)
+        appendJourneyVehicles()
         updateNextArrival(routeIndex: routeIndex, direction: direction, current: current)
 
         if ProcessInfo.processInfo.environment["DEMO_BOARD"] == "1",
@@ -1161,6 +1182,67 @@ final class AppModel: ObservableObject {
             feedStatus = .error
         } else {
             feedStatus = .timetable
+        }
+    }
+
+    /// Adds live vehicles for every ANM road leg of the selected journey, not
+    /// just the line currently highlighted. Each vehicle keeps its own
+    /// `routeIndex`, so the map tints it with that leg's colour and label.
+    ///
+    /// A bus that has already passed the rider's boarding stop is skipped: the
+    /// rider cannot catch it, so drawing it as "their" bus would be misleading.
+    private func appendJourneyVehicles() {
+        guard let journey = selectedJourney,
+              let snapshot = realtimeSnapshot else { return }
+
+        var seen = Set(vehicles.map(\.id))
+        let now = Date()
+
+        for leg in journey.rideLegs where leg.mode?.isRoadTransit == true {
+            guard let routeIndex = leg.routeIndex,
+                  let direction = leg.direction,
+                  let route = store.route(at: routeIndex),
+                  route.agency == "ANM" else { continue }
+
+            let externalRouteID = route.id.hasPrefix("ANM:")
+                ? String(route.id.dropFirst(4))
+                : route.id
+
+            for vehicle in snapshot.vehicles where vehicle.routeID == externalRouteID {
+                if let vehicleDirection = vehicle.direction, vehicleDirection != direction {
+                    continue
+                }
+                if let timestamp = vehicle.timestamp,
+                   now.timeIntervalSince(timestamp) > 120 {
+                    continue
+                }
+
+                let trip = vehicle.tripID.flatMap { store.trip(externalID: $0) }
+                if let trip,
+                   let boardingPosition = trip.stops.firstIndex(where: {
+                       $0.stopIndex == leg.boardingStopIndex
+                   }) {
+                    // The feed's current_stop_sequence is 1-based.
+                    if let sequence = vehicle.currentStopSequence,
+                       sequence - 1 > boardingPosition {
+                        continue
+                    }
+                }
+
+                let id = "live-\(vehicle.id)"
+                guard !seen.contains(id) else { continue }
+                seen.insert(id)
+                vehicles.append(LiveVehicle(
+                    id: id,
+                    coordinate: vehicle.coordinate,
+                    bearing: vehicle.bearing,
+                    routeIndex: routeIndex,
+                    direction: vehicle.direction ?? direction,
+                    trip: trip,
+                    label: vehicle.label,
+                    isRealtime: true
+                ))
+            }
         }
     }
 
