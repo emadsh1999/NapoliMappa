@@ -152,6 +152,79 @@ final class ANMRealtimeClient {
         let data = try Data(contentsOf: url)
         return try JSONDecoder().decode(Value.self, from: data)
     }
+
+    /// Logs how well the live feed joins to the bundled timetable.
+    ///
+    /// `trip_id` is the only key that can place a vehicle on a scheduled trip,
+    /// so this is the number that matters. `route_id` can only tint a vehicle
+    /// and label it with a line number, not compute an ETA at a stop.
+    static func logJoinStats(snapshot: ANMRealtimeSnapshot, store: TransitStore) {
+        let vehicles = snapshot.vehicles
+        guard !vehicles.isEmpty else {
+            print("[RT] join: 0 live vehicles in snapshot")
+            return
+        }
+
+        let knownRoutes = Set(store.routes.map { route -> String in
+            route.id.hasPrefix("ANM:") ? String(route.id.dropFirst(4)) : route.id
+        })
+
+        var tripMatched = 0
+        var routeOnly = 0
+        var unmatched = 0
+        var withoutTripID = 0
+        var tripUpdateMatched = 0
+        var tripUpdateTotal = 0
+
+        for vehicle in vehicles {
+            let routeKnown = knownRoutes.contains(vehicle.routeID)
+            let tripID = vehicle.tripID ?? ""
+
+            if tripID.isEmpty {
+                withoutTripID += 1
+                if routeKnown { routeOnly += 1 } else { unmatched += 1 }
+            } else if store.trip(externalID: tripID) != nil {
+                tripMatched += 1
+            } else if routeKnown {
+                routeOnly += 1
+            } else {
+                unmatched += 1
+            }
+        }
+
+        for tripID in snapshot.stopUpdates.keys {
+            tripUpdateTotal += 1
+            if store.trip(externalID: tripID) != nil {
+                tripUpdateMatched += 1
+            }
+        }
+
+        let percent = 100 * Double(tripMatched) / Double(vehicles.count)
+        let joinable = vehicles.count - withoutTripID
+        let joinablePercent = joinable > 0 ? 100 * Double(tripMatched) / Double(joinable) : 0
+        let updatePercent = tripUpdateTotal > 0
+            ? 100 * Double(tripUpdateMatched) / Double(tripUpdateTotal)
+            : 0
+
+        print(String(
+            format: "[RT] join: %d vehicles · trip_id matched %d (%.1f%%) · route_id only %d · unmatched %d · no trip_id %d",
+            vehicles.count,
+            tripMatched,
+            percent,
+            routeOnly,
+            unmatched,
+            withoutTripID
+        ))
+        print(String(
+            format: "[RT] join: joinable trip_id %.1f%% (%d/%d) · trip updates matched %.1f%% (%d/%d)",
+            joinablePercent,
+            tripMatched,
+            joinable,
+            updatePercent,
+            tripUpdateMatched,
+            tripUpdateTotal
+        ))
+    }
     #endif
 }
 

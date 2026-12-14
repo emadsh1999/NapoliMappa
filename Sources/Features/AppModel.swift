@@ -1220,6 +1220,9 @@ final class AppModel: ObservableObject {
                 self.realtimeSnapshot = snapshot
                 self.realtimeError = false
                 self.lastFeedUpdate = snapshot.fetchedAt
+                #if DEBUG
+                ANMRealtimeClient.logJoinStats(snapshot: snapshot, store: self.store)
+                #endif
                 self.rerankTransitJourneys()
             } catch {
                 self.realtimeError = true
