@@ -27,9 +27,15 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         NSLocationWhenInUseUsageDescription: "HowToGo uses your location to show your avatar on the map and to find nearby stops."
+        CFBundleURLTypes:
+          - CFBundleTypeRole: Editor
+            CFBundleURLName: com.emad.howtogo
+            CFBundleURLSchemes:
+              - howtogo
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.emad.howtogo
+        CODE_SIGN_ENTITLEMENTS: Support/HowToGo.entitlements
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor

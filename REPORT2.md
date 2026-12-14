@@ -30,7 +30,7 @@ exists. Step 1 is diagnostic only and makes no app change.
 - [x] **Step 6 — Live capability is bus-only.** Use one capability check so
   live vehicles, countdowns, notifications and Live Activities are offered
   only for buses. Add a unit test.
-- [ ] **Step 7 — Saved places.** Persist `SavedPlace` in App Group
+- [x] **Step 7 — Saved places.** Persist `SavedPlace` in App Group
   `group.com.emad.howtogo`; add save/rename/reorder/delete UI, chips, routing
   from saved places, and `howtogo://route?saved=<id>`. Add tests.
 - [ ] **Step 8 — Widgets.** Add WidgetKit small (map snapshot or nearest saved
@@ -476,7 +476,62 @@ reported instead of being patched with invented dates.
   split can be tightened if BusOne later documents which vehicle types it
   publishes.
 
+## Step 7 — Saved places, App Group and `howtogo://` links
 
+### What changed
 
+- Added `Sources/Models/SavedPlace.swift`:
+  - `SavedPlace` is `Codable`/`Sendable` and stores a display name, optional
+    subtitle, latitude/longitude and the stable GTFS `stopID`.
+  - Stop array indexes are never persisted: `routePlace(in:)` resolves the
+    current index from the GTFS id, and a stale id falls back to the saved
+    coordinate instead of losing the place.
+  - `SavedPlaceLink` parses `howtogo://route?saved=<id>` (host or `/route`
+    path) and builds the same URL.
+- Added `Sources/Data/SavedPlacesStore.swift`:
+  - JSON persistence in App Group `group.com.emad.howtogo`, key
+    `saved_places_v1`.
+  - add with duplicate protection (same stop id or within 20 m), rename,
+    reorder and delete; `reload()` for a shared-store refresh.
+  - If the App Group entitlement is unavailable (unsigned simulator build),
+    storage falls back to the app's own defaults so the app still works.
+- Added `Support/HowToGo.entitlements` with
+  `com.apple.security.application-groups = group.com.emad.howtogo` and set
+  `CODE_SIGN_ENTITLEMENTS` in `project.yml`.
+- Added `CFBundleURLTypes` for scheme `howtogo` in `project.yml`; XcodeGen
+  generated it into `Support/Info.plist`.
+- `AppModel` now mirrors the store into `@Published savedPlaces` and exposes
+  save/toggle/rename/delete/reorder, `route(to:)`, and `handleDeepLink(_:)`.
+  Routing goes through the existing `setDestination` flow, so transit, car,
+  walk and bike all work from a saved place.
+- Added `Sources/Features/SavedPlacesView.swift`:
+  - bookmark buttons on the searched-place and destination cards;
+  - horizontal saved-place chips on the empty map card;
+  - a saved-places sheet with tap-to-route, swipe-to-delete, Edit-mode
+    reordering and a rename alert.
+- `MapScreen` opens the saved-places sheet from a header bookmark button and
+  handles incoming URLs with `.onOpenURL`.
 
+### Verification
+
+- `Tests/SavedPlacesTests.swift`:
+  - App Group id and storage key are the documented ones;
+  - add is idempotent, rename trims whitespace, reorder and delete work;
+  - a second store instance reads the persisted list and order;
+  - a saved stop resolves the current fixture index and keeps the saved name;
+  - a stale stop id falls back to coordinates with no stop index;
+  - deep-link round trip works for both `howtogo://route?saved=…` and
+    `howtogo:///route?saved=…`, and rejects wrong schemes/hosts/missing ids.
+- Full suite: **42 tests, 0 failures**. `xcodebuild … test` →
+  `** TEST SUCCEEDED **`.
+
+### Unverified / manual signing
+
+- The App Group entitlement is declared, but this machine signs simulator
+  builds with `CODE_SIGNING_ALLOWED=NO`. Opening the shared container between
+  the app and a widget/watch target needs a signed build with the App Group
+  enabled in the Apple developer portal; the fallback defaults keep the app
+  usable either way.
+- The URL scheme was checked in the generated Info.plist and by the parser
+  tests. A simulator `simctl openurl` check is part of the final Step 11 pass.
 

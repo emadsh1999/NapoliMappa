@@ -39,6 +39,12 @@ struct MapScreen: View {
             .sheet(isPresented: $model.isShowingPicker) {
                 LinePickerView(model: model, store: model.store)
             }
+            .sheet(isPresented: $model.isShowingSavedPlaces) {
+                SavedPlacesView(model: model)
+            }
+            .onOpenURL { url in
+                model.handleDeepLink(url)
+            }
             .sheet(isPresented: $showDebugOffers) {
                 if let index = model.debugDestinationIndex {
                     NavigationStack {
@@ -73,6 +79,17 @@ struct MapScreen: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Search destination")
+
+            Button {
+                model.openSavedPlaces()
+            } label: {
+                Image(systemName: "bookmark.fill")
+                    .font(.caption.weight(.semibold))
+                    .frame(width: 38, height: 38)
+                    .background(.regularMaterial, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Saved places")
 
             Button {
                 model.recenterOnUser()
@@ -202,6 +219,18 @@ struct MapScreen: View {
 
                 Spacer(minLength: 4)
 
+                if let place = model.searchedPlace {
+                    Button {
+                        model.toggleSaved(place)
+                    } label: {
+                        Image(systemName: model.isSaved(place) ? "bookmark.fill" : "bookmark")
+                            .font(.title3)
+                            .foregroundStyle(model.isSaved(place) ? Color.accentColor : .secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(model.isSaved(place) ? "Remove saved place" : "Save place")
+                }
+
                 Button {
                     model.clearDestination()
                 } label: {
@@ -249,6 +278,18 @@ struct MapScreen: View {
                 }
 
                 Spacer(minLength: 4)
+
+                if let place = model.destinationPlace {
+                    Button {
+                        model.toggleSaved(place)
+                    } label: {
+                        Image(systemName: model.isSaved(place) ? "bookmark.fill" : "bookmark")
+                            .font(.title3)
+                            .foregroundStyle(model.isSaved(place) ? Color.accentColor : .secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(model.isSaved(place) ? "Remove saved place" : "Save place")
+                }
 
                 Button {
                     model.clearDestination()
@@ -460,6 +501,8 @@ struct MapScreen: View {
             Text("Search any place in Naples, then compare car, walk, bike and public transport. Live ANM buses show up when a bus is part of your trip.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+
+            SavedPlaceChips(model: model)
 
             Button {
                 model.openSearch()

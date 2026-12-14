@@ -45,6 +45,9 @@ final class AppModel: ObservableObject {
     let store: TransitStore
     let history = TravelHistory()
     let scorer = PreferenceScorer()
+    let savedPlacesStore: SavedPlacesStore
+    @Published private(set) var savedPlaces: [SavedPlace] = []
+    @Published var isShowingSavedPlaces = false
 
     var dataFreshness: TransitFreshness {
         TransitFreshness(generated: store.generated, serviceEnd: store.serviceEnd)
@@ -124,6 +127,12 @@ final class AppModel: ObservableObject {
 
     init(preview: Bool = false) {
         store = TransitStore.shared
+        let savedStore = SavedPlacesStore()
+        savedPlacesStore = savedStore
+        savedPlaces = savedStore.places
+        savedStore.onChange = { [weak self] places in
+            Task { @MainActor in self?.savedPlaces = places }
+        }
 
         if preview || ProcessInfo.processInfo.environment["DEMO_PREVIEW"] == "1" {
             configurePreview()
@@ -430,6 +439,70 @@ final class AppModel: ObservableObject {
         directionsRequestID = UUID()
         isShowingDirections = false
         clearSelection()
+    }
+
+    // MARK: - Saved places
+
+    private func savedStopID(for place: RoutePlace) -> String? {
+        guard let index = place.stopIndex else { return nil }
+        return store.stop(at: index)?.id
+    }
+
+    func savedPlace(matching place: RoutePlace) -> SavedPlace? {
+        savedPlacesStore.savedPlace(matching: place, stopID: savedStopID(for: place))
+    }
+
+    func isSaved(_ place: RoutePlace) -> Bool {
+        savedPlace(matching: place) != nil
+    }
+
+    func toggleSaved(_ place: RoutePlace) {
+        if let existing = savedPlace(matching: place) {
+            deleteSavedPlace(id: existing.id)
+        } else {
+            savedPlacesStore.add(place, stopID: savedStopID(for: place))
+        }
+    }
+
+    func renameSavedPlace(id: String, to name: String) {
+        savedPlacesStore.rename(id: id, to: name)
+    }
+
+    func deleteSavedPlace(id: String) {
+        savedPlacesStore.delete(id: id)
+    }
+
+    func moveSavedPlaces(from source: IndexSet, to destination: Int) {
+        savedPlacesStore.move(from: source, to: destination)
+    }
+
+    /// Routes to a saved place through the normal destination flow, so saved
+    /// stops also use their stable GTFS id after a feed refresh.
+    func route(to savedPlace: SavedPlace) {
+        isShowingSavedPlaces = false
+        let place = savedPlace.routePlace(in: store)
+        setDestination(place)
+        mapFocusToken += 1
+    }
+
+    func openSavedPlaces() {
+        isShowingPicker = false
+        isShowingPlanner = false
+        isShowingSearch = false
+        isShowingSavedPlaces = true
+    }
+
+    @discardableResult
+    func handleDeepLink(_ url: URL) -> Bool {
+        guard let id = SavedPlaceLink.savedPlaceID(from: url) else { return false }
+        guard let saved = savedPlaces.first(where: { $0.id == id }) else {
+            // Keep the link useful after a place was deleted: show the list
+            // instead of silently doing nothing.
+            openSavedPlaces()
+            return true
+        }
+        route(to: saved)
+        return true
     }
 
     private func resetDirectionResults() {

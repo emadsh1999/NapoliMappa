@@ -27,6 +27,12 @@ blue location dot, and the avatar gets tired while you wait.
   bundled feed are appended as secondary results. Picking a result pins it on
   the map and shows a place card with one **Directions** button, like a normal
   map app.
+- **Saved places** — bookmark a searched stop or address from the place card,
+  then rename, reorder or delete it from the saved-places sheet. Saved places
+  appear as chips on the map and route through the normal directions flow.
+  They are stored as JSON in App Group `group.com.emad.howtogo`, so widgets and
+  the watch can read the same list. The `howtogo://route?saved=<id>` deep link
+  opens directions to a saved place.
 - **Four travel modes** — car and walking use MapKit directions; bike reuses the
   walking geometry priced at ~15 km/h (MapKit has no cycling profile); transit
   uses the bundled GTFS timetable.
