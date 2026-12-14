@@ -24,11 +24,21 @@ final class LocationProvider: NSObject, CLLocationManagerDelegate {
         case .notDetermined:
             manager.requestWhenInUseAuthorization()
         case .authorizedWhenInUse, .authorizedAlways:
-            manager.startUpdatingLocation()
+            startUpdates()
         case .denied, .restricted:
             onAuthorization?(manager.authorizationStatus)
         @unknown default:
             break
+        }
+    }
+
+    private func startUpdates() {
+        manager.startUpdatingLocation()
+        // Widgets are refreshed when the rider has moved materially. The
+        // significant-change API is best effort: it only runs in the
+        // background when the app has the matching authorization.
+        if CLLocationManager.significantLocationChangeMonitoringAvailable() {
+            manager.startMonitoringSignificantLocationChanges()
         }
     }
 
@@ -44,7 +54,7 @@ final class LocationProvider: NSObject, CLLocationManagerDelegate {
         onAuthorization?(manager.authorizationStatus)
         switch manager.authorizationStatus {
         case .authorizedWhenInUse, .authorizedAlways:
-            manager.startUpdatingLocation()
+            startUpdates()
         default:
             break
         }

@@ -30,35 +30,8 @@ struct SavedPlace: Identifiable, Codable, Equatable, Sendable {
         self.stopID = stopID
     }
 
-    init(place: RoutePlace, stopID: String?) {
-        self.init(
-            name: place.name,
-            subtitle: place.subtitle,
-            latitude: place.coordinate.latitude,
-            longitude: place.coordinate.longitude,
-            stopID: stopID
-        )
-    }
-
     var coordinate: CLLocationCoordinate2D {
         CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
-    }
-
-    /// Rebuilds a route destination against the current bundle. A stale stop id
-    /// falls back to a coordinate search, so a saved place never disappears
-    /// when an operator changes its feed.
-    func routePlace(in store: TransitStore) -> RoutePlace {
-        let stopIndex = stopID.flatMap { id in
-            store.stops.firstIndex { $0.id == id }
-        }
-        return RoutePlace(
-            id: "saved-\(id)",
-            name: name,
-            subtitle: subtitle,
-            coordinate: coordinate,
-            stopIndex: stopIndex,
-            isTransitStop: stopIndex != nil
-        )
     }
 
     func matches(stopID otherStopID: String?, coordinate otherCoordinate: CLLocationCoordinate2D) -> Bool {
@@ -66,6 +39,23 @@ struct SavedPlace: Identifiable, Codable, Equatable, Sendable {
         let lhs = CLLocation(latitude: latitude, longitude: longitude)
         let rhs = CLLocation(latitude: otherCoordinate.latitude, longitude: otherCoordinate.longitude)
         return lhs.distance(from: rhs) <= 20
+    }
+}
+
+/// Widget-side selection. With no last-known location there is no honest
+/// "nearest" place, so the caller can show a generic saved place instead.
+enum SavedPlaceSelection {
+    static func nearest(
+        to coordinate: CLLocationCoordinate2D?,
+        in places: [SavedPlace]
+    ) -> SavedPlace? {
+        guard let coordinate else { return nil }
+        let origin = CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
+        return places.min {
+            let lhs = CLLocation(latitude: $0.latitude, longitude: $0.longitude)
+            let rhs = CLLocation(latitude: $1.latitude, longitude: $1.longitude)
+            return origin.distance(from: lhs) < origin.distance(from: rhs)
+        }
     }
 }
 

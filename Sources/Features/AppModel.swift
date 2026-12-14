@@ -2,6 +2,7 @@ import Foundation
 import Combine
 import CoreLocation
 import UserNotifications
+import WidgetKit
 
 enum LocationState: Equatable {
     case idle
@@ -131,7 +132,10 @@ final class AppModel: ObservableObject {
         savedPlacesStore = savedStore
         savedPlaces = savedStore.places
         savedStore.onChange = { [weak self] places in
-            Task { @MainActor in self?.savedPlaces = places }
+            Task { @MainActor in
+                self?.savedPlaces = places
+                WidgetCenter.shared.reloadTimelines(ofKind: SharedLocationStore.widgetKind)
+            }
         }
 
         if preview || ProcessInfo.processInfo.environment["DEMO_PREVIEW"] == "1" {
@@ -146,6 +150,9 @@ final class AppModel: ObservableObject {
                 guard let self else { return }
                 self.userCoordinate = location.coordinate
                 self.locationState = .live
+                if SharedLocationStore.record(location) {
+                    WidgetCenter.shared.reloadTimelines(ofKind: SharedLocationStore.widgetKind)
+                }
             }
         }
 

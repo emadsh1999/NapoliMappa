@@ -33,7 +33,7 @@ exists. Step 1 is diagnostic only and makes no app change.
 - [x] **Step 7 — Saved places.** Persist `SavedPlace` in App Group
   `group.com.emad.howtogo`; add save/rename/reorder/delete UI, chips, routing
   from saved places, and `howtogo://route?saved=<id>`. Add tests.
-- [ ] **Step 8 — Widgets.** Add WidgetKit small (map snapshot or nearest saved
+- [x] **Step 8 — Widgets.** Add WidgetKit small (map snapshot or nearest saved
   place) and medium (map + up to 3 saved-place buttons) widgets. Show only the
   last-known location, “Updated HH:mm”, a 15–30 minute timeline, and reload on
   save and significant location change.
@@ -534,4 +534,70 @@ reported instead of being patched with invented dates.
   usable either way.
 - The URL scheme was checked in the generated Info.plist and by the parser
   tests. A simulator `simctl openurl` check is part of the final Step 11 pass.
+
+## Step 8 — WidgetKit small and medium widgets
+
+### What changed
+
+- Added the `HowToGoWidgets` app-extension target
+  (`com.emad.howtogo.widgets`) with its own App Group entitlement and
+  WidgetKit `NSExtension`.
+- Added `WidgetExtension/HowToGoWidgets.swift`:
+  - **Small**: MapKit snapshot centered on the shared last-known location,
+    with the nearest saved place, or the first saved place when there is no
+    location yet; linked to that place with `howtogo://route?saved=<id>`.
+  - **Medium**: the same map with up to three saved-place `Link` buttons, each
+    deep-linking into route planning.
+  - Both show **“Updated HH:mm”** from the last-known fix, or “No location yet”
+    instead of pretending a new fix exists.
+  - Timeline policy `.after(now + 20 min)`, inside the requested 15–30 minute
+    window.
+- Added `Sources/Models/SavedPlaceStorage.swift` (shared JSON store) and
+  `Sources/Data/SharedLocationStore.swift`:
+  - stores only a last-known coordinate and its timestamp in the App Group;
+  - reports a significant move when the rider moves at least 100 m;
+  - exposes `timelineMinutes = 20` and widget kind.
+- Split the app-only `RoutePlace` bridge into
+  `Sources/Models/SavedPlace+Routing.swift`, so the widget target compiles only
+  the lightweight saved-place model instead of the transit store.
+- `AppModel` writes each location update to the shared store and calls
+  `WidgetCenter.reloadTimelines` on a save, delete, rename or reorder and after
+  a significant move.
+- `LocationProvider` starts Core Location’s significant-change monitoring when
+  available, in addition to normal updates. It is best effort under
+  when-in-use authorization.
+- The widget target includes only `WidgetExtension`, `SavedPlace`,
+  `SavedPlaceStorage` and `SharedLocationStore`; it has no BusOne/ANM client and
+  makes no realtime request.
+
+### Verification
+
+- `xcodebuild … test` builds and embeds
+  `HowToGo.app/PlugIns/HowToGoWidgets.appex`.
+- The built extension Info.plist contains
+  `NSExtensionPointIdentifier = com.apple.widgetkit-extension` and bundle id
+  `com.emad.howtogo.widgets`.
+- `Tests/WidgetDataTests.swift`:
+  - shared saved-place JSON round trip;
+  - last-known location writes its coordinate and timestamp;
+  - a move under 100 m does not trigger a reload, a larger move does;
+  - nearest-place selection follows the last-known location and is nil without
+    one;
+  - the timeline interval is between 15 and 30 minutes.
+- Full suite: **46 tests, 0 failures**. `xcodebuild … test` →
+  `** TEST SUCCEEDED **`.
+
+### Unverified / manual signing
+
+- Adding the widget from the Home Screen gallery and seeing its MapKit snapshot
+  needs a signed install with the App Group enabled in the developer portal.
+  The widget target builds and embeds, but the simulator test host runs with
+  `CODE_SIGNING_ALLOWED=NO`, so cross-process App Group reads are not proven
+  here.
+- The MapKit snapshot needs network access to Apple’s map service. When it
+  fails the widget falls back to a gradient; saved-place links and the
+  “Updated” text still render.
+- Significant-change monitoring in the background additionally needs the
+  matching always-authorization, which this app does not request. While the app
+  is running, the 100 m threshold still refreshes the widget.
 

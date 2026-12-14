@@ -33,6 +33,11 @@ blue location dot, and the avatar gets tired while you wait.
   They are stored as JSON in App Group `group.com.emad.howtogo`, so widgets and
   the watch can read the same list. The `howtogo://route?saved=<id>` deep link
   opens directions to a saved place.
+- **Home-screen widgets** — the small widget shows a MapKit snapshot with the
+  nearest saved place; the medium widget adds up to three saved-place buttons
+  that deep-link into directions. Widgets render only the app's last-known
+  location and saved places, show “Updated HH:mm”, and refresh every 20 minutes
+  or immediately after a save and a significant move. They never call BusOne.
 - **Four travel modes** — car and walking use MapKit directions; bike reuses the
   walking geometry priced at ~15 km/h (MapKit has no cycling profile); transit
   uses the bundled GTFS timetable.

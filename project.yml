@@ -41,6 +41,32 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"
+    dependencies:
+      - target: HowToGoWidgets
+        embed: true
+
+  HowToGoWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: WidgetExtension
+      - path: Sources/Models/SavedPlace.swift
+      - path: Sources/Models/SavedPlaceStorage.swift
+      - path: Sources/Data/SharedLocationStore.swift
+    info:
+      path: Support/HowToGoWidgets-Info.plist
+      properties:
+        CFBundleDisplayName: HowToGo Widgets
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.emad.howtogo.widgets
+        CODE_SIGN_ENTITLEMENTS: Support/HowToGoWidgets.entitlements
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SKIP_INSTALL: YES
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
 
   HowToGoTests:
     type: bundle.unit-test

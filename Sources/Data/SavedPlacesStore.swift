@@ -5,8 +5,8 @@ import CoreLocation
 /// `onChange` lets the app mirror the list into published state; the widgets
 /// read the same defaults directly.
 final class SavedPlacesStore {
-    static let appGroupID = "group.com.emad.howtogo"
-    static let storageKey = "saved_places_v1"
+    static let appGroupID = SavedPlaceStorage.appGroupID
+    static let storageKey = SavedPlaceStorage.storageKey
 
     private let defaults: UserDefaults
     private(set) var places: [SavedPlace] = []
@@ -21,7 +21,7 @@ final class SavedPlacesStore {
     /// available (for example an unsigned simulator build) the app still works
     /// with its own defaults; the widget then simply has nothing to show.
     static var sharedDefaults: UserDefaults {
-        UserDefaults(suiteName: appGroupID) ?? .standard
+        SavedPlaceStorage.sharedDefaults
     }
 
     @discardableResult
@@ -87,18 +87,11 @@ final class SavedPlacesStore {
     }
 
     private func load() {
-        guard let data = defaults.data(forKey: Self.storageKey),
-              let decoded = try? JSONDecoder().decode([SavedPlace].self, from: data) else {
-            places = []
-            return
-        }
-        places = decoded
+        places = SavedPlaceStorage.load(from: defaults)
     }
 
     private func commit() {
-        if let data = try? JSONEncoder().encode(places) {
-            defaults.set(data, forKey: Self.storageKey)
-        }
+        SavedPlaceStorage.save(places, to: defaults)
         onChange?(places)
     }
 }
