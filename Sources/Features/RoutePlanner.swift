@@ -1,0 +1,759 @@
+import Foundation
+import CoreLocation
+import MapKit
+
+// MARK: - Car / walk / bike routing (MapKit)
+
+enum MapKitRouteProvider {
+    enum RouteError: LocalizedError {
+        case unsupportedMode
+        case noRoute
+
+        var errorDescription: String? {
+            switch self {
+            case .unsupportedMode: return "This travel mode is not supported by the map."
+            case .noRoute: return "No route could be found."
+            }
+        }
+    }
+
+    static func plan(
+        from origin: CLLocationCoordinate2D,
+        to destination: CLLocationCoordinate2D,
+        mode: TravelMode
+    ) async throws -> RoutePlan {
+        guard let transportType = mode.mapKitType else { throw RouteError.unsupportedMode }
+
+        let request = MKDirections.Request()
+        request.source = MKMapItem(placemark: MKPlacemark(coordinate: origin))
+        request.destination = MKMapItem(placemark: MKPlacemark(coordinate: destination))
+        request.transportType = transportType
+        request.requestsAlternateRoutes = false
+
+        let response = try await MKDirections(request: request).calculate()
+        guard let route = response.routes.first else { throw RouteError.noRoute }
+
+        let coordinates = route.polyline.coordinates
+        // MapKit has no cycling profile. Reuse the walking geometry but price it
+        // at a normal city-bike speed (~15 km/h).
+        let durationSeconds = mode == .cycling ? route.distance / 4.2 : route.expectedTravelTime
+        let minutes = max(1, Int((durationSeconds / 60).rounded()))
+
+        let steps = route.steps.enumerated().map { index, step in
+            RouteStep(
+                id: index,
+                instruction: step.instructions.isEmpty ? "Continue" : step.instructions,
+                distanceMeters: step.distance,
+                symbol: symbol(for: step)
+            )
+        }
+
+        return RoutePlan(
+            id: "\(mode.rawValue)-\(coordinates.first?.latitude ?? 0)-\(coordinates.count)",
+            mode: mode,
+            distanceMeters: route.distance,
+            durationMinutes: minutes,
+            coordinates: coordinates,
+            steps: steps,
+            isEstimate: mode == .cycling
+        )
+    }
+
+    /// Walking street geometry for the access legs of a transit itinerary.
+    static func walkingPath(
+        from origin: CLLocationCoordinate2D,
+        to destination: CLLocationCoordinate2D
+    ) async -> [CLLocationCoordinate2D] {
+        let request = MKDirections.Request()
+        request.source = MKMapItem(placemark: MKPlacemark(coordinate: origin))
+        request.destination = MKMapItem(placemark: MKPlacemark(coordinate: destination))
+        request.transportType = .walking
+        request.requestsAlternateRoutes = false
+
+        if let response = try? await MKDirections(request: request).calculate(),
+           let route = response.routes.first {
+            let coordinates = route.polyline.coordinates
+            if coordinates.count >= 2 { return coordinates }
+        }
+        return [origin, destination]
+    }
+
+    private static func symbol(for step: MKRoute.Step) -> String {
+        let text = step.instructions.lowercased()
+        if text.contains("left") { return "arrow.turn.up.left" }
+        if text.contains("right") { return "arrow.turn.up.right" }
+        if text.contains("roundabout") { return "arrow.triangle.turn.up.right.circle" }
+        if text.contains("merge") || text.contains("ramp") { return "arrow.merge" }
+        if text.contains("arrive") || text.contains("destination") { return "flag.checkered" }
+        return "arrow.up"
+    }
+}
+
+extension MKPolyline {
+    var coordinates: [CLLocationCoordinate2D] {
+        guard pointCount > 0 else { return [] }
+        var result = [CLLocationCoordinate2D](repeating: kCLLocationCoordinate2DInvalid, count: pointCount)
+        getCoordinates(&result, range: NSRange(location: 0, length: pointCount))
+        return result.filter { CLLocationCoordinate2DIsValid($0) }
+    }
+}
+
+// MARK: - Public-transport journey planner
+
+enum TransitJourneyPlanner {
+    static let maxAccessDistance: CLLocationDistance = 1_200
+    static let maxAccessStops = 64
+    static let transferBuffer: Int = 120
+
+    /// A rider will not accept an itinerary that starts with an hour-long wait
+    /// or drags on for hours. These caps also stop the planner from surfacing a
+    /// night bus as a "next departure" in the middle of the day.
+    static let maxWaitMinutes = 60
+    static let maxTotalMinutes = 150
+
+    private static let walkingMetresPerMinute: Double = 80
+
+    static func plan(
+        store: TransitStore,
+        origin: CLLocationCoordinate2D,
+        destination: RoutePlace,
+        now: Date,
+        history: TravelHistory,
+        scorer: PreferenceScorer
+    ) -> [TransitJourney] {
+        // Start with normal walking access. If the door-to-door search finds
+        // nothing (a home on the edge of the city, a stop served only by a
+        // distant interchange), retry with a longer walk and finally with the
+        // nearest handful of stops regardless of distance. Google Maps does the
+        // same rather than saying "no public transport" outright.
+        let attempts: [(radius: CLLocationDistance, limit: Int)] = [
+            (maxAccessDistance, maxAccessStops),
+            (2_500, 48),
+            (.greatestFiniteMagnitude, 16)
+        ]
+
+        for attempt in attempts {
+            let originAccess = Array(
+                store.stops(near: origin, within: attempt.radius).prefix(attempt.limit)
+            )
+            let destinationAccess = Array(
+                store.stops(near: destination.coordinate, within: attempt.radius).prefix(attempt.limit)
+            )
+            guard !originAccess.isEmpty, !destinationAccess.isEmpty else { continue }
+
+            let journeys = planOnce(
+                store: store,
+                origin: origin,
+                destination: destination,
+                originAccess: originAccess,
+                destinationAccess: destinationAccess,
+                now: now,
+                history: history,
+                scorer: scorer
+            )
+            if !journeys.isEmpty { return journeys }
+        }
+        return []
+    }
+
+    private static func planOnce(
+        store: TransitStore,
+        origin: CLLocationCoordinate2D,
+        destination: RoutePlace,
+        originAccess: [(index: Int, distance: CLLocationDistance)],
+        destinationAccess: [(index: Int, distance: CLLocationDistance)],
+        now: Date,
+        history: TravelHistory,
+        scorer: PreferenceScorer
+    ) -> [TransitJourney] {
+        let mask = TransitClock.dayMask(for: now)
+        let seconds = TransitClock.secondsSinceMidnight(now)
+
+        var journeys: [TransitJourney] = []
+        journeys.append(contentsOf: directJourneys(
+            store: store,
+            origin: origin,
+            destination: destination.coordinate,
+            originAccess: originAccess,
+            destinationAccess: destinationAccess,
+            seconds: seconds,
+            mask: mask,
+            now: now
+        ))
+        journeys.append(contentsOf: transferJourneys(
+            store: store,
+            origin: origin,
+            destination: destination.coordinate,
+            originAccess: originAccess,
+            destinationAccess: destinationAccess,
+            seconds: seconds,
+            mask: mask,
+            now: now
+        ))
+        journeys.append(contentsOf: RaptorPlanner.plan(
+            store: store,
+            origin: origin,
+            destination: destination.coordinate,
+            originAccess: originAccess,
+            destinationAccess: destinationAccess,
+            seconds: seconds,
+            mask: mask,
+            now: now
+        ))
+
+        let deduped = deduplicated(journeys)
+        let pruned = pruned(deduped)
+        if ProcessInfo.processInfo.environment["DEBUG_PLAN"] == "1" {
+            print("[PLAN] access origin \(originAccess.count) dest \(destinationAccess.count), raw \(journeys.count), deduped \(deduped.count), pruned \(pruned.count)")
+            for journey in pruned.prefix(8) {
+                let lines = journey.rideLegs.map { $0.routeShortName ?? "?" }.joined(separator: "+")
+                print("[PLAN]   \(lines) \(journey.totalMinutes)m wait \(journey.waitMinutes) walk \(journey.walkMinutes) legs \(journey.legs.map { "\($0.kind.rawValue):\($0.minutes)" }.joined(separator: ","))")
+            }
+        }
+        return rank(
+            pruned,
+            store: store,
+            history: history,
+            scorer: scorer,
+            now: now,
+            destinationStopIndex: destination.stopIndex ?? store.nearestStopIndex(to: destination.coordinate)
+        )
+    }
+
+    /// Drops options that no rider would consider: departures almost an hour
+    /// away or itineraries that take far longer than crossing the city. There
+    /// is deliberately no "keep everything" fallback — a night bus six hours
+    /// from now is worse than telling the rider that no sensible trip exists.
+    private static func pruned(_ journeys: [TransitJourney]) -> [TransitJourney] {
+        let sensible = journeys.filter { journey in
+            journey.waitMinutes <= maxWaitMinutes
+                && journey.totalMinutes <= maxTotalMinutes
+                && journey.totalMinutes >= journey.walkMinutes
+        }
+        guard !sensible.isEmpty else { return [] }
+
+        return sensible.filter { candidate in
+            !sensible.contains { other in
+                other.id != candidate.id
+                    && other.transferCount < candidate.transferCount
+                    && other.totalMinutes <= candidate.totalMinutes
+            }
+        }
+    }
+
+    // MARK: Direct
+
+    private static func directJourneys(
+        store: TransitStore,
+        origin: CLLocationCoordinate2D,
+        destination: CLLocationCoordinate2D,
+        originAccess: [(index: Int, distance: CLLocationDistance)],
+        destinationAccess: [(index: Int, distance: CLLocationDistance)],
+        seconds: Int,
+        mask: Int,
+        now: Date
+    ) -> [TransitJourney] {
+        let destinationIndices = Set(destinationAccess.map(\.index))
+        var best: [String: TransitJourney] = [:]
+
+        for routeIndex in store.routes.indices {
+            guard store.serviceMask(routeIndex: routeIndex) & mask != 0 else { continue }
+            guard let route = store.route(at: routeIndex) else { continue }
+
+            for direction in store.directions(for: routeIndex) {
+                guard direction.stopIndices.contains(where: destinationIndices.contains) else { continue }
+
+                var positionByStop: [Int: Int] = [:]
+                for (position, stopIndex) in direction.stopIndices.enumerated() where positionByStop[stopIndex] == nil {
+                    positionByStop[stopIndex] = position
+                }
+
+                var bestOption: (journey: TransitJourney, minutes: Int)?
+
+                for alight in destinationAccess {
+                    guard let alightPosition = positionByStop[alight.index] else { continue }
+
+                    // Every nearby boarding stop before the alighting stop. The
+                    // nearest stop is not always served by the next full trip
+                    // (short-turn variants are common in Naples), so try the
+                    // candidates and keep the earliest arrival.
+                    let boardingCandidates = originAccess.filter { entry in
+                        guard let position = positionByStop[entry.index] else { return false }
+                        return position < alightPosition
+                    }
+                    guard !boardingCandidates.isEmpty else { continue }
+
+                    var bestPick: (
+                        boarding: (index: Int, distance: CLLocationDistance),
+                        ride: ScheduledRide,
+                        minutes: Int
+                    )?
+
+                    for boarding in boardingCandidates {
+                        let walkToBoarding = walkingMinutes(boarding.distance)
+                        guard let ride = store.nextRide(
+                            routeIndex: routeIndex,
+                            direction: direction.direction,
+                            boardingStopIndex: boarding.index,
+                            alightingStopIndex: alight.index,
+                            after: seconds + walkToBoarding * 60,
+                            mask: mask,
+                            maxWait: maxWaitMinutes * 60
+                        ) else { continue }
+
+                        let walkFromAlighting = walkingMinutes(alight.distance)
+                        let totalMinutes = max(
+                            1,
+                            Int((Double(ride.alighting.arrival - seconds) / 60).rounded()) + walkFromAlighting
+                        )
+                        guard totalMinutes <= maxTotalMinutes else { continue }
+
+                        if bestPick == nil || totalMinutes < bestPick!.minutes {
+                            bestPick = (boarding, ride, totalMinutes)
+                        }
+                    }
+
+                    guard let pick = bestPick else { continue }
+
+                    let ride = pick.ride
+                    let boarding = pick.boarding
+                    let walkToBoarding = walkingMinutes(boarding.distance)
+                    let rideMinutes = max(1, (ride.alighting.arrival - ride.boarding.arrival) / 60)
+                    let departure = TransitClock.date(secondsSinceMidnight: ride.boarding.arrival, on: now)
+                    let arrival = TransitClock.date(secondsSinceMidnight: ride.alighting.arrival, on: now)
+                    let walkFromAlighting = walkingMinutes(alight.distance)
+                    let totalMinutes = pick.minutes
+                    let waitMinutes = max(
+                        0,
+                        Int((Double(ride.boarding.arrival - seconds) / 60).rounded())
+                    )
+
+                    let boardStop = store.stop(at: boarding.index)
+                    let alightStop = store.stop(at: alight.index)
+                    let walkLeg = TransitJourneyLeg.walk(
+                        id: "walk-\(routeIndex)-\(direction.direction)-to",
+                        from: origin,
+                        to: boardStop?.coordinate ?? origin,
+                        minutes: walkToBoarding,
+                        title: "Walk to \(boardStop?.name ?? "the stop")"
+                    )
+                    let rideLeg = TransitJourneyLeg.ride(
+                        id: "ride-\(routeIndex)-\(direction.direction)-\(ride.trip.id)",
+                        routeIndex: routeIndex,
+                        direction: direction.direction,
+                        boardingStopIndex: boarding.index,
+                        alightingStopIndex: alight.index,
+                        departure: departure,
+                        arrival: arrival,
+                        minutes: rideMinutes,
+                        stopCount: max(0, ride.alightingPosition - ride.boardingPosition),
+                        routeShortName: route.shortName,
+                        headsign: direction.headsign,
+                        mode: route.mode,
+                        coordinates: store.segmentShape(
+                            routeIndex: routeIndex,
+                            direction: direction.direction,
+                            fromStopIndex: boarding.index,
+                            toStopIndex: alight.index
+                        )
+                    )
+                    let exitLeg = TransitJourneyLeg.walk(
+                        id: "walk-\(routeIndex)-\(direction.direction)-from",
+                        from: alightStop?.coordinate ?? destination,
+                        to: destination,
+                        minutes: walkFromAlighting,
+                        title: walkFromAlighting == 0 ? "You have arrived" : "Walk to destination"
+                    )
+
+                    let journey = TransitJourney(
+                        id: "direct-\(routeIndex)-\(direction.direction)-\(ride.trip.id)",
+                        legs: [walkLeg, rideLeg, exitLeg],
+                        // Door-to-door window: leave now, arrive after the ride
+                        // and the final walk.
+                        departure: now,
+                        arrival: now.addingTimeInterval(TimeInterval(totalMinutes * 60)),
+                        totalMinutes: totalMinutes,
+                        walkMinutes: walkToBoarding + walkFromAlighting,
+                        waitMinutes: waitMinutes,
+                        transferCount: 0,
+                        transfers: []
+                    )
+
+                    if bestOption == nil || totalMinutes < bestOption!.minutes {
+                        bestOption = (journey, totalMinutes)
+                    }
+                }
+
+                guard let option = bestOption else { continue }
+                let key = "\(routeIndex)-\(direction.direction)"
+                if let existing = best[key], existing.totalMinutes <= option.journey.totalMinutes { continue }
+                best[key] = option.journey
+            }
+        }
+
+        return Array(best.values)
+    }
+
+    // MARK: One transfer
+
+    private struct AccessBoarding {
+        let stopIndex: Int
+        let position: Int
+        let distance: CLLocationDistance
+    }
+
+    private struct AccessAlighting {
+        let stopIndex: Int
+        let position: Int
+        let distance: CLLocationDistance
+    }
+
+    private struct DirectionAccess {
+        let routeIndex: Int
+        let direction: RouteDirection
+        let boards: [AccessBoarding]
+        let alights: [AccessAlighting]
+        var bestDistance: CLLocationDistance {
+            min(boards.map(\.distance).min() ?? .greatestFiniteMagnitude, alights.map(\.distance).min() ?? .greatestFiniteMagnitude)
+        }
+    }
+
+    private static func transferJourneys(
+        store: TransitStore,
+        origin: CLLocationCoordinate2D,
+        destination: CLLocationCoordinate2D,
+        originAccess: [(index: Int, distance: CLLocationDistance)],
+        destinationAccess: [(index: Int, distance: CLLocationDistance)],
+        seconds: Int,
+        mask: Int,
+        now: Date
+    ) -> [TransitJourney] {
+        let originDistances = Dictionary(uniqueKeysWithValues: originAccess.map { ($0.index, $0.distance) })
+        let destinationDistances = Dictionary(uniqueKeysWithValues: destinationAccess.map { ($0.index, $0.distance) })
+
+        var originDirections: [DirectionAccess] = []
+        var destinationDirections: [DirectionAccess] = []
+
+        for routeIndex in store.routes.indices {
+            guard store.serviceMask(routeIndex: routeIndex) & mask != 0 else { continue }
+
+            for direction in store.directions(for: routeIndex) {
+                var boards: [AccessBoarding] = []
+                var alights: [AccessAlighting] = []
+                for (position, stopIndex) in direction.stopIndices.enumerated() {
+                    if let distance = originDistances[stopIndex] {
+                        boards.append(AccessBoarding(stopIndex: stopIndex, position: position, distance: distance))
+                    }
+                    if let distance = destinationDistances[stopIndex] {
+                        alights.append(AccessAlighting(stopIndex: stopIndex, position: position, distance: distance))
+                    }
+                }
+                if !boards.isEmpty {
+                    originDirections.append(DirectionAccess(routeIndex: routeIndex, direction: direction, boards: boards, alights: alights))
+                }
+                if !alights.isEmpty {
+                    destinationDirections.append(DirectionAccess(routeIndex: routeIndex, direction: direction, boards: boards, alights: alights))
+                }
+            }
+        }
+
+        originDirections.sort { $0.bestDistance < $1.bestDistance }
+        destinationDirections.sort { $0.bestDistance < $1.bestDistance }
+        originDirections = Array(originDirections.prefix(32))
+        destinationDirections = Array(destinationDirections.prefix(32))
+
+        var best: [String: TransitJourney] = [:]
+
+        for first in originDirections {
+            for second in destinationDirections where first.routeIndex != second.routeIndex {
+                let transferStops = Set(first.direction.stopIndices).intersection(second.direction.stopIndices)
+                guard !transferStops.isEmpty else { continue }
+
+                // Pick a handful of cheap transfer points rather than pricing
+                // every shared stop; the first leg choice is per stop anyway.
+                var candidates: [(stopIndex: Int, cost: CLLocationDistance)] = []
+                for stopIndex in transferStops {
+                    guard let firstPosition = first.direction.stopIndices.firstIndex(of: stopIndex),
+                          let secondPosition = second.direction.stopIndices.firstIndex(of: stopIndex) else { continue }
+                    let board = first.boards
+                        .filter { $0.position < firstPosition }
+                        .min { $0.distance < $1.distance }
+                    let alight = second.alights
+                        .filter { $0.position > secondPosition }
+                        .min { $0.distance < $1.distance }
+                    guard let board, let alight else { continue }
+                    candidates.append((stopIndex, board.distance + alight.distance))
+                }
+
+                for transfer in candidates.sorted(by: { $0.cost < $1.cost }).prefix(3) {
+                    guard let firstPosition = first.direction.stopIndices.firstIndex(of: transfer.stopIndex),
+                          let secondPosition = second.direction.stopIndices.firstIndex(of: transfer.stopIndex) else { continue }
+
+                    // The closest stop is not necessarily served by the trip
+                    // that also reaches the transfer point. Try the nearest few
+                    // boarding stops and keep the earliest arrival.
+                    var firstPick: (board: AccessBoarding, ride: ScheduledRide)?
+                    for board in first.boards
+                        .filter({ $0.position < firstPosition })
+                        .sorted(by: { $0.distance < $1.distance })
+                        .prefix(6) {
+                        let walkToBoarding = walkingMinutes(board.distance)
+                        guard let ride = store.nextRide(
+                            routeIndex: first.routeIndex,
+                            direction: first.direction.direction,
+                            boardingStopIndex: board.stopIndex,
+                            alightingStopIndex: transfer.stopIndex,
+                            after: seconds + walkToBoarding * 60,
+                            mask: mask,
+                            maxWait: maxWaitMinutes * 60
+                        ) else { continue }
+                        if firstPick == nil || ride.alighting.arrival < firstPick!.ride.alighting.arrival {
+                            firstPick = (board, ride)
+                        }
+                    }
+                    guard let firstPick else { continue }
+
+                    var secondPick: (alight: AccessAlighting, ride: ScheduledRide)?
+                    for alight in second.alights
+                        .filter({ $0.position > secondPosition })
+                        .sorted(by: { $0.distance < $1.distance })
+                        .prefix(6) {
+                        guard let ride = store.nextRide(
+                            routeIndex: second.routeIndex,
+                            direction: second.direction.direction,
+                            boardingStopIndex: transfer.stopIndex,
+                            alightingStopIndex: alight.stopIndex,
+                            after: firstPick.ride.alighting.arrival + transferBuffer,
+                            mask: mask,
+                            maxWait: maxWaitMinutes * 60
+                        ) else { continue }
+                        if secondPick == nil || ride.alighting.arrival < secondPick!.ride.alighting.arrival {
+                            secondPick = (alight, ride)
+                        }
+                    }
+                    guard let secondPick else { continue }
+
+                    let board = firstPick.board
+                    let firstRide = firstPick.ride
+                    let alight = secondPick.alight
+                    let secondRide = secondPick.ride
+                    let walkToBoarding = walkingMinutes(board.distance)
+                    let walkFromAlighting = walkingMinutes(alight.distance)
+                    let totalMinutes = max(
+                        1,
+                        Int((Double(secondRide.alighting.arrival - seconds) / 60).rounded()) + walkFromAlighting
+                    )
+                    guard totalMinutes <= maxTotalMinutes else { continue }
+
+                    let rideOneMinutes = firstRide.rideMinutes
+                    let rideTwoMinutes = secondRide.rideMinutes
+                    let departure = TransitClock.date(secondsSinceMidnight: firstRide.boarding.arrival, on: now)
+                    let transferArrival = TransitClock.date(secondsSinceMidnight: firstRide.alighting.arrival, on: now)
+                    let secondDeparture = TransitClock.date(secondsSinceMidnight: secondRide.boarding.arrival, on: now)
+                    let finalArrival = TransitClock.date(secondsSinceMidnight: secondRide.alighting.arrival, on: now)
+
+                    let firstRoute = store.route(at: first.routeIndex)
+                    let secondRoute = store.route(at: second.routeIndex)
+                    let boardStop = store.stop(at: board.stopIndex)
+                    let transferStop = store.stop(at: transfer.stopIndex)
+                    let alightStop = store.stop(at: alight.stopIndex)
+
+                    let legs: [TransitJourneyLeg] = [
+                        .walk(
+                            id: "walk-\(first.routeIndex)-\(first.direction.direction)-to",
+                            from: origin,
+                            to: boardStop?.coordinate ?? origin,
+                            minutes: walkToBoarding,
+                            title: "Walk to \(boardStop?.name ?? "the stop")"
+                        ),
+                        .ride(
+                            id: "ride-\(first.routeIndex)-\(firstRide.trip.id)",
+                            routeIndex: first.routeIndex,
+                            direction: first.direction.direction,
+                            boardingStopIndex: board.stopIndex,
+                            alightingStopIndex: transfer.stopIndex,
+                            departure: departure,
+                            arrival: transferArrival,
+                            minutes: rideOneMinutes,
+                            stopCount: max(0, firstRide.alightingPosition - firstRide.boardingPosition),
+                            routeShortName: firstRoute?.shortName ?? "?",
+                            headsign: first.direction.headsign,
+                            mode: firstRoute?.mode ?? .bus,
+                            coordinates: store.segmentShape(
+                                routeIndex: first.routeIndex,
+                                direction: first.direction.direction,
+                                fromStopIndex: board.stopIndex,
+                                toStopIndex: transfer.stopIndex
+                            )
+                        ),
+                        .walk(
+                            id: "walk-transfer-\(transfer.stopIndex)",
+                            from: transferStop?.coordinate ?? origin,
+                            to: transferStop?.coordinate ?? origin,
+                            minutes: max(1, transferBuffer / 60),
+                            title: "Transfer at \(transferStop?.name ?? "the stop")",
+                            detail: "Wait for \(secondRoute?.shortName ?? "the next line")"
+                        ),
+                        .ride(
+                            id: "ride-\(second.routeIndex)-\(secondRide.trip.id)",
+                            routeIndex: second.routeIndex,
+                            direction: second.direction.direction,
+                            boardingStopIndex: transfer.stopIndex,
+                            alightingStopIndex: alight.stopIndex,
+                            departure: secondDeparture,
+                            arrival: finalArrival,
+                            minutes: rideTwoMinutes,
+                            stopCount: max(0, secondRide.alightingPosition - secondRide.boardingPosition),
+                            routeShortName: secondRoute?.shortName ?? "?",
+                            headsign: second.direction.headsign,
+                            mode: secondRoute?.mode ?? .bus,
+                            coordinates: store.segmentShape(
+                                routeIndex: second.routeIndex,
+                                direction: second.direction.direction,
+                                fromStopIndex: transfer.stopIndex,
+                                toStopIndex: alight.stopIndex
+                            )
+                        ),
+                        .walk(
+                            id: "walk-\(second.routeIndex)-\(second.direction.direction)-from",
+                            from: alightStop?.coordinate ?? destination,
+                            to: destination,
+                            minutes: walkFromAlighting,
+                            title: walkFromAlighting == 0 ? "You have arrived" : "Walk to destination"
+                        ),
+                    ]
+
+                    let waitMinutes = max(
+                        0,
+                        Int((Double(firstRide.boarding.arrival - seconds) / 60).rounded())
+                    ) + max(
+                        0,
+                        Int((Double(secondRide.boarding.arrival - firstRide.alighting.arrival) / 60).rounded())
+                    )
+
+                    let journey = TransitJourney(
+                        id: "transfer-\(first.routeIndex)-\(first.direction.direction)-\(second.routeIndex)-\(second.direction.direction)-\(transfer.stopIndex)",
+                        legs: legs,
+                        departure: now,
+                        arrival: now.addingTimeInterval(TimeInterval(totalMinutes * 60)),
+                        totalMinutes: totalMinutes,
+                        walkMinutes: walkToBoarding + walkFromAlighting,
+                        waitMinutes: waitMinutes,
+                        transferCount: 1,
+                        transfers: [(secondRoute?.shortName ?? "?", transferStop?.name ?? "the stop")]
+                    )
+
+                    if let existing = best[journey.id], existing.totalMinutes <= journey.totalMinutes { continue }
+                    best[journey.id] = journey
+                }
+            }
+        }
+
+        return Array(best.values)
+    }
+
+    // MARK: Ranking
+
+    private static func deduplicated(_ journeys: [TransitJourney]) -> [TransitJourney] {
+        var best: [String: TransitJourney] = [:]
+        for journey in journeys {
+            // Boarding at a different stop, or changing at a different stop on
+            // the same pair of lines, is not a different offer. Keep the
+            // quickest option for each line sequence and final alighting stop.
+            let rides = journey.rideLegs
+            let signature = rides.enumerated().map { index, leg -> String in
+                let route = "\(leg.routeIndex ?? -1)-\(leg.direction ?? -1)"
+                if index == rides.count - 1 {
+                    return "\(route)-\(leg.alightingStopIndex ?? -1)"
+                }
+                return route
+            }.joined(separator: "|")
+            if let existing = best[signature], existing.totalMinutes <= journey.totalMinutes { continue }
+            best[signature] = journey
+        }
+        return Array(best.values)
+    }
+
+    static func rank(
+        _ journeys: [TransitJourney],
+        store: TransitStore,
+        history: TravelHistory,
+        scorer: PreferenceScorer,
+        now: Date,
+        destinationStopIndex: Int?
+    ) -> [TransitJourney] {
+        guard !journeys.isEmpty else { return [] }
+
+        let fastestID = journeys.min { $0.totalMinutes < $1.totalMinutes }?.id
+
+        let calendar = TransitClock.calendar
+        let hour = calendar.component(.hour, from: now)
+        let weekday = calendar.component(.weekday, from: now)
+        let weekend = weekday == 1 || weekday == 7
+        let destinationStopID = destinationStopIndex.flatMap { store.stop(at: $0)?.id } ?? ""
+
+        var scored: [TransitJourney] = journeys.map { journey in
+            let primary = journey.primaryRide
+            let routeID = primary?.routeIndex.flatMap { store.route(at: $0)?.id } ?? ""
+            let mode = primary?.mode?.rawValue ?? TransitMode.bus.rawValue
+            let features = PreferenceFeatures(
+                hour: hour,
+                isWeekend: weekend,
+                modeAffinity: history.modeAffinity(mode: mode, hour: hour, weekend: weekend),
+                routeAffinity: history.routeAffinity(routeID: routeID, hour: hour, weekend: weekend),
+                stopAffinity: history.stopAffinity(stopID: destinationStopID, hour: hour, weekend: weekend),
+                familiarity: history.familiarity,
+                waitMinutes: Double(journey.waitMinutes),
+                rideMinutes: Double(journey.rideLegs.reduce(0) { $0 + $1.minutes }),
+                walkMinutes: Double(journey.walkMinutes),
+                transfers: Double(journey.transferCount),
+                recency: history.recency(routeID: routeID)
+            )
+            return journey.ranking(score: scorer.score(features), isFastest: false, isRecommended: false)
+        }
+
+        let recommendedID = scored.max { lhs, rhs in
+            if abs(lhs.score - rhs.score) > 0.0001 { return lhs.score < rhs.score }
+            return lhs.totalMinutes > rhs.totalMinutes
+        }?.id
+
+        scored = scored.map { journey in
+            journey.ranking(
+                score: journey.score,
+                isFastest: journey.id == fastestID,
+                isRecommended: journey.id == recommendedID
+            )
+        }
+
+        // The shortest travel time is always the first offer. The remaining
+        // options are personalised by the Core ML preference model.
+        let fastest = scored.filter { $0.id == fastestID }
+        var rest = scored.filter { $0.id != fastestID }
+        rest.sort { lhs, rhs in
+            if abs(lhs.score - rhs.score) > 0.0001 { return lhs.score > rhs.score }
+            return lhs.totalMinutes < rhs.totalMinutes
+        }
+
+        // Google-style list: a couple of departure variants per line sequence,
+        // then other lines, rather than eight copies of the same ride.
+        var result: [TransitJourney] = []
+        var perSequence: [String: Int] = [:]
+        for journey in fastest + rest {
+            let sequence = journey.rideLegs
+                .map { "\($0.routeIndex ?? -1)-\($0.direction ?? -1)" }
+                .joined(separator: "|")
+            let seen = perSequence[sequence, default: 0]
+            if seen >= 2 { continue }
+            perSequence[sequence] = seen + 1
+            result.append(journey)
+            if result.count == 6 { break }
+        }
+        return result
+    }
+
+    // MARK: Helpers
+
+    static func walkingMinutes(_ meters: CLLocationDistance) -> Int {
+        max(0, Int((meters / walkingMetresPerMinute).rounded()))
+    }
+}

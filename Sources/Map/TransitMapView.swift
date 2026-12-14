@@ -1,0 +1,401 @@
+import SwiftUI
+import MapKit
+import CoreLocation
+
+struct TransitMapView: UIViewRepresentable {
+    @ObservedObject var model: AppModel
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    func makeUIView(context: Context) -> MKMapView {
+        context.coordinator.makeMapView()
+    }
+
+    func updateUIView(_ mapView: MKMapView, context: Context) {
+        context.coordinator.update(with: model)
+    }
+
+    final class Coordinator: NSObject, MKMapViewDelegate {
+        private let mapView = MKMapView()
+        private let naplesCenter = CLLocationCoordinate2D(latitude: 40.8442, longitude: 14.2585)
+
+        private var personAnnotation: PersonAnnotation?
+        private weak var personView: PersonAnnotationView?
+        private var personTired = false
+        private var personRiding = false
+
+        private var stopAnnotation: StopAnnotation?
+        private var destinationAnnotation: StopAnnotation?
+
+        private var vehicleAnnotations: [String: VehicleAnnotation] = [:]
+        private var focusVehicleID: String?
+        private var isRiding = false
+
+        private var routePolyline: MKPolyline?
+        private var drawnDirectionID: String?
+        private var didCenterOnUser = false
+        private var lastRecenterToken = 0
+
+        private var directionsPolylines: [MKPolyline] = []
+        private var drawnOverlayID: String?
+        private var overlayStyles: [ObjectIdentifier: OverlayStyle] = [:]
+        private var lastFocusToken = 0
+
+        func makeMapView() -> MKMapView {
+            mapView.delegate = self
+            mapView.showsUserLocation = false
+            mapView.pointOfInterestFilter = .excludingAll
+            mapView.showsCompass = true
+            mapView.isRotateEnabled = false
+            mapView.setRegion(
+                MKCoordinateRegion(center: naplesCenter, latitudinalMeters: 5000, longitudinalMeters: 5000),
+                animated: false
+            )
+
+            return mapView
+        }
+
+        func update(with model: AppModel) {
+            updatePerson(model)
+
+            focusVehicleID = model.focusVehicleID
+            isRiding = model.isRiding
+
+            updateStop(model.selectedStop)
+            updateDestination(place: model.pinnedPlace, trackedStop: model.trackedDestination)
+            updateRoute(direction: model.selectedDirection, autoFit: model.directionsOverlay == nil)
+            updateDirectionsOverlay(model.directionsOverlay)
+            syncVehicles(model: model)
+
+            if model.mapFocusToken != lastFocusToken {
+                lastFocusToken = model.mapFocusToken
+                if let overlay = model.directionsOverlay {
+                    var coordinates = overlay.allCoordinates
+                    if model.selectedJourney != nil {
+                        coordinates.append(contentsOf: model.vehicles.map(\.coordinate))
+                    }
+                    fit(coordinates)
+                } else if let place = model.pinnedPlace {
+                    fit([place.coordinate])
+                }
+            }
+
+            if model.isRiding,
+               let focusVehicleID,
+               let annotation = vehicleAnnotations[focusVehicleID] {
+                follow(annotation.coordinate)
+            } else if model.recenterToken != lastRecenterToken {
+                lastRecenterToken = model.recenterToken
+                if let user = model.userCoordinate {
+                    didCenterOnUser = true
+                    mapView.setRegion(
+                        MKCoordinateRegion(center: user, latitudinalMeters: 2500, longitudinalMeters: 2500),
+                        animated: true
+                    )
+                }
+            } else if let user = model.userCoordinate,
+                      !didCenterOnUser,
+                      model.selectedDirection == nil,
+                      model.directionsOverlay == nil,
+                      model.pinnedPlace == nil {
+                didCenterOnUser = true
+                mapView.setRegion(
+                    MKCoordinateRegion(center: user, latitudinalMeters: 2500, longitudinalMeters: 2500),
+                    animated: true
+                )
+            }
+        }
+
+        // MARK: - Content
+
+        private func updatePerson(_ model: AppModel) {
+            personTired = model.avatarTired
+            personRiding = model.isRiding
+
+            guard let coordinate = model.userCoordinate else {
+                if let personAnnotation {
+                    mapView.removeAnnotation(personAnnotation)
+                }
+                personAnnotation = nil
+                personView = nil
+                return
+            }
+
+            if let personAnnotation {
+                personAnnotation.coordinate = coordinate
+            } else {
+                let annotation = PersonAnnotation(coordinate: coordinate)
+                personAnnotation = annotation
+                mapView.addAnnotation(annotation)
+            }
+
+            personView?.setTired(model.avatarTired)
+            personView?.setRiding(model.isRiding)
+            personView?.isHidden = model.isRiding
+        }
+
+        private func updateStop(_ stop: Stop?) {
+            updateMarker(
+                &stopAnnotation,
+                coordinate: stop?.coordinate,
+                title: stop?.name,
+                isDestination: false
+            )
+        }
+
+        private func updateDestination(place: RoutePlace?, trackedStop: Stop?) {
+            if let place {
+                updateMarker(
+                    &destinationAnnotation,
+                    coordinate: place.coordinate,
+                    title: place.name,
+                    isDestination: true
+                )
+            } else {
+                updateMarker(
+                    &destinationAnnotation,
+                    coordinate: trackedStop?.coordinate,
+                    title: trackedStop?.name,
+                    isDestination: true
+                )
+            }
+        }
+
+        private func updateMarker(
+            _ marker: inout StopAnnotation?,
+            coordinate: CLLocationCoordinate2D?,
+            title: String?,
+            isDestination: Bool
+        ) {
+            guard let coordinate else {
+                if let existing = marker {
+                    mapView.removeAnnotation(existing)
+                }
+                marker = nil
+                return
+            }
+
+            if let existing = marker {
+                existing.coordinate = coordinate
+                existing.title = title
+            } else {
+                let annotation = StopAnnotation(
+                    coordinate: coordinate,
+                    title: title ?? "Stop",
+                    isDestination: isDestination
+                )
+                marker = annotation
+                mapView.addAnnotation(annotation)
+            }
+        }
+
+        private func updateRoute(direction: RouteDirection?, autoFit: Bool) {
+            guard let direction else {
+                if let routePolyline {
+                    mapView.removeOverlay(routePolyline)
+                }
+                routePolyline = nil
+                drawnDirectionID = nil
+                return
+            }
+
+            guard direction.id != drawnDirectionID else { return }
+            if let routePolyline {
+                mapView.removeOverlay(routePolyline)
+            }
+            drawnDirectionID = direction.id
+
+            guard direction.shape.count > 1 else { return }
+            var coordinates = direction.shape
+            let polyline = MKPolyline(coordinates: &coordinates, count: coordinates.count)
+            routePolyline = polyline
+            mapView.addOverlay(polyline)
+
+            guard autoFit else { return }
+            mapView.setVisibleMapRect(
+                polyline.boundingMapRect,
+                edgePadding: UIEdgeInsets(top: 110, left: 36, bottom: 300, right: 36),
+                animated: true
+            )
+        }
+
+        private func updateDirectionsOverlay(_ overlay: DirectionsOverlay?) {
+            guard let overlay else {
+                clearDirectionsOverlay()
+                return
+            }
+            guard overlay.id != drawnOverlayID else { return }
+
+            clearDirectionsOverlay()
+            drawnOverlayID = overlay.id
+
+            var allCoordinates: [CLLocationCoordinate2D] = []
+            for segment in overlay.segments {
+                guard segment.coordinates.count >= 2 else { continue }
+                var coordinates = segment.coordinates
+                let polyline = MKPolyline(coordinates: &coordinates, count: coordinates.count)
+                overlayStyles[ObjectIdentifier(polyline)] = segment.style
+                directionsPolylines.append(polyline)
+                mapView.addOverlay(polyline)
+                allCoordinates.append(contentsOf: coordinates)
+            }
+
+            fit(allCoordinates)
+        }
+
+        private func clearDirectionsOverlay() {
+            for polyline in directionsPolylines {
+                overlayStyles.removeValue(forKey: ObjectIdentifier(polyline))
+                mapView.removeOverlay(polyline)
+            }
+            directionsPolylines.removeAll()
+            drawnOverlayID = nil
+        }
+
+        private func fit(_ coordinates: [CLLocationCoordinate2D]) {
+            guard !coordinates.isEmpty else { return }
+
+            if coordinates.count == 1, let only = coordinates.first {
+                mapView.setRegion(
+                    MKCoordinateRegion(center: only, latitudinalMeters: 1_600, longitudinalMeters: 1_600),
+                    animated: true
+                )
+                return
+            }
+
+            var rect = MKMapRect.null
+            for coordinate in coordinates {
+                let point = MKMapPoint(coordinate)
+                rect = rect.union(MKMapRect(x: point.x, y: point.y, width: 0, height: 0))
+            }
+            guard !rect.isNull else { return }
+
+            if rect.size.width < 400 || rect.size.height < 400 {
+                rect = rect.insetBy(dx: -400, dy: -400)
+            }
+            mapView.setVisibleMapRect(
+                rect,
+                edgePadding: UIEdgeInsets(top: 130, left: 40, bottom: 330, right: 40),
+                animated: true
+            )
+        }
+
+        private func syncVehicles(model: AppModel) {
+            let liveIDs = Set(model.vehicles.map(\.id))
+
+            let staleIDs = vehicleAnnotations.keys.filter { !liveIDs.contains($0) }
+            for id in staleIDs {
+                if let annotation = vehicleAnnotations.removeValue(forKey: id) {
+                    mapView.removeAnnotation(annotation)
+                }
+            }
+
+            for vehicle in model.vehicles {
+                if let annotation = vehicleAnnotations[vehicle.id] {
+                    annotation.coordinate = vehicle.coordinate
+                } else if let route = model.store.route(at: vehicle.routeIndex) {
+                    let annotation = VehicleAnnotation(
+                        vehicleID: vehicle.id,
+                        coordinate: vehicle.coordinate,
+                        mode: route.mode,
+                        routeShortName: route.shortName,
+                        isRealtime: vehicle.isRealtime
+                    )
+                    vehicleAnnotations[vehicle.id] = annotation
+                    mapView.addAnnotation(annotation)
+                }
+            }
+
+            refreshVehicleHighlight()
+        }
+
+        private func refreshVehicleHighlight() {
+            for (id, annotation) in vehicleAnnotations {
+                let view = mapView.view(for: annotation) as? VehicleAnnotationView
+                view?.setHighlightedAsRider(isRiding && id == focusVehicleID)
+            }
+        }
+
+        private func follow(_ coordinate: CLLocationCoordinate2D) {
+            var region = mapView.region
+            region.center = coordinate
+            region.span = MKCoordinateSpan(latitudeDelta: 0.006, longitudeDelta: 0.006)
+            mapView.setRegion(region, animated: true)
+        }
+
+        // MARK: - MKMapViewDelegate
+
+        func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
+            if let person = annotation as? PersonAnnotation {
+                let view = (mapView.dequeueReusableAnnotationView(withIdentifier: PersonAnnotationView.reuseIdentifier) as? PersonAnnotationView)
+                    ?? PersonAnnotationView(annotation: person, reuseIdentifier: PersonAnnotationView.reuseIdentifier)
+                view.annotation = person
+                view.setTired(personTired)
+                view.setRiding(personRiding)
+                view.isHidden = personRiding
+                view.displayPriority = .required
+                view.zPriority = .max
+                personView = view
+                return view
+            }
+
+            if let stop = annotation as? StopAnnotation {
+                let view = (mapView.dequeueReusableAnnotationView(withIdentifier: "StopAnnotationView") as? MKMarkerAnnotationView)
+                    ?? MKMarkerAnnotationView(annotation: stop, reuseIdentifier: "StopAnnotationView")
+                view.annotation = stop
+                view.markerTintColor = stop.isDestination ? .systemGreen : .systemOrange
+                view.glyphImage = UIImage(systemName: stop.isDestination ? "flag.checkered" : "figure.wave")
+                view.displayPriority = .required
+                view.zPriority = .defaultUnselected
+                return view
+            }
+
+            if let vehicle = annotation as? VehicleAnnotation {
+                let view = (mapView.dequeueReusableAnnotationView(withIdentifier: VehicleAnnotationView.reuseIdentifier) as? VehicleAnnotationView)
+                    ?? VehicleAnnotationView(annotation: vehicle, reuseIdentifier: VehicleAnnotationView.reuseIdentifier)
+                view.annotation = vehicle
+                view.configure(mode: vehicle.mode, routeShortName: vehicle.routeShortName, isRealtime: vehicle.isRealtime)
+                view.setHighlightedAsRider(isRiding && vehicle.vehicleID == focusVehicleID)
+                view.displayPriority = .required
+                view.zPriority = .defaultUnselected
+                return view
+            }
+
+            return nil
+        }
+
+        func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
+            if let polyline = overlay as? MKPolyline {
+                let renderer = MKPolylineRenderer(polyline: polyline)
+
+                if let style = overlayStyles[ObjectIdentifier(polyline)] {
+                    switch style {
+                    case .car:
+                        renderer.strokeColor = UIColor.systemBlue.withAlphaComponent(0.9)
+                        renderer.lineWidth = 6
+                    case .walking:
+                        renderer.strokeColor = UIColor.systemGray.withAlphaComponent(0.9)
+                        renderer.lineWidth = 5
+                        renderer.lineDashPattern = [2, 7]
+                    case .cycling:
+                        renderer.strokeColor = UIColor.systemGreen.withAlphaComponent(0.9)
+                        renderer.lineWidth = 6
+                    case .transit:
+                        renderer.strokeColor = UIColor.systemIndigo.withAlphaComponent(0.9)
+                        renderer.lineWidth = 6
+                    }
+                } else {
+                    renderer.strokeColor = UIColor.systemBlue.withAlphaComponent(0.55)
+                    renderer.lineWidth = 4
+                }
+
+                renderer.lineCap = .round
+                renderer.lineJoin = .round
+                return renderer
+            }
+            return MKOverlayRenderer(overlay: overlay)
+        }
+    }
+}

@@ -1,0 +1,374 @@
+#!/usr/bin/env python3
+"""Build a compact transit JSON for Napoli Mappa from ANM + EAV GTFS feeds.
+
+- keeps only stops/trips inside the comune di Napoli bounding box
+- keeps three service profiles: weekday, Saturday, Sunday
+- prunes each trip to its stops inside the box
+- includes shape geometry so vehicle avatars can follow streets
+- emits Resources/napoli_transit.json (bundled with the app)
+
+Usage: python3 scripts/build_transit_data.py
+"""
+
+import csv
+import datetime
+import json
+import math
+import os
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+FEED_DIR = os.path.join(ROOT, "GTFS")
+OUT_PATH = os.path.join(ROOT, "Resources", "napoli_transit.json")
+
+# Comune di Napoli, generously padded to include the whole municipality.
+BBOX = (40.78, 14.13, 40.92, 14.42)
+
+MODE_BY_ROUTE_TYPE = {
+    0: "tram",
+    1: "metro",
+    2: "rail",
+    3: "bus",
+    7: "funicular",
+    11: "trolleybus",
+}
+
+# bit 1 = weekday (Mon-Fri), bit 2 = Saturday, bit 4 = Sunday
+WEEKDAY_BITS = {0: 1, 1: 1, 2: 1, 3: 1, 4: 1, 5: 2, 6: 4}
+
+
+def read_csv(path):
+    with open(path, encoding="utf-8-sig", newline="") as handle:
+        yield from csv.DictReader(handle)
+
+
+def in_box(lat, lon):
+    return BBOX[0] <= lat <= BBOX[2] and BBOX[1] <= lon <= BBOX[3]
+
+
+def parse_time(value):
+    if not value:
+        return None
+    parts = value.strip().split(":")
+    if len(parts) != 3:
+        return None
+    hours, minutes, seconds = (int(part) for part in parts)
+    return hours * 3600 + minutes * 60 + seconds
+
+
+def representative_dates():
+    today = datetime.date.today()
+    dates = {}
+    for bit, target in ((1, 0), (2, 5), (4, 6)):  # Monday, Saturday, Sunday
+        offset = (target - today.weekday()) % 7
+        dates[bit] = (today + datetime.timedelta(days=offset)).strftime("%Y%m%d")
+    return dates
+
+
+def active_services_by_date(feed_dir, dates):
+    """service_id -> bitmask of the representative dates it runs on."""
+    masks = {}
+    calendar_dates = os.path.join(feed_dir, "calendar_dates.txt")
+    if os.path.exists(calendar_dates):
+        for row in read_csv(calendar_dates):
+            bit = next((b for b, d in dates.items() if d == row["date"]), None)
+            if bit is None:
+                continue
+            service = row["service_id"]
+            masks.setdefault(service, 0)
+            if row["exception_type"] == "1":
+                masks[service] |= bit
+            elif row["exception_type"] == "2":
+                masks[service] &= ~bit
+
+    calendar = os.path.join(feed_dir, "calendar.txt")
+    if os.path.exists(calendar):
+        for row in read_csv(calendar):
+            service = row["service_id"]
+            masks.setdefault(service, 0)
+            start = row["start_date"]
+            end = row["end_date"]
+            for bit, date in dates.items():
+                if not (start <= date <= end):
+                    continue
+                weekday_index = datetime.datetime.strptime(date, "%Y%m%d").weekday()
+                key = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"][weekday_index]
+                if row.get(key) == "1":
+                    masks[service] |= bit
+    return masks
+
+
+def nearest_shape_index(stop_lat, stop_lon, points):
+    best_index = -1
+    best_distance = float("inf")
+    cos_lat = math.cos(math.radians(stop_lat))
+    for index, (lat, lon) in enumerate(points):
+        dlat = lat - stop_lat
+        dlon = (lon - stop_lon) * cos_lat
+        distance = dlat * dlat + dlon * dlon
+        if distance < best_distance:
+            best_distance = distance
+            best_index = index
+    # Roughly 500 m; beyond that, fall back to straight lines at runtime.
+    if best_index >= 0 and math.sqrt(best_distance) > 0.0045:
+        return -1
+    return best_index
+
+
+def build_feed(name, feed_dir, dates):
+    stops = {}
+    for row in read_csv(os.path.join(feed_dir, "stops.txt")):
+        try:
+            lat = float(row["stop_lat"])
+            lon = float(row["stop_lon"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        location_type = row.get("location_type", "") or "0"
+        if location_type not in ("0", "1"):
+            continue
+        if not in_box(lat, lon):
+            continue
+        stops[row["stop_id"]] = {
+            "key": f"{name}:{row['stop_id']}",
+            "name": row["stop_name"].strip(),
+            "lat": lat,
+            "lon": lon,
+        }
+
+    routes = {}
+    for row in read_csv(os.path.join(feed_dir, "routes.txt")):
+        mode = MODE_BY_ROUTE_TYPE.get(int(row["route_type"]))
+        if mode is None:
+            continue
+        routes[row["route_id"]] = {
+            "key": f"{name}:{row['route_id']}",
+            "short": (row.get("route_short_name") or row["route_id"]).strip(),
+            "long": (row.get("route_long_name") or "").strip(),
+            "mode": mode,
+            "color": (row.get("route_color") or "").strip(),
+            "agency": name,
+        }
+
+    trips = {}
+    for row in read_csv(os.path.join(feed_dir, "trips.txt")):
+        trips[row["trip_id"]] = {
+            "route_id": row["route_id"],
+            "service_id": row["service_id"],
+            "direction": int(row.get("direction_id") or 0),
+            "headsign": (row.get("trip_headsign") or "").strip(),
+            "shape_id": (row.get("shape_id") or "").strip(),
+        }
+
+    stop_times = {}
+    for row in read_csv(os.path.join(feed_dir, "stop_times.txt")):
+        stop = stops.get(row["stop_id"])
+        if stop is None:
+            continue
+        arrival = parse_time(row.get("arrival_time")) or parse_time(row.get("departure_time"))
+        if arrival is None:
+            continue
+        stop_times.setdefault(row["trip_id"], []).append(
+            (int(row["stop_sequence"]), row["stop_id"], arrival)
+        )
+
+    shapes = {}
+    shape_path = os.path.join(feed_dir, "shapes.txt")
+    if os.path.exists(shape_path):
+        raw_shapes = {}
+        for row in read_csv(shape_path):
+            raw_shapes.setdefault(row["shape_id"], []).append(
+                (int(row["shape_pt_sequence"]), float(row["shape_pt_lat"]), float(row["shape_pt_lon"]))
+            )
+        for shape_id, points in raw_shapes.items():
+            points.sort()
+            shapes[shape_id] = [(lat, lon) for _, lat, lon in points]
+
+    service_masks = active_services_by_date(feed_dir, dates)
+
+    kept_routes = set()
+    kept_trips = {}
+
+    for trip_id, trip in trips.items():
+        route = routes.get(trip["route_id"])
+        if route is None:
+            continue
+        stops_for_trip = stop_times.get(trip_id)
+        if not stops_for_trip:
+            continue
+        mask = service_masks.get(trip["service_id"], 0)
+        if mask == 0:
+            continue
+        stops_for_trip.sort()
+        inside = [(seq, stop_id, arrival) for seq, stop_id, arrival in stops_for_trip if stop_id in stops]
+        if len(inside) < 2:
+            continue
+        kept_routes.add(trip["route_id"])
+        kept_trips[trip_id] = (trip, inside, mask)
+
+    # Drop any route that only had marginal trips after filtering.
+    kept_trips = {
+        trip_id: data
+        for trip_id, data in kept_trips.items()
+        if data[0]["route_id"] in kept_routes
+    }
+
+    return {
+        "name": name,
+        "stops": stops,
+        "routes": routes,
+        "trips": kept_trips,
+        "shapes": shapes,
+    }
+
+
+def main():
+    dates = representative_dates()
+    feeds = []
+    for name, directory in (("ANM", "anm"), ("EAV", "eav")):
+        path = os.path.join(FEED_DIR, directory)
+        if not os.path.isdir(path):
+            sys.exit(f"Missing feed directory: {path}. Run scripts/fetch_feeds.sh first.")
+        print(f"→ reading {name} feed…")
+        feeds.append(build_feed(name, path, dates))
+
+    # Global dedupe of stops, routes and shapes.
+    stop_index = {}
+    route_index = {}
+    shape_index = {}
+    headsign_index = {}
+
+    out_stops = []
+    out_routes = []
+    out_headsigns = []
+    out_shapes = []
+    out_trips = []
+
+    # First pass: stops used by kept trips, and routes.
+    used_stops = set()
+    for feed in feeds:
+        for trip, inside, _mask in feed["trips"].values():
+            for _seq, stop_id, _arrival in inside:
+                used_stops.add(stop_id)
+
+    for feed in feeds:
+        prefix = feed["name"]
+        for stop_id, stop in sorted(feed["stops"].items()):
+            if stop_id not in used_stops:
+                continue
+            stop_index[f"{prefix}:{stop_id}"] = len(out_stops)
+            out_stops.append([
+                stop["key"],
+                stop["name"],
+                round(stop["lat"], 5),
+                round(stop["lon"], 5),
+            ])
+
+    # Route ids and shape ids only for trips that survived.
+    used_routes = set()
+    used_shapes = set()
+    for feed in feeds:
+        for trip, _inside, _mask in feed["trips"].values():
+            used_routes.add(trip["route_id"])
+            if trip["shape_id"] in feed["shapes"]:
+                used_shapes.add((feed["name"], trip["shape_id"]))
+
+    for feed in feeds:
+        prefix = feed["name"]
+        for route_id, route in sorted(feed["routes"].items()):
+            if route_id not in used_routes:
+                continue
+            route_index[f"{prefix}:{route_id}"] = len(out_routes)
+            out_routes.append([
+                route["key"],
+                route["short"],
+                route["long"],
+                route["mode"],
+                route["color"],
+                route["agency"],
+            ])
+
+    for feed in feeds:
+        prefix = feed["name"]
+        for shape_id, points in sorted(feed["shapes"].items()):
+            if (prefix, shape_id) not in used_shapes:
+                continue
+            shape_index[(prefix, shape_id)] = len(out_shapes)
+            # 5 decimals ≈ 1 m, plenty for a city map.
+            out_shapes.append([[round(lat, 5), round(lon, 5)] for lat, lon in points])
+
+    # Map (shape, stop) -> nearest shape point once per pair.
+    pair_cache = {}
+    for feed in feeds:
+        prefix = feed["name"]
+        for trip, inside, _mask in feed["trips"].values():
+            shape_key = (prefix, trip["shape_id"])
+            points = feed["shapes"].get(trip["shape_id"])
+            if not points:
+                continue
+            for _seq, stop_id, _arrival in inside:
+                pair = (shape_key, stop_id)
+                if pair in pair_cache:
+                    continue
+                stop = feed["stops"][stop_id]
+                pair_cache[pair] = nearest_shape_index(stop["lat"], stop["lon"], points)
+
+    # Trips.
+    for feed in feeds:
+        prefix = feed["name"]
+        for trip_id, (trip, inside, mask) in sorted(feed["trips"].items()):
+            route_key = f"{prefix}:{trip['route_id']}"
+            if route_key not in route_index:
+                continue
+            shape_key = (prefix, trip["shape_id"])
+            shape_id = shape_index.get(shape_key, -1)
+
+            stop_entries = []
+            for _seq, stop_id, arrival in inside:
+                stop_key = f"{prefix}:{stop_id}"
+                if stop_key not in stop_index:
+                    continue
+                shape_point = pair_cache.get((shape_key, stop_id), -1) if shape_id >= 0 else -1
+                stop_entries.append([stop_index[stop_key], arrival, shape_point])
+
+            if len(stop_entries) < 2:
+                continue
+
+            headsign = trip["headsign"] or feed["routes"][trip["route_id"]]["long"]
+            if headsign not in headsign_index:
+                headsign_index[headsign] = len(out_headsigns)
+                out_headsigns.append(headsign)
+
+            out_trips.append([
+                route_index[route_key],
+                trip["direction"],
+                headsign_index[headsign],
+                shape_id,
+                mask,
+                stop_entries,
+                trip_id,
+            ])
+
+    payload = {
+        "generated": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "city": "Napoli",
+        "profile_dates": {str(bit): date for bit, date in dates.items()},
+        "bbox": list(BBOX),
+        "stops": out_stops,
+        "routes": out_routes,
+        "headsigns": out_headsigns,
+        "shapes": out_shapes,
+        "trips": out_trips,
+    }
+
+    os.makedirs(os.path.dirname(OUT_PATH), exist_ok=True)
+    with open(OUT_PATH, "w", encoding="utf-8") as handle:
+        json.dump(payload, handle, ensure_ascii=False, separators=(",", ":"))
+
+    size_mb = os.path.getsize(OUT_PATH) / (1024 * 1024)
+    print(f"→ {len(out_stops)} stops, {len(out_routes)} routes, {len(out_trips)} trips, "
+          f"{len(out_shapes)} shapes")
+    print(f"→ wrote {OUT_PATH} ({size_mb:.1f} MB)")
+
+
+if __name__ == "__main__":
+    main()

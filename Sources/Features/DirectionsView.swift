@@ -1,0 +1,554 @@
+import SwiftUI
+import MapKit
+import CoreLocation
+
+// MARK: - Mode picker
+
+struct TravelModePicker: View {
+    let selection: TravelMode
+    let onSelect: (TravelMode) -> Void
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(TravelMode.allCases) { mode in
+                Button {
+                    onSelect(mode)
+                } label: {
+                    VStack(spacing: 4) {
+                        Image(systemName: mode.symbol)
+                            .font(.system(size: 17, weight: .semibold))
+                        Text(mode.title)
+                            .font(.caption2.weight(.semibold))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 7)
+                    .foregroundStyle(selection == mode ? Color.white : Color.primary)
+                    .background(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(selection == mode ? Color.accentColor : Color.clear)
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(mode.title)
+            }
+        }
+        .padding(4)
+        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+}
+
+// MARK: - Directions sheet
+
+struct DirectionsView: View {
+    @ObservedObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                if let destination = model.destinationPlace {
+                    destinationStrip(destination)
+                    modeStrip
+                    Divider()
+                    results
+                } else {
+                    ContentUnavailableView(
+                        "Choose a destination",
+                        systemImage: "mappin.and.ellipse",
+                        description: Text("Search for a place to see directions.")
+                    )
+                }
+            }
+            .background(Color(.systemGroupedBackground))
+            .navigationTitle("Directions")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { model.closeDirections() }
+                }
+            }
+        }
+    }
+
+    // MARK: Destination + modes
+
+    private func destinationStrip(_ destination: RoutePlace) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "mappin.circle.fill")
+                .font(.title3)
+                .foregroundStyle(.green)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(destination.name)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                Text(destination.subtitle ?? "Destination")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 4)
+
+            Button("Change") {
+                model.changeDestination()
+            }
+            .font(.caption.weight(.semibold))
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+    }
+
+    private var modeStrip: some View {
+        TravelModePicker(selection: model.directionsMode) { mode in
+            model.setDirectionsMode(mode)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+    }
+
+    // MARK: Results
+
+    @ViewBuilder
+    private var results: some View {
+        if model.isPlanningDirections {
+            VStack(spacing: 14) {
+                ProgressView()
+                Text("Finding the best routes…")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if let error = model.directionsError {
+            ContentUnavailableView(
+                "No route found",
+                systemImage: "exclamationmark.triangle",
+                description: Text(error)
+            )
+        } else if model.directionsMode == .transit {
+            transitResults
+        } else {
+            routeResults
+        }
+    }
+
+    private var transitResults: some View {
+        ScrollView {
+            LazyVStack(spacing: 12) {
+                if model.transitJourneys.isEmpty {
+                    ContentUnavailableView(
+                        "No public transport route",
+                        systemImage: "bus",
+                        description: Text("Nothing sensible runs in the next hour. Try a car, a walk or a bike.")
+                    )
+                    .padding(.top, 30)
+                } else {
+                    HStack(spacing: 6) {
+                        Image(systemName: "sparkles")
+                        Text("Fastest first, then ranked by your trips.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 4)
+
+                    ForEach(model.transitJourneys) { journey in
+                        TransitJourneyRow(
+                            model: model,
+                            journey: journey,
+                            isSelected: model.selectedJourney?.id == journey.id,
+                            onSelect: { model.selectJourney(journey) }
+                        )
+                    }
+                }
+            }
+            .padding(16)
+        }
+    }
+
+    private var routeResults: some View {
+        ScrollView {
+            VStack(spacing: 12) {
+                if let plan = model.bestRoutePlan {
+                    Button {
+                        model.selectRoutePlan(plan)
+                    } label: {
+                        RoutePlanCard(plan: plan, mode: model.directionsMode, isSelected: true)
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    ContentUnavailableView(
+                        "No route found",
+                        systemImage: model.directionsMode.symbol,
+                        description: Text("Try another destination.")
+                    )
+                    .padding(.top, 30)
+                }
+            }
+            .padding(16)
+        }
+    }
+}
+
+// MARK: - Transit journey row
+
+struct TransitJourneyRow: View {
+    @ObservedObject var model: AppModel
+    let journey: TransitJourney
+    let isSelected: Bool
+    let onSelect: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(Self.timeFormatter.string(from: journey.departure))
+                    .font(.headline)
+                Text("→")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Text(Self.timeFormatter.string(from: journey.arrival))
+                    .font(.headline)
+
+                Text(journey.totalText)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+
+                Spacer(minLength: 4)
+
+                HStack(spacing: 4) {
+                    if journey.isFastest {
+                        badge("Fastest", color: .green)
+                    }
+                    if journey.isRecommended {
+                        badge("For you", color: .accentColor)
+                    }
+                }
+            }
+
+            HStack(spacing: 6) {
+                ForEach(journey.rideLegs) { leg in
+                    routeBadge(leg)
+                    if leg.id != journey.rideLegs.last?.id {
+                        Image(systemName: "arrow.right")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                if journey.transferCount > 0 {
+                    Text("· \(journey.transferCount) transfer\(journey.transferCount == 1 ? "" : "s")")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            HStack(spacing: 12) {
+                Label("\(journey.walkMinutes) min walk", systemImage: "figure.walk")
+                Label("\(journey.waitMinutes) min wait", systemImage: "clock")
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+
+            if let live = model.liveArrival(forJourney: journey) {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(Color.green)
+                        .frame(width: 6, height: 6)
+                    Text("LIVE \(live.routeShortName)")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(.green)
+                    Text("· vehicle \(live.vehicleLabel ?? "—") in \(live.minutes) min at \(live.boardingStopName)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            } else if !isSelected,
+                      let ride = journey.primaryRide,
+                      let departure = ride.departure {
+                Text("Board \(ride.routeShortName ?? "") at \(Self.timeFormatter.string(from: departure)) · \(Self.stopName(model, ride.boardingStopIndex))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+
+            if let transfer = journey.transfers.first, !isSelected {
+                Text("Transfer to \(transfer.routeShortName) at \(transfer.stopName)")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+            }
+
+            if isSelected {
+                Divider()
+                    .padding(.vertical, 2)
+                TransitItinerary(model: model, journey: journey)
+                Button {
+                    model.closeDirections()
+                } label: {
+                    Label("Show on map", systemImage: "map")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+            }
+        }
+        .padding(14)
+        .background(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(Color(.secondarySystemGroupedBackground))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(isSelected ? Color.accentColor.opacity(0.7) : Color.clear, lineWidth: 2)
+        )
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onSelect)
+    }
+
+    private func routeBadge(_ leg: TransitJourneyLeg) -> some View {
+        let color = routeColor(for: leg.routeIndex)
+        return HStack(spacing: 4) {
+            Text(leg.mode?.emoji ?? "🚌")
+                .font(.caption2)
+            Text(leg.routeShortName ?? "?")
+                .font(.caption.weight(.bold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 4)
+        .background(color.opacity(0.16), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+    }
+
+    private func badge(_ text: String, color: Color) -> some View {
+        Text(text.uppercased())
+            .font(.caption2.weight(.bold))
+            .foregroundStyle(color)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .background(color.opacity(0.13), in: Capsule())
+    }
+
+    private func routeColor(for routeIndex: Int?) -> Color {
+        guard let routeIndex,
+              let hex = model.store.route(at: routeIndex)?.colorHex,
+              !hex.isEmpty,
+              hex.uppercased() != "FFFFFF" else { return .accentColor }
+        return Color(hex: hex) ?? .accentColor
+    }
+
+    private static func stopName(_ model: AppModel, _ index: Int?) -> String {
+        guard let index, let stop = model.store.stop(at: index) else { return "the stop" }
+        return stop.name
+    }
+
+    static let timeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm"
+        formatter.timeZone = TimeZone(identifier: "Europe/Rome")
+        return formatter
+    }()
+}
+
+// MARK: - Step-by-step itinerary
+
+/// Door-to-door breakdown of a selected option: the walk to the stop, each
+/// line with its boarding and alighting stop, any change, and the final walk.
+struct TransitItinerary: View {
+    @ObservedObject var model: AppModel
+    let journey: TransitJourney
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(journey.legs.enumerated()), id: \.element.id) { index, leg in
+                legRow(leg)
+                if index < journey.legs.count - 1 {
+                    Rectangle()
+                        .fill(Color.secondary.opacity(0.18))
+                        .frame(width: 2, height: 12)
+                        .padding(.leading, 13)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func legRow(_ leg: TransitJourneyLeg) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: symbol(for: leg))
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(iconColor(for: leg))
+                .frame(width: 28, height: 28)
+                .background(iconColor(for: leg).opacity(0.13), in: Circle())
+
+            VStack(alignment: .leading, spacing: 3) {
+                if leg.kind == .ride {
+                    HStack(spacing: 6) {
+                        routeBadge(leg)
+                        Text(leg.headsign?.isEmpty == false ? "toward \(leg.headsign!)" : leg.title)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    if let boarding = stopName(leg.boardingStopIndex) {
+                        Text("Board at \(boarding)\(timeSuffix(leg.departure))")
+                            .font(.caption)
+                            .lineLimit(2)
+                    }
+                    Text(
+                        "\(leg.minutes) min · \(leg.stopCount) stop\(leg.stopCount == 1 ? "" : "s") · get off at \(stopName(leg.alightingStopIndex) ?? "your stop")\(timeSuffix(leg.arrival))"
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text(leg.title)
+                        .font(.subheadline.weight(.semibold))
+                    Text(walkSubtitle(leg))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 3)
+    }
+
+    private func walkSubtitle(_ leg: TransitJourneyLeg) -> String {
+        if leg.title.hasPrefix("Transfer at") || leg.title.hasPrefix("Change at") {
+            return leg.detail ?? "wait for the connection"
+        }
+        if leg.minutes == 0 {
+            return ""
+        }
+        var parts = ["\(leg.minutes) min walk"]
+        if let detail = leg.detail { parts.append(detail) }
+        return parts.joined(separator: " · ")
+    }
+
+    private func symbol(for leg: TransitJourneyLeg) -> String {
+        if leg.kind == .walk {
+            if leg.minutes == 0 { return "flag.checkered" }
+            if leg.title.hasPrefix("Transfer at") || leg.title.hasPrefix("Change at") {
+                return "clock.arrow.trianglehead.counterclockwise.rotate.90"
+            }
+            return "figure.walk"
+        }
+        switch leg.mode {
+        case .metro: return "tram.fill.tunnel"
+        case .rail: return "train.side.front.car"
+        case .funicular: return "cablecar.fill"
+        case .tram: return "tram.fill"
+        case .trolleybus: return "bus.doubledecker.fill"
+        default: return "bus.fill"
+        }
+    }
+
+    private func iconColor(for leg: TransitJourneyLeg) -> Color {
+        if leg.kind == .walk { return .secondary }
+        return routeColor(for: leg.routeIndex)
+    }
+
+    private func routeBadge(_ leg: TransitJourneyLeg) -> some View {
+        let color = routeColor(for: leg.routeIndex)
+        return Text(leg.routeShortName ?? "?")
+            .font(.caption.weight(.bold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .foregroundStyle(color)
+            .background(color.opacity(0.16), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+    }
+
+    private func stopName(_ index: Int?) -> String? {
+        guard let index, let stop = model.store.stop(at: index) else { return nil }
+        return stop.name
+    }
+
+    private func timeSuffix(_ date: Date?) -> String {
+        guard let date else { return "" }
+        return " · \(TransitJourneyRow.timeFormatter.string(from: date))"
+    }
+
+    private func routeColor(for routeIndex: Int?) -> Color {
+        guard let routeIndex,
+              let hex = model.store.route(at: routeIndex)?.colorHex,
+              !hex.isEmpty,
+              hex.uppercased() != "FFFFFF" else { return .accentColor }
+        return Color(hex: hex) ?? .accentColor
+    }
+}
+
+// MARK: - Car / walk / bike card
+
+struct RoutePlanCard: View {
+    let plan: RoutePlan
+    let mode: TravelMode
+    let isSelected: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                Image(systemName: mode.symbol)
+                    .font(.title3)
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 34, height: 34)
+                    .background(Color.accentColor.opacity(0.12), in: Circle())
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(plan.durationText)
+                        .font(.title3.weight(.bold))
+                    Text("\(plan.distanceText)\(plan.isEstimate ? " · estimated for bike" : "")")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if isSelected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(Color.accentColor)
+                }
+            }
+
+            if !plan.steps.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(plan.steps.prefix(8)) { step in
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: step.symbol)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .frame(width: 18)
+                            Text(step.instruction)
+                                .font(.caption)
+                                .lineLimit(2)
+                            Spacer(minLength: 4)
+                            if step.distanceMeters > 5 {
+                                Text(stepDistance(step.distanceMeters))
+                                    .font(.caption2)
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .background(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(Color(.secondarySystemGroupedBackground))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(isSelected ? Color.accentColor.opacity(0.7) : Color.clear, lineWidth: 2)
+        )
+        .contentShape(Rectangle())
+    }
+
+    private func stepDistance(_ meters: Double) -> String {
+        meters < 1000
+            ? "\(Int(meters.rounded())) m"
+            : String(format: "%.1f km", meters / 1000)
+    }
+}

@@ -1,0 +1,1469 @@
+import Foundation
+import Combine
+import CoreLocation
+
+enum LocationState: Equatable {
+    case idle
+    case requesting
+    case live
+    case demo
+    case denied
+    case unavailable
+}
+
+enum FeedStatus: Equatable {
+    case none
+    case connecting
+    case live(Date)
+    case timetable
+    case error
+}
+
+struct LiveVehicle: Identifiable {
+    let id: String
+    let coordinate: CLLocationCoordinate2D
+    let bearing: Double?
+    let routeIndex: Int
+    let direction: Int
+    let trip: TripSchedule?
+    let label: String?
+    let isRealtime: Bool
+}
+
+@MainActor
+final class AppModel: ObservableObject {
+    let store: TransitStore
+    let history = TravelHistory()
+    let scorer = PreferenceScorer()
+
+    @Published var userCoordinate: CLLocationCoordinate2D?
+    @Published var locationState: LocationState = .idle
+    @Published var recenterToken = 0
+
+    @Published var selectedRouteIndex: Int?
+    @Published var selectedDirectionID: String?
+    @Published var selectedStopIndex: Int?
+    @Published var trackedDestinationIndex: Int?
+    @Published var vehicles: [LiveVehicle] = []
+    @Published var feedStatus: FeedStatus = .none
+    @Published var lastFeedUpdate: Date?
+    @Published var nextArrivalDate: Date?
+    @Published var isWaiting = false
+    @Published var avatarTired = false
+    @Published var isRiding = false
+    @Published var focusVehicleID: String?
+    @Published var isShowingPicker = false
+    @Published var isShowingPlanner = false
+    @Published var debugDestinationIndex: Int?
+    @Published var now = Date()
+
+    // MARK: Directions
+    /// A place the user picked from search. It is pinned on the map and shown
+    /// as a place card until they ask for directions.
+    @Published var searchedPlace: RoutePlace?
+    /// The place directions are currently computed for.
+    @Published var destinationPlace: RoutePlace?
+    @Published var directionsMode: TravelMode = .transit
+    @Published var isShowingSearch = false
+    @Published var isShowingDirections = false
+    @Published var transitJourneys: [TransitJourney] = []
+    @Published var routePlans: [RoutePlan] = []
+    @Published var selectedJourney: TransitJourney?
+    @Published var selectedRoutePlan: RoutePlan?
+    @Published var directionsOverlay: DirectionsOverlay?
+    @Published var isPlanningDirections = false
+    @Published var directionsError: String?
+    @Published var mapFocusToken = 0
+    @Published var lastRouteLoadID: String?
+    private var journeyRouteIndex: Int?
+    private var scheduledTransitJourneys: [TransitJourney] = []
+    private var transitPlanGeneratedAt: Date?
+    private var pendingDemoJourneyRoute: String?
+    private var directionsRequestID = UUID()
+
+    private let locationProvider = LocationProvider()
+    private let realtimeClient = ANMRealtimeClient()
+    private var realtimeSnapshot: ANMRealtimeSnapshot?
+    private var realtimeError = false
+    private var isFetchingRealtime = false
+    private var lastRealtimeAttempt: Date?
+    private var lastFocusVehicle: LiveVehicle?
+    private var focusMissingSince: Date?
+
+    private var timer: Timer?
+    private var waitingTimer: Timer?
+    private var locationRequestedAt: Date?
+
+    private var demoBaseDate: Date?
+    private var demoBaseWall: Date?
+    private var didAutoBoard = false
+
+    private let tiredAfter: TimeInterval = 8
+    private let realtimeInterval: TimeInterval = 15
+
+    init(preview: Bool = false) {
+        store = TransitStore.shared
+
+        if preview || ProcessInfo.processInfo.environment["DEMO_PREVIEW"] == "1" {
+            configurePreview()
+            return
+        }
+
+        configureDemoClock()
+
+        locationProvider.onUpdate = { [weak self] location in
+            Task { @MainActor in
+                guard let self else { return }
+                self.userCoordinate = location.coordinate
+                self.locationState = .live
+            }
+        }
+
+        locationProvider.onAuthorization = { [weak self] status in
+            Task { @MainActor in
+                guard let self else { return }
+                switch status {
+                case .authorizedWhenInUse, .authorizedAlways:
+                    if self.locationState == .denied || self.locationState == .idle {
+                        self.locationState = .requesting
+                        self.locationRequestedAt = Date()
+                    }
+                case .denied, .restricted:
+                    self.locationState = .denied
+                case .notDetermined:
+                    break
+                @unknown default:
+                    break
+                }
+            }
+        }
+
+        locationProvider.onFailure = { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                if self.userCoordinate == nil {
+                    self.locationState = .unavailable
+                }
+            }
+        }
+
+        if ProcessInfo.processInfo.environment["SKIP_LOCATION"] == "1" {
+            // Debug/testing fallback: stand near Piazza Dante.
+            userCoordinate = CLLocationCoordinate2D(latitude: 40.8437, longitude: 14.2527)
+            locationState = .demo
+        } else {
+            locationState = .requesting
+            locationRequestedAt = Date()
+            locationProvider.start()
+        }
+
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.refresh()
+            }
+        }
+
+        applyDebugFlags()
+        refresh()
+
+        if ProcessInfo.processInfo.environment["DEMO_TIRED"] == "1" {
+            isWaiting = true
+            avatarTired = true
+        }
+
+        if ProcessInfo.processInfo.environment["DEMO_RIDING"] == "1" {
+            toggleRiding()
+        }
+    }
+
+    deinit {
+        timer?.invalidate()
+        waitingTimer?.invalidate()
+    }
+
+    // MARK: - Location
+
+    var hasLocationFix: Bool {
+        locationState == .live || locationState == .demo
+    }
+
+    func recenterOnUser() {
+        guard userCoordinate != nil else { return }
+        recenterToken &+= 1
+    }
+
+    private func updateLocationTimeout() {
+        guard locationState == .requesting,
+              let requested = locationRequestedAt,
+              Date().timeIntervalSince(requested) > 12 else { return }
+        // Keep "Finding your location…" while the permission dialog is up.
+        guard locationProvider.authorizationStatus != .notDetermined else { return }
+        locationState = .unavailable
+    }
+
+    // MARK: - Selection
+
+    var selectedRoute: TransitRoute? {
+        selectedRouteIndex.flatMap { store.route(at: $0) }
+    }
+
+    var selectedDirections: [RouteDirection] {
+        selectedRouteIndex.map { store.directions(for: $0) } ?? []
+    }
+
+    var selectedDirection: RouteDirection? {
+        selectedDirections.first { $0.id == selectedDirectionID }
+    }
+
+    var selectedStop: Stop? {
+        selectedStopIndex.flatMap { store.stop(at: $0) }
+    }
+
+    var trackedDestination: Stop? {
+        trackedDestinationIndex.flatMap { store.stop(at: $0) }
+    }
+
+    var routeCoordinates: [CLLocationCoordinate2D] {
+        selectedDirection?.shape ?? []
+    }
+
+    var nextArrivalMinutes: Int? {
+        guard let nextArrivalDate else { return nil }
+        return max(0, Int(nextArrivalDate.timeIntervalSince(now) / 60))
+    }
+
+    var isLive: Bool {
+        if case .live = feedStatus { return true }
+        return false
+    }
+
+    // MARK: - Destination & directions
+
+    /// The place currently pinned on the map: either the searched place or the
+    /// destination of an active directions request.
+    var pinnedPlace: RoutePlace? {
+        destinationPlace ?? searchedPlace
+    }
+
+    var activePlaceName: String? {
+        pinnedPlace?.name
+    }
+
+    var destinationCoordinate: CLLocationCoordinate2D? {
+        pinnedPlace?.coordinate
+    }
+
+    var destinationName: String? {
+        destinationPlace?.name
+    }
+
+    var bestTransitJourney: TransitJourney? {
+        selectedJourney ?? transitJourneys.first
+    }
+
+    var bestRoutePlan: RoutePlan? {
+        selectedRoutePlan ?? routePlans.first
+    }
+
+    /// Ride mode only makes sense when the itinerary has a road bus and that
+    /// bus is actually reporting a live position.
+    var canFollowLiveBus: Bool {
+        if let journey = selectedJourney {
+            return journey.liveBusRide != nil && vehicles.contains { $0.isRealtime }
+        }
+        return !vehicles.isEmpty
+    }
+
+    func openSearch() {
+        isShowingPlanner = false
+        isShowingPicker = false
+        isShowingDirections = false
+        isShowingSearch = true
+    }
+
+    func closeSearch() {
+        isShowingSearch = false
+    }
+
+    /// Pins a search result on the map. No directions are calculated yet: the
+    /// place card offers a single "Directions" button, like a normal map app.
+    func selectPlace(_ place: RoutePlace) {
+        isShowingSearch = false
+        isShowingDirections = false
+        searchedPlace = place
+        destinationPlace = nil
+        resetDirectionResults()
+        clearSelection()
+        mapFocusToken += 1
+    }
+
+    func startDirections() {
+        guard let place = searchedPlace ?? destinationPlace else {
+            openSearch()
+            return
+        }
+        searchedPlace = place
+        destinationPlace = place
+        resetDirectionResults()
+        isShowingSearch = false
+        isShowingDirections = true
+        planDirections()
+    }
+
+    func openDirections() {
+        guard destinationPlace != nil else {
+            if searchedPlace != nil {
+                startDirections()
+            } else {
+                openSearch()
+            }
+            return
+        }
+
+        isShowingSearch = false
+        isShowingPlanner = false
+        isShowingPicker = false
+        isShowingDirections = true
+
+        // Transit options are timetable-bound; refresh them when the sheet is
+        // reopened after a while instead of showing an old departure.
+        if directionsMode == .transit,
+           let generated = transitPlanGeneratedAt,
+           now.timeIntervalSince(generated) > 120 {
+            planDirections()
+        }
+    }
+
+    func closeDirections() {
+        isShowingDirections = false
+    }
+
+    func setDestination(_ place: RoutePlace) {
+        searchedPlace = place
+        startDirections()
+    }
+
+    /// Leaves the directions sheet and brings the search field back up. The
+    /// current destination stays on the map until a new place is chosen, so
+    /// cancelling the search does not lose the route.
+    func changeDestination() {
+        isShowingDirections = false
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(350))
+            self.openSearch()
+        }
+    }
+
+    func clearDestination() {
+        searchedPlace = nil
+        destinationPlace = nil
+        resetDirectionResults()
+        directionsRequestID = UUID()
+        isShowingDirections = false
+        clearSelection()
+    }
+
+    private func resetDirectionResults() {
+        selectedJourney = nil
+        selectedRoutePlan = nil
+        transitJourneys = []
+        scheduledTransitJourneys = []
+        routePlans = []
+        directionsOverlay = nil
+        directionsError = nil
+        isPlanningDirections = false
+        transitPlanGeneratedAt = nil
+        journeyRouteIndex = nil
+    }
+
+    func setDirectionsMode(_ mode: TravelMode) {
+        guard mode != directionsMode else { return }
+        directionsMode = mode
+        planDirections()
+    }
+
+    func planDirections() {
+        guard let destination = destinationPlace else { return }
+
+        let requestID = UUID()
+        directionsRequestID = requestID
+        directionsError = nil
+        isPlanningDirections = true
+        let origin = userCoordinate ?? JourneyPlanner.naplesCenter
+        let mode = directionsMode
+
+        switch mode {
+        case .transit:
+            Task { @MainActor in
+                // Let the loading state reach the screen before the planner
+                // walks the timetable.
+                await Task.yield()
+                guard self.directionsRequestID == requestID,
+                      self.destinationPlace?.id == destination.id else { return }
+
+                let started = Date()
+                let journeys = TransitJourneyPlanner.plan(
+                    store: self.store,
+                    origin: origin,
+                    destination: destination,
+                    now: self.now,
+                    history: self.history,
+                    scorer: self.scorer
+                )
+                if ProcessInfo.processInfo.environment["DEBUG_PLAN"] == "1" {
+                    print(String(
+                        format: "[PLAN] %d journeys in %.0f ms → %@",
+                        journeys.count,
+                        Date().timeIntervalSince(started) * 1000,
+                        journeys.prefix(6).map {
+                            "\($0.rideLegs.first?.routeShortName ?? "?") \($0.totalMinutes)m"
+                        }.joined(separator: ", ")
+                    ))
+                }
+                guard self.directionsRequestID == requestID else { return }
+
+                self.scheduledTransitJourneys = journeys
+                self.transitPlanGeneratedAt = self.now
+                self.transitJourneys = journeys
+                self.routePlans = []
+                self.selectedRoutePlan = nil
+                self.rerankTransitJourneys()
+                self.isPlanningDirections = false
+
+                let preferred = self.pendingDemoJourneyRoute.flatMap { name in
+                    self.transitJourneys.first { journey in
+                        journey.rideLegs.contains {
+                            $0.routeShortName?.caseInsensitiveCompare(name) == .orderedSame
+                        }
+                    }
+                }
+                self.pendingDemoJourneyRoute = nil
+
+                if let chosen = preferred ?? self.transitJourneys.first {
+                    self.previewJourney(chosen, refineWalking: false)
+                } else {
+                    self.selectedJourney = nil
+                    self.directionsOverlay = nil
+                    self.directionsError = "No sensible public transport trip in the next hour. Try car, walk or bike."
+                }
+            }
+
+        case .car, .walking, .cycling:
+            transitJourneys = []
+            selectedJourney = nil
+            directionsOverlay = nil
+
+            Task { @MainActor in
+                do {
+                    let plan = try await MapKitRouteProvider.plan(
+                        from: origin,
+                        to: destination.coordinate,
+                        mode: mode
+                    )
+                    guard self.directionsRequestID == requestID,
+                          self.destinationPlace?.id == destination.id,
+                          self.directionsMode == mode else { return }
+                    self.routePlans = [plan]
+                    self.isPlanningDirections = false
+                    self.selectRoutePlan(plan, closeSheet: false)
+                } catch {
+                    guard self.directionsRequestID == requestID else { return }
+                    self.routePlans = []
+                    self.selectedRoutePlan = nil
+                    self.directionsOverlay = nil
+                    self.isPlanningDirections = false
+                    self.directionsError = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    /// Draws a journey on the map without closing the directions sheet.
+    func previewJourney(_ journey: TransitJourney, refineWalking: Bool = true) {
+        selectedJourney = journey
+        selectedRoutePlan = nil
+        routePlans = []
+        directionsOverlay = makeOverlay(for: journey)
+
+        if let ride = liveBusRide(for: journey) ?? journey.primaryRide,
+           let routeIndex = ride.routeIndex,
+           let direction = ride.direction {
+            selectedRouteIndex = routeIndex
+            selectedDirectionID = "\(routeIndex)-\(direction)"
+            selectedStopIndex = ride.boardingStopIndex
+            trackedDestinationIndex = ride.alightingStopIndex
+            journeyRouteIndex = routeIndex
+            lastRealtimeAttempt = nil
+            refresh()
+        }
+
+        mapFocusToken += 1
+        if refineWalking {
+            refineWalkingOverlay(for: journey)
+        }
+    }
+
+    func selectJourney(_ journey: TransitJourney) {
+        previewJourney(journey)
+        // Keep the directions sheet open: the selected option expands into a
+        // step-by-step itinerary, exactly like a normal map app. The itinerary
+        // has a "Show on map" action when the rider wants the full map.
+    }
+
+    func selectRoutePlan(_ plan: RoutePlan, closeSheet: Bool = true) {
+        selectedRoutePlan = plan
+        selectedJourney = nil
+        transitJourneys = []
+
+        selectedRouteIndex = nil
+        selectedDirectionID = nil
+        selectedStopIndex = nil
+        trackedDestinationIndex = nil
+        vehicles = []
+        nextArrivalDate = nil
+        feedStatus = .none
+        journeyRouteIndex = nil
+
+        directionsOverlay = DirectionsOverlay(
+            id: "plan-\(plan.id)",
+            segments: [
+                DirectionsOverlay.Segment(
+                    id: plan.id,
+                    coordinates: plan.coordinates,
+                    style: overlayStyle(for: plan.mode)
+                )
+            ]
+        )
+        if closeSheet { isShowingDirections = false }
+        mapFocusToken += 1
+    }
+
+    /// Highlights a particular bus leg of the selected journey (useful when a
+    /// trip uses two lines).
+    func focusLeg(_ leg: TransitJourneyLeg) {
+        guard leg.kind == .ride,
+              let routeIndex = leg.routeIndex,
+              let direction = leg.direction else { return }
+        selectedRouteIndex = routeIndex
+        selectedDirectionID = "\(routeIndex)-\(direction)"
+        selectedStopIndex = leg.boardingStopIndex
+        trackedDestinationIndex = leg.alightingStopIndex
+        journeyRouteIndex = routeIndex
+        lastRealtimeAttempt = nil
+        refresh()
+        mapFocusToken += 1
+    }
+
+    // MARK: - Live bus arrival at a journey leg
+
+    func liveArrival(for leg: TransitJourneyLeg?, notBefore: Date? = nil) -> LiveBusArrival? {
+        guard let leg, leg.kind == .ride,
+              let routeIndex = leg.routeIndex,
+              let direction = leg.direction,
+              let boardingStopIndex = leg.boardingStopIndex else { return nil }
+        let lowerBound = notBefore ?? now
+        // Only claim a live bus the rider could actually board. A feed entry
+        // hours after the scheduled departure belongs to a different run.
+        let deadline = lowerBound.addingTimeInterval(45 * 60)
+        return liveArrivals(
+            routeIndex: routeIndex,
+            direction: direction,
+            boardingStopIndex: boardingStopIndex
+        ).first { arrival in
+            arrival.expected >= lowerBound.addingTimeInterval(-30)
+                && arrival.expected <= deadline
+        }
+    }
+
+    /// The live bus the rider can actually catch after walking to the stop.
+    /// Journeys whose only rides are rail/metro/funicular have no live bus.
+    /// Tries every road leg, so a live second bus is still reported when the
+    /// first bus has no vehicle in the feed.
+    func liveArrival(forJourney journey: TransitJourney) -> LiveBusArrival? {
+        for leg in journey.rideLegs where leg.mode?.isRoadTransit == true {
+            if let live = liveArrival(
+                for: leg,
+                notBefore: earliestCatch(for: leg, in: journey)
+            ) {
+                return live
+            }
+        }
+        return nil
+    }
+
+    /// The road leg the map should follow: the first one with live data,
+    /// otherwise the first road leg (which still shows the scheduled board).
+    func liveBusRide(for journey: TransitJourney) -> TransitJourneyLeg? {
+        for leg in journey.rideLegs where leg.mode?.isRoadTransit == true {
+            if liveArrival(for: leg, notBefore: earliestCatch(for: leg, in: journey)) != nil {
+                return leg
+            }
+        }
+        return journey.liveBusRide
+    }
+
+    /// A bus can only be caught after the preceding walk/ride and close to its
+    /// scheduled departure. Using only the timetable time would advertise a bus
+    /// that leaves before the rider reaches the stop.
+    private func earliestCatch(for leg: TransitJourneyLeg, in journey: TransitJourney) -> Date {
+        let walkReady = now.addingTimeInterval(
+            TimeInterval(priorMinutes(to: leg, in: journey) * 60)
+        )
+        guard let scheduled = leg.departure else { return walkReady }
+        return max(walkReady, scheduled.addingTimeInterval(-600))
+    }
+
+    private func priorMinutes(to leg: TransitJourneyLeg, in journey: TransitJourney) -> Int {
+        guard let index = journey.legs.firstIndex(where: { $0.id == leg.id }) else { return 0 }
+        return journey.legs[..<index].reduce(0) { $0 + $1.minutes }
+    }
+
+    /// Re-prices scheduled journeys with live bus ETAs and re-ranks them.
+    /// The shortest current travel time is still always offered first.
+    func rerankTransitJourneys() {
+        guard let destination = destinationPlace,
+              directionsMode == .transit else { return }
+
+        let adjusted = scheduledTransitJourneys.map { journey -> TransitJourney in
+            // A live delay can only re-price a single-ride bus journey. On a
+            // multi-leg trip the later departures are fixed timetable times, so
+            // shifting every leg would invent buses that never run. Those
+            // journeys keep their scheduled times and still show the live ETA.
+            guard journey.rideLegs.count == 1,
+                  let ride = journey.liveBusRide,
+                  let scheduledDeparture = ride.departure else { return journey }
+            let walkMinutes = journey.legs.first?.minutes ?? 0
+            let walkReady = now.addingTimeInterval(TimeInterval(walkMinutes * 60))
+            let earliest = max(walkReady, scheduledDeparture.addingTimeInterval(-600))
+            guard let live = liveArrival(for: ride, notBefore: earliest) else { return journey }
+            let shift = live.expected.timeIntervalSince(scheduledDeparture)
+            guard abs(shift) > 30 else { return journey }
+            return journey.shifted(by: shift)
+        }
+
+        let ranked = TransitJourneyPlanner.rank(
+            adjusted,
+            store: store,
+            history: history,
+            scorer: scorer,
+            now: now,
+            destinationStopIndex: destination.stopIndex ?? store.nearestStopIndex(to: destination.coordinate)
+        )
+        transitJourneys = ranked
+
+        if let selected = selectedJourney,
+           let updated = ranked.first(where: { $0.id == selected.id }) {
+            selectedJourney = updated
+        }
+    }
+
+    func liveArrivals(
+        routeIndex: Int,
+        direction: Int,
+        boardingStopIndex: Int
+    ) -> [LiveBusArrival] {
+        guard let route = store.route(at: routeIndex),
+              route.mode.isRoadTransit,
+              route.agency == "ANM",
+              let snapshot = realtimeSnapshot,
+              let boardingStop = store.stop(at: boardingStopIndex) else { return [] }
+
+        let externalRouteID = route.id.hasPrefix("ANM:") ? String(route.id.dropFirst(4)) : route.id
+        let feedStopID = boardingStop.id.hasPrefix("ANM:") ? String(boardingStop.id.dropFirst(4)) : boardingStop.id
+        let reference = Date()
+
+        var result: [LiveBusArrival] = []
+        for vehicle in snapshot.vehicles where vehicle.routeID == externalRouteID {
+            if let vehicleDirection = vehicle.direction, vehicleDirection != direction { continue }
+            guard let tripID = vehicle.tripID,
+                  let trip = store.trip(externalID: tripID),
+                  let boardingPosition = trip.stops.firstIndex(where: { $0.stopIndex == boardingStopIndex }) else { continue }
+
+            // Drop buses that have already left the boarding stop.
+            if let currentStopID = vehicle.currentStopID,
+               let currentPosition = trip.stops.firstIndex(where: { stopID(for: $0.stopIndex) == currentStopID }),
+               currentPosition > boardingPosition {
+                continue
+            }
+
+            let scheduled = TransitClock.date(
+                secondsSinceMidnight: trip.stops[boardingPosition].arrival,
+                on: reference
+            )
+
+            // Trip updates can be minutes behind the vehicle feed, and their
+            // absolute times may already be in the past. The measured stop
+            // sequence is the freshest delay signal; trip updates are only a
+            // fallback.
+            let measuredDelay: TimeInterval = {
+                if let sequence = vehicle.currentStopSequence,
+                   sequence >= 1,
+                   sequence <= trip.stops.count {
+                    let current = TransitClock.date(
+                        secondsSinceMidnight: trip.stops[sequence - 1].arrival,
+                        on: reference
+                    )
+                    return reference.timeIntervalSince(current)
+                }
+                if let update = snapshot.stopUpdates[tripID]?[feedStopID] {
+                    if let time = update.time {
+                        return time.timeIntervalSince(scheduled)
+                    }
+                    if let delay = update.delay {
+                        return TimeInterval(delay)
+                    }
+                }
+                return 0
+            }()
+
+            // Ignore absurd measurements (wrong service day, parked bus, …).
+            let delay = min(max(measuredDelay, -300), 2_700)
+            let expected = scheduled.addingTimeInterval(delay)
+
+            guard expected.timeIntervalSince(reference) > -120 else { continue }
+            let minutes = max(0, Int((expected.timeIntervalSince(reference) / 60).rounded()))
+            result.append(LiveBusArrival(
+                id: "live-\(vehicle.id)",
+                vehicleID: vehicle.id,
+                vehicleLabel: vehicle.label,
+                expected: expected,
+                minutes: minutes,
+                routeShortName: route.shortName,
+                boardingStopName: boardingStop.name,
+                isRealtime: true
+            ))
+        }
+
+        return result.sorted { $0.expected < $1.expected }
+    }
+
+    private func stopID(for stopIndex: Int) -> String? {
+        guard let stop = store.stop(at: stopIndex) else { return nil }
+        return stop.id.hasPrefix("ANM:") ? String(stop.id.dropFirst(4)) : stop.id
+    }
+
+    private func makeOverlay(for journey: TransitJourney) -> DirectionsOverlay {
+        var segments: [DirectionsOverlay.Segment] = []
+        for (index, leg) in journey.legs.enumerated() {
+            guard leg.coordinates.count >= 2 else { continue }
+            if leg.kind == .walk,
+               let first = leg.coordinates.first,
+               let last = leg.coordinates.last,
+               distance(first, last) < 20 {
+                continue
+            }
+            segments.append(DirectionsOverlay.Segment(
+                id: "\(index)-\(leg.id)",
+                coordinates: leg.coordinates,
+                style: leg.kind == .ride ? .transit : .walking
+            ))
+        }
+        return DirectionsOverlay(id: "journey-\(journey.id)", segments: segments)
+    }
+
+    private func refineWalkingOverlay(for journey: TransitJourney) {
+        let overlayID = "journey-\(journey.id)"
+        Task { @MainActor in
+            var segments: [DirectionsOverlay.Segment] = []
+            for (index, leg) in journey.legs.enumerated() {
+                guard leg.coordinates.count >= 2 else { continue }
+                if leg.kind == .walk,
+                   let start = leg.coordinates.first,
+                   let end = leg.coordinates.last {
+                    guard distance(start, end) >= 20 else { continue }
+                    let path = await MapKitRouteProvider.walkingPath(from: start, to: end)
+                    segments.append(DirectionsOverlay.Segment(
+                        id: "\(index)-\(leg.id)",
+                        coordinates: path,
+                        style: .walking
+                    ))
+                } else {
+                    segments.append(DirectionsOverlay.Segment(
+                        id: "\(index)-\(leg.id)",
+                        coordinates: leg.coordinates,
+                        style: leg.kind == .ride ? .transit : .walking
+                    ))
+                }
+            }
+            guard self.directionsOverlay?.id == overlayID else { return }
+            self.directionsOverlay = DirectionsOverlay(id: overlayID, segments: segments)
+        }
+    }
+
+    private func overlayStyle(for mode: TravelMode) -> OverlayStyle {
+        switch mode {
+        case .car: return .car
+        case .cycling: return .cycling
+        case .walking, .transit: return .walking
+        }
+    }
+
+    func applySelection(
+        routeIndex: Int,
+        directionID: String,
+        stopIndex: Int,
+        destinationStopIndex: Int? = nil
+    ) {
+        searchedPlace = nil
+        destinationPlace = nil
+        isShowingSearch = false
+        isShowingDirections = false
+        transitJourneys = []
+        scheduledTransitJourneys = []
+        routePlans = []
+        selectedJourney = nil
+        selectedRoutePlan = nil
+        directionsOverlay = nil
+        directionsError = nil
+        journeyRouteIndex = nil
+
+        selectedRouteIndex = routeIndex
+        selectedDirectionID = directionID
+        selectedStopIndex = stopIndex
+        trackedDestinationIndex = destinationStopIndex
+        resetRideState()
+        isShowingPicker = false
+        isShowingPlanner = false
+        lastRealtimeAttempt = nil
+        refresh()
+    }
+
+    func clearSelection() {
+        selectedRouteIndex = nil
+        selectedDirectionID = nil
+        selectedStopIndex = nil
+        trackedDestinationIndex = nil
+        realtimeSnapshot = nil
+        feedStatus = .none
+        resetRideState()
+        isShowingPicker = false
+        isShowingPlanner = false
+        refresh()
+    }
+
+    func openPicker() {
+        isShowingPlanner = false
+        isShowingPicker = true
+    }
+
+    func openPlanner() {
+        isShowingPicker = false
+        isShowingPlanner = true
+    }
+
+    // MARK: - Destination offers
+
+    func rankedOffers(to destinationStopIndex: Int) -> [JourneyOffer] {
+        var offers = JourneyPlanner.directOffers(
+            store: store,
+            from: userCoordinate,
+            to: destinationStopIndex,
+            now: now
+        )
+
+        guard !offers.isEmpty else { return [] }
+
+        let calendar = TransitClock.calendar
+        let hour = calendar.component(.hour, from: now)
+        let weekday = calendar.component(.weekday, from: now)
+        let weekend = weekday == 1 || weekday == 7
+        let destination = store.stop(at: destinationStopIndex)
+
+        for index in offers.indices {
+            let offer = offers[index]
+            let route = store.route(at: offer.routeIndex)
+            let routeID = route?.id ?? ""
+            let features = PreferenceFeatures(
+                hour: hour,
+                isWeekend: weekend,
+                modeAffinity: history.modeAffinity(mode: route?.mode.rawValue ?? "", hour: hour, weekend: weekend),
+                routeAffinity: history.routeAffinity(routeID: routeID, hour: hour, weekend: weekend),
+                stopAffinity: history.stopAffinity(stopID: destination?.id ?? "", hour: hour, weekend: weekend),
+                familiarity: history.familiarity,
+                waitMinutes: max(0, offer.departure.timeIntervalSince(now) / 60),
+                rideMinutes: Double(offer.rideMinutes),
+                walkMinutes: Double(offer.walkMinutes),
+                transfers: 0,
+                recency: history.recency(routeID: routeID)
+            )
+            offers[index].score = scorer.score(features)
+        }
+
+        return offers.sorted {
+            if abs($0.score - $1.score) > 0.0001 {
+                return $0.score > $1.score
+            }
+            if $0.departure != $1.departure {
+                return $0.departure < $1.departure
+            }
+            return $0.rideMinutes < $1.rideMinutes
+        }
+    }
+
+    func use(offer: JourneyOffer) {
+        recordTrip(
+            routeIndex: offer.routeIndex,
+            direction: offer.direction,
+            boardingStopIndex: offer.boardingStopIndex,
+            destinationStopIndex: offer.destinationStopIndex
+        )
+        applySelection(
+            routeIndex: offer.routeIndex,
+            directionID: offer.directionID,
+            stopIndex: offer.boardingStopIndex,
+            destinationStopIndex: offer.destinationStopIndex
+        )
+    }
+
+    private func recordTrip(
+        routeIndex: Int,
+        direction: Int,
+        boardingStopIndex: Int,
+        destinationStopIndex: Int
+    ) {
+        guard let route = store.route(at: routeIndex),
+              let boarding = store.stop(at: boardingStopIndex),
+              let destination = store.stop(at: destinationStopIndex) else { return }
+        history.record(TravelEvent(
+            date: Date(),
+            routeID: route.id,
+            direction: direction,
+            boardingStopID: boarding.id,
+            destinationStopID: destination.id,
+            mode: route.mode.rawValue
+        ))
+    }
+
+    // MARK: - Waiting / riding
+
+    func toggleWaiting() {
+        isWaiting.toggle()
+        if isWaiting {
+            waitingTimer?.invalidate()
+            waitingTimer = Timer.scheduledTimer(withTimeInterval: tiredAfter, repeats: false) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, self.isWaiting else { return }
+                    self.avatarTired = true
+                }
+            }
+        } else {
+            waitingTimer?.invalidate()
+            waitingTimer = nil
+            avatarTired = false
+        }
+    }
+
+    func toggleRiding() {
+        if isRiding {
+            isRiding = false
+            focusVehicleID = nil
+            lastFocusVehicle = nil
+            focusMissingSince = nil
+            return
+        }
+        if let journey = selectedJourney, journey.liveBusRide == nil {
+            return
+        }
+        // When a journey is previewed, follow the bus named in its live ETA;
+        // "nearest" could be a different bus on the same line.
+        let matched = selectedJourney
+            .flatMap { liveArrival(forJourney: $0) }
+            .flatMap { live in vehicles.first { $0.id == live.vehicleID } }
+
+        guard let target = matched ?? nearestVehicle() else { return }
+        focusVehicleID = target.id
+        lastFocusVehicle = target
+        focusMissingSince = nil
+        isRiding = true
+        isWaiting = false
+        avatarTired = false
+        waitingTimer?.invalidate()
+        waitingTimer = nil
+    }
+
+    private func nearestVehicle() -> LiveVehicle? {
+        guard !vehicles.isEmpty else { return nil }
+        guard let userCoordinate else { return vehicles.first }
+        return vehicles.min {
+            distance($0.coordinate, userCoordinate) < distance($1.coordinate, userCoordinate)
+        }
+    }
+
+    private func distance(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> CLLocationDistance {
+        CLLocation(latitude: a.latitude, longitude: a.longitude)
+            .distance(from: CLLocation(latitude: b.latitude, longitude: b.longitude))
+    }
+
+    private func resetRideState() {
+        isWaiting = false
+        avatarTired = false
+        isRiding = false
+        focusVehicleID = nil
+        lastFocusVehicle = nil
+        focusMissingSince = nil
+        waitingTimer?.invalidate()
+        waitingTimer = nil
+    }
+
+    // MARK: - Refresh
+
+    func refresh() {
+        updateLocationTimeout()
+
+        let current = currentDate()
+        now = current
+
+        guard let routeIndex = selectedRouteIndex,
+              let route = store.route(at: routeIndex),
+              let direction = selectedDirection else {
+            vehicles = []
+            nextArrivalDate = nil
+            feedStatus = selectedRouteIndex == nil ? .none : .timetable
+            return
+        }
+
+        if route.mode.isRoadTransit && route.agency == "ANM" {
+            requestRealtimeIfNeeded()
+        }
+
+        rebuildVehicles(route: route, routeIndex: routeIndex, direction: direction, current: current)
+        updateNextArrival(routeIndex: routeIndex, direction: direction, current: current)
+
+        if ProcessInfo.processInfo.environment["DEMO_BOARD"] == "1",
+           !didAutoBoard,
+           !isRiding,
+           !vehicles.isEmpty {
+            // Live vehicles arrive asynchronously, so boarding is deferred
+            // until the first refresh that actually has a bus to board.
+            didAutoBoard = true
+            toggleRiding()
+        }
+
+        if let focusVehicleID {
+            if let focused = vehicles.first(where: { $0.id == focusVehicleID }) {
+                lastFocusVehicle = focused
+                focusMissingSince = nil
+            } else if let lastFocusVehicle, lastFocusVehicle.id == focusVehicleID {
+                // Keep following the last known position across feed gaps;
+                // a single missed poll is 15 s wide, so allow ~3 polls.
+                if focusMissingSince == nil {
+                    focusMissingSince = Date()
+                }
+                vehicles.append(lastFocusVehicle)
+                if let since = focusMissingSince,
+                   Date().timeIntervalSince(since) > realtimeInterval * 3 {
+                    isRiding = false
+                    self.focusVehicleID = nil
+                    self.lastFocusVehicle = nil
+                    focusMissingSince = nil
+                }
+            } else {
+                isRiding = false
+                self.focusVehicleID = nil
+                focusMissingSince = nil
+            }
+        }
+    }
+
+    private func rebuildVehicles(
+        route: TransitRoute,
+        routeIndex: Int,
+        direction: RouteDirection,
+        current: Date
+    ) {
+        let mask = TransitClock.dayMask(for: current)
+        let seconds = TransitClock.secondsSinceMidnight(current)
+
+        var result: [LiveVehicle] = []
+
+        if route.mode.isRoadTransit, route.agency == "ANM", let snapshot = realtimeSnapshot {
+            let externalRouteID = route.id.hasPrefix("ANM:") ? String(route.id.dropFirst(4)) : route.id
+            let onRoute = snapshot.vehicles.filter { $0.routeID == externalRouteID }
+            for vehicle in onRoute where vehicle.direction == nil || vehicle.direction == direction.direction {
+                let trip = vehicle.tripID.flatMap { store.trip(externalID: $0) }
+                result.append(LiveVehicle(
+                    id: "live-\(vehicle.id)",
+                    coordinate: vehicle.coordinate,
+                    bearing: vehicle.bearing,
+                    routeIndex: routeIndex,
+                    direction: vehicle.direction ?? direction.direction,
+                    trip: trip,
+                    label: vehicle.label,
+                    isRealtime: true
+                ))
+            }
+
+            if snapshot.fetchedAt.timeIntervalSinceNow > -120 {
+                // A successful poll is authoritative even when the line has
+                // no bus reporting right now (e.g. outside service hours).
+                vehicles = result
+                feedStatus = .live(snapshot.fetchedAt)
+                return
+            }
+        }
+
+        // Timetable estimates for lines without a live feed (or outside service).
+        let active = store.activeTrips(
+            routeIndex: routeIndex,
+            direction: direction.direction,
+            at: seconds,
+            mask: mask
+        )
+
+        for trip in active.prefix(12) {
+            guard let coordinate = store.position(of: trip, at: seconds) else { continue }
+            result.append(LiveVehicle(
+                id: "sched-\(trip.id)",
+                coordinate: coordinate,
+                bearing: nil,
+                routeIndex: routeIndex,
+                direction: direction.direction,
+                trip: trip,
+                label: nil,
+                isRealtime: false
+            ))
+        }
+
+        vehicles = result
+
+        if route.agency != "ANM" || !route.mode.isRoadTransit {
+            feedStatus = .timetable
+        } else if isFetchingRealtime && realtimeSnapshot == nil {
+            feedStatus = .connecting
+        } else if realtimeError {
+            feedStatus = .error
+        } else {
+            feedStatus = .timetable
+        }
+    }
+
+    private func updateNextArrival(
+        routeIndex: Int,
+        direction: RouteDirection,
+        current: Date
+    ) {
+        guard let stopIndex = selectedStopIndex else {
+            nextArrivalDate = nil
+            return
+        }
+
+        let mask = TransitClock.dayMask(for: current)
+        let seconds = TransitClock.secondsSinceMidnight(current)
+
+        guard let next = store.nextArrival(
+            routeIndex: routeIndex,
+            direction: direction.direction,
+            stopIndex: stopIndex,
+            after: seconds,
+            mask: mask
+        ) else {
+            nextArrivalDate = nil
+            return
+        }
+
+        nextArrivalDate = arrivalDate(
+            for: next.trip,
+            scheduledSeconds: next.arrival,
+            stopIndex: stopIndex,
+            current: current
+        )
+
+        if avatarTired, let nextArrivalDate, nextArrivalDate.timeIntervalSince(current) < 60 {
+            avatarTired = false
+        }
+    }
+
+    /// Applies ANM realtime delays when the feed covers this trip and stop.
+    private func arrivalDate(
+        for trip: TripSchedule,
+        scheduledSeconds: Int,
+        stopIndex: Int,
+        current: Date
+    ) -> Date {
+        let scheduled = TransitClock.date(secondsSinceMidnight: scheduledSeconds, on: current)
+        guard let snapshot = realtimeSnapshot,
+              !trip.externalID.isEmpty,
+              let stop = store.stop(at: stopIndex),
+              stop.id.hasPrefix("ANM:"),
+              let updates = snapshot.stopUpdates[trip.externalID] else {
+            return scheduled
+        }
+
+        let feedStopID = String(stop.id.dropFirst(4))
+        guard let update = updates[feedStopID] else { return scheduled }
+        if let time = update.time {
+            return time
+        }
+        if let delay = update.delay {
+            return scheduled.addingTimeInterval(TimeInterval(delay))
+        }
+        return scheduled
+    }
+
+    // MARK: - Realtime polling
+
+    private func requestRealtimeIfNeeded() {
+        let wall = Date()
+        guard !isFetchingRealtime else { return }
+        if let last = lastRealtimeAttempt, wall.timeIntervalSince(last) < realtimeInterval { return }
+
+        lastRealtimeAttempt = wall
+        isFetchingRealtime = true
+        if realtimeSnapshot == nil && feedStatus == .none {
+            feedStatus = .connecting
+        }
+
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let snapshot = try await self.realtimeClient.fetch()
+                self.realtimeSnapshot = snapshot
+                self.realtimeError = false
+                self.lastFeedUpdate = snapshot.fetchedAt
+                self.rerankTransitJourneys()
+            } catch {
+                self.realtimeError = true
+            }
+            self.isFetchingRealtime = false
+            self.refresh()
+        }
+    }
+
+    // MARK: - SwiftUI preview
+
+    /// Builds a fully populated model without location permissions, timers or
+    /// network access so the live map renders inside Xcode previews.
+    private func configurePreview() {
+        // A fixed midday timetable keeps SwiftUI previews deterministic instead
+        // of depending on the time the preview happens to render.
+        var components = TransitClock.calendar.dateComponents([.year, .month, .day], from: Date())
+        components.hour = 12
+        components.minute = 0
+        now = TransitClock.calendar.date(from: components) ?? Date()
+        locationState = .demo
+
+        let routeIndex = store.routes.firstIndex { $0.shortName == "151" && $0.mode.isRoadTransit }
+            ?? store.routes.firstIndex { $0.mode.isRoadTransit }
+        guard var routeIndex else { return }
+
+        let directions = store.directions(for: routeIndex)
+        guard var direction = directions.max(by: { $0.stopIndices.count < $1.stopIndices.count }),
+              direction.stopIndices.count >= 4 else { return }
+
+        selectedRouteIndex = routeIndex
+        selectedDirectionID = direction.id
+        journeyRouteIndex = routeIndex
+
+        let stopIndices = direction.stopIndices
+        let originIndex = stopIndices[stopIndices.count / 5]
+        let destinationIndex = stopIndices[(stopIndices.count * 3) / 5]
+        if let origin = store.stop(at: originIndex) {
+            selectedStopIndex = originIndex
+            userCoordinate = origin.coordinate
+        }
+        if let destinationStop = store.stop(at: destinationIndex) {
+            trackedDestinationIndex = destinationIndex
+            let destination = RoutePlace.stop(destinationStop, index: destinationIndex)
+            searchedPlace = destination
+            destinationPlace = destination
+            directionsMode = .transit
+
+            let origin = userCoordinate ?? destinationStop.coordinate
+            transitJourneys = TransitJourneyPlanner.plan(
+                store: store,
+                origin: origin,
+                destination: destination,
+                now: now,
+                history: history,
+                scorer: scorer
+            )
+            if let first = transitJourneys.first {
+                selectedJourney = first
+                directionsOverlay = makeOverlay(for: first)
+
+                // Align the simulated buses and the highlighted line with the
+                // bus the itinerary actually boards, so the preview is
+                // internally consistent.
+                if let ride = first.primaryRide,
+                   let rideRoute = ride.routeIndex,
+                   let rideDirection = ride.direction,
+                   let matching = store.directions(for: rideRoute).first(where: { $0.direction == rideDirection }) {
+                    routeIndex = rideRoute
+                    direction = matching
+                    selectedRouteIndex = rideRoute
+                    selectedDirectionID = matching.id
+                    selectedStopIndex = ride.boardingStopIndex
+                    trackedDestinationIndex = ride.alightingStopIndex
+                }
+            }
+        }
+
+        feedStatus = .live(Date())
+        lastFeedUpdate = Date()
+        nextArrivalDate = Date().addingTimeInterval(240)
+
+        let shape = direction.shape
+        let lineName = store.routes[routeIndex].shortName
+        if shape.count > 6 {
+            let a = shape[shape.count / 3]
+            let b = shape[(shape.count * 2) / 3]
+            vehicles = [
+                LiveVehicle(
+                    id: "preview-1",
+                    coordinate: a,
+                    bearing: nil,
+                    routeIndex: routeIndex,
+                    direction: direction.direction,
+                    trip: nil,
+                    label: "\(lineName)1",
+                    isRealtime: true
+                ),
+                LiveVehicle(
+                    id: "preview-2",
+                    coordinate: b,
+                    bearing: nil,
+                    routeIndex: routeIndex,
+                    direction: direction.direction,
+                    trip: nil,
+                    label: "\(lineName)2",
+                    isRealtime: true
+                ),
+            ]
+        }
+    }
+
+    // MARK: - Clock
+
+    private func configureDemoClock() {
+        guard let raw = ProcessInfo.processInfo.environment["DEMO_TIME"] else { return }
+        let parts = raw.split(separator: ":")
+        guard parts.count == 2,
+              let hour = Int(parts[0]), let minute = Int(parts[1]),
+              (0..<24).contains(hour), (0..<60).contains(minute) else { return }
+        let calendar = TransitClock.calendar
+        guard let base = calendar.date(
+            bySettingHour: hour,
+            minute: minute,
+            second: 0,
+            of: Date()
+        ) else { return }
+        demoBaseDate = base
+        demoBaseWall = Date()
+    }
+
+    private func currentDate() -> Date {
+        guard let base = demoBaseDate, let wall = demoBaseWall else { return Date() }
+        return base.addingTimeInterval(Date().timeIntervalSince(wall))
+    }
+
+    // MARK: - Debug harness (env-var driven)
+
+    private func applyDebugFlags() {
+        let environment = ProcessInfo.processInfo.environment
+
+        if let rawOrigin = environment["DEMO_ORIGIN"] {
+            let parts = rawOrigin.split(separator: ",")
+            if parts.count == 2,
+               let latitude = Double(parts[0]),
+               let longitude = Double(parts[1]) {
+                userCoordinate = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+                locationState = .demo
+            }
+        }
+
+        if let routeName = environment["DEMO_ROUTE"] {
+            let matches = store.routes.indices.filter {
+                store.routes[$0].shortName.caseInsensitiveCompare(routeName) == .orderedSame
+            }
+            let routeIndex = matches.first(where: { store.routes[$0].mode.isRoadTransit }) ?? matches.first
+            if let routeIndex {
+                let directions = store.directions(for: routeIndex)
+                if let direction = directions.max(by: { $0.stopIndices.count < $1.stopIndices.count }) {
+                    let stopIndex = demoStopIndex(
+                        named: environment["DEMO_STOP"],
+                        in: direction
+                    )
+                    applySelection(routeIndex: routeIndex, directionID: direction.id, stopIndex: stopIndex)
+                }
+            }
+        }
+
+        if environment["DEMO_PLANNER"] == "1" {
+            isShowingPlanner = true
+        }
+
+        if environment["DEMO_PICKER"] == "1" {
+            isShowingPicker = true
+        }
+
+        if environment["DEMO_SEARCH"] == "1" {
+            openSearch()
+        }
+
+        if let placeName = environment["DEMO_PLACE"],
+           let placeIndex = store.stops.indices.first(where: {
+               store.stops[$0].name.localizedCaseInsensitiveContains(placeName)
+           }) {
+            selectPlace(.stop(store.stops[placeIndex], index: placeIndex))
+        }
+
+        if let modeName = environment["DEMO_DIRECTIONS_MODE"] {
+            let mode = TravelMode(rawValue: modeName.lowercased())
+                ?? (modeName.lowercased() == "bike" ? .cycling : nil)
+                ?? (modeName.lowercased() == "walk" ? .walking : nil)
+            if let mode {
+                directionsMode = mode
+            }
+        }
+
+        pendingDemoJourneyRoute = environment["DEMO_DIRECTIONS_ROUTE"]
+
+        if let destinationName = environment["DEMO_DIRECTIONS"],
+           let destinationIndex = store.stops.indices.first(where: {
+               store.stops[$0].name.localizedCaseInsensitiveContains(destinationName)
+           }) {
+            let stop = store.stops[destinationIndex]
+            setDestination(.stop(stop, index: destinationIndex))
+            if environment["DEMO_DIRECTIONS_SHEET"] == "0" {
+                isShowingDirections = false
+            }
+        }
+
+        if let destinationName = environment["DEMO_DESTINATION"],
+           let destinationIndex = store.stops.indices.first(where: {
+               store.stops[$0].name.localizedCaseInsensitiveContains(destinationName)
+           }) {
+            debugDestinationIndex = destinationIndex
+            let destination = store.stops[destinationIndex]
+            let start = Date()
+            let offers = rankedOffers(to: destinationIndex)
+            let elapsed = Date().timeIntervalSince(start) * 1000
+            let summary = offers.prefix(4).map { offer -> String in
+                let name = store.route(at: offer.routeIndex)?.shortName ?? "?"
+                return "\(name) \(String(format: "%.2f", offer.score))"
+            }.joined(separator: ", ")
+            print(String(
+                format: "OFFERS → %@: %d total (Core ML: %@) in %.0f ms; top: %@",
+                destination.name,
+                offers.count,
+                scorer.isUsingCoreML ? "yes" : "no",
+                elapsed,
+                summary
+            ))
+        }
+    }
+
+    private func demoStopIndex(named name: String?, in direction: RouteDirection) -> Int {
+        if let name,
+           let match = direction.stopIndices.first(where: {
+               store.stop(at: $0)?.name.localizedCaseInsensitiveContains(name) == true
+           }) {
+            return match
+        }
+        let reference = userCoordinate ?? JourneyPlanner.naplesCenter
+        return direction.stopIndices.min { a, b in
+            guard let stopA = store.stop(at: a), let stopB = store.stop(at: b) else { return false }
+            return distance(stopA.coordinate, reference) < distance(stopB.coordinate, reference)
+        } ?? direction.stopIndices.first ?? 0
+    }
+}
