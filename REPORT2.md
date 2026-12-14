@@ -1,0 +1,202 @@
+# HowToGo — Round 2 report
+
+Branch: `opencode-round2` (created from `opencode-changes` at `a1b90f7`; `main` is never touched).
+App target, scheme and bundle id: `HowToGo`, `com.emad.howtogo`.
+App Group: `group.com.emad.howtogo`. URL scheme: `howtogo`.
+
+## Round 2 checklist
+
+Each item is marked only after its step builds, its tests pass and the commit
+exists. Step 1 is diagnostic only and makes no app change.
+
+- [ ] **Step 1 — Diagnose the data.** Add `scripts/diagnose_data.py` and record
+  the findings in this report. Do not change the app. Investigate (a) missing
+  Cumana/EAV stations, (b) the reported ANM route 151 geometry, and (c) real
+  sources for Naples Metro Line 2.
+- [ ] **Step 2 — Keep every real served stop.** Regenerate the bundle so every
+  stop served by a retained trip is present, and add tests for known stations
+  plus nearest-stop lookup within 150 m.
+- [ ] **Step 3 — Real full-line geometry.** Use the serving trip (and live
+  trip) shape, slice monotonically, detect live-shape mismatch, and add
+  geometry tests for routes including 151.
+- [ ] **Step 4 — No fake walking lines.** Add retry/backoff, concurrency limit
+  2, a coordinate-pair cache, an approximate dashed style, implausibility and
+  sea checks, real MapKit durations, re-validation/re-ranking, and a debug
+  fallback counter.
+- [ ] **Step 5 — Metro Line 2.** Import Line 2 from proper GTFS (or clearly
+  marked frequency-based OSM data), support cross-operator transfers, and pass
+  the acceptance case Campi Flegrei `40.8279,14.1893` → Centro Storico
+  `40.8497,14.2563` through `SensibleRoutePolicy`.
+- [ ] **Step 6 — Live capability is bus-only.** Use one capability check so
+  live vehicles, countdowns, notifications and Live Activities are offered
+  only for buses. Add a unit test.
+- [ ] **Step 7 — Saved places.** Persist `SavedPlace` in App Group
+  `group.com.emad.howtogo`; add save/rename/reorder/delete UI, chips, routing
+  from saved places, and `howtogo://route?saved=<id>`. Add tests.
+- [ ] **Step 8 — Widgets.** Add WidgetKit small (map snapshot or nearest saved
+  place) and medium (map + up to 3 saved-place buttons) widgets. Show only the
+  last-known location, “Updated HH:mm”, a 15–30 minute timeline, and reload on
+  save and significant location change.
+- [ ] **Step 9 — Live Activity.** Add a bus-only ActivityKit lock-screen /
+  Dynamic Island Live Activity with `TripPhase`
+  (walking/waiting/onBoard/arrived), line colours, stale dates, background
+  location only during an active trip, and foreground banners/sounds through
+  `UNUserNotificationCenterDelegate.willPresent`.
+- [ ] **Step 10 — Apple Watch companion.** Add a watchOS SwiftUI companion
+  using `WatchConnectivity` for active-trip and saved-places screens,
+  route-here messaging and haptics. The watch must not call BusOne.
+- [ ] **Step 11 — Finish.** Run the full test suite, update `README.md`
+  (features, targets, App Group, run instructions, data refresh, attribution,
+  free-account limits), and complete this report.
+
+## Environment
+
+- Xcode 27.2, iPhone 18 Pro simulator
+  (`D2500FA1-EF95-4868-9585-82FC12DAC0E3`).
+- Test command:
+  `xcodebuild -project HowToGo.xcodeproj -scheme HowToGo -destination 'platform=iOS Simulator,id=D2500FA1-EF95-4868-9585-82FC12DAC0E3' -derivedDataPath build CODE_SIGNING_ALLOWED=NO test`
+- No backend, no APNs; a Live Activity is updated only while iOS lets the app
+  run.
+
+## Step 1 — Data diagnosis (diagnostic only)
+
+### What changed
+
+- Added `scripts/diagnose_data.py`. It reads `GTFS/anm`, `GTFS/eav`,
+  `GTFS/trenitalia` and `Resources/napoli_transit.json` and reports:
+  - all 39 known stations against the raw feeds and the bundle, including the
+    nearest bundled stop and its distance;
+  - served in-box stops missing from the bundle, with the reason
+    (`clipped_out` or `no_service_on_profile_dates`);
+  - per-feed direction/shape field gaps;
+  - geometry health (missing shapes, backward stop→shape indices, snap
+    distance) with a focused route-151 audit;
+  - which feed actually contains Naples Metro Line 2;
+  - an optional `--live` BusOne trip_id join check.
+- Added this report. No app source, resource or project file changed.
+
+Run it with:
+
+```sh
+python3 scripts/diagnose_data.py --json /tmp/diagnose.json --markdown /tmp/diagnose.md
+```
+
+### Evidence (2026-12-15, fresh feeds)
+
+Bundle before any round-2 change: `2,374` stops, `121` routes, `22,793`
+trips, `249` shapes, `service_end 20261231`.
+
+Feed field gaps:
+
+| Feed | Trips | Blank direction | Blank shape | Services active on profile dates | Calendar end |
+|---|---:|---:|---:|---:|---|
+| ANM | 31,716 | 0 | 0 | 16/55 | 20261231 |
+| EAV | 7,540 | 842 | 842 | 24/63 (stale bus schedule) | 20301231 |
+| Trenitalia (new download) | 15,717 | 15,717 | 0 | 10,809/11,647 | 20270612 |
+
+The profile dates are Monday `20261214`, Saturday `20261219` and Sunday
+`20261220`.
+
+Stop coverage:
+
+- 39 known stations checked.
+- 36 exist in the raw feeds. The three absent from every feed are
+  `Cavalleggeri d'Aosta`, `Campi Flegrei` and `Mergellina` **as Line 2
+  stations**; their coordinates exist only as nearby ANM bus stops.
+- 19 are an exact stop in the bundle; 34 have a bundled stop within 150 m.
+- 1,121 served stops inside the box never reach the bundle:
+  1,104 EAV and 17 Trenitalia. Every one is explained:
+  `1,120 no_service_on_profile_dates`, `1 clipped_out`.
+
+#### Missing Cumana/EAV stations
+
+The seven stations the user reported between Fuorigrotta and Gerolomini are
+all present in the current bundle with exact ids:
+
+`Fuorigrotta` (`EAV:6803`), `Mostra` (`EAV:6804`), `Edenlandia` (`EAV:6805`),
+`Agnano` (`EAV:6806`), `Bagnoli` (`EAV:6808`), `Dazio` (`EAV:6810`),
+`Gerolomini` (`EAV:6811`).
+
+The real data defects behind the report are:
+
+1. **EAV rail trips have no `direction_id` and no `shape_id`.** All 842 EAV rail
+   trips (Cumana, Circumflegrea, Circumvesuviana) have both fields blank, while
+   EAV's 493 shapes belong to bus trips. In the bundle both travel directions
+   therefore collapse into direction `0`, and a ride on these lines has no
+   street geometry. Sample: `EAV:9` has 85 trips, `{0: 85}`, shape `-1`;
+   `EAV:5` has 84 trips, `{0: 84}`, shape `-1`.
+2. **Stale EAV bus data.** Only 24 of 63 EAV services run on the three profile
+   dates. The 27 services with 2026+ dates are all rail (`opttp2026-2030-*`);
+   the bus division (`98_CodUdp:*`) stops in 2025. The builder is right to drop
+   those trips, but the source must be reported, not patched with invented
+   service dates.
+3. **Expected clipping outside the comune.** `Pozzuoli`, `Lucrino`,
+   `Arco Felice`, `Torregaveta` (Cumana) and `Pozzuoli Solfatara` (Line 2) lie
+   west of the `14.13` box edge. They are intentionally outside the bundle's
+   current scope.
+
+#### ANM route 151 geometry
+
+The 151 shape itself is healthy:
+
+| Direction | Stops | Shape points | Backward segments | Max stop→shape snap |
+|---|---:|---:|---:|---:|
+| 0 (Garibaldi → Giulio Cesare/Tecchio) | 26 | 133 | 0 | 150.5 m |
+| 1 (reverse) | 22 | 100 | 0 | 118.5 m |
+
+Bundle: 344 trips, 172 per direction, shapes `173` and `237`.
+
+The general problem is elsewhere: **3,705 trips (7,552 segments) have
+non-monotonic stop→shape indices**, so the current `min...max` slice can draw
+a backwards loop or the wrong branch. Worst routes include 169 (174/205 trips),
+R5 (139/139), 612 (138/138), C31, 147, 128, 633, 412, 421, C21, 191 and 143.
+Route 151 must stay an explicit regression test in Step 3 even though its
+snapshot is already monotonic.
+
+#### Naples Metro Line 2 sources
+
+Line 2 is **not** in the ANM or EAV feeds. `EAV:302` is a bus route whose name
+happens to contain “Linea 2” and is not the metro.
+
+A real GTFS source is available: `deryclem/trenitalia-gtfs` (unofficial GTFS
+converted from Trenitalia's official NeTEx on Italy's National Access Point,
+license CC BY 4.0). It contains:
+
+- route `IT::Line:railTRENITALIA:80083`, short name `MET`, long name
+  `Metropolitano`, type `2` (rail);
+- 368 MET trips and proper shapes;
+- Line 2 stops within 0.5 m of the expected coordinates:
+  `CAVALLEGGERI AOSTA`, `NAPOLI CAMPI FLEGREI`, `NAPOLI MERGELLINA`,
+  `PIAZZA AMEDEO`, `NAPOLI MONTESANTO`, `PIAZZA CAVOUR`,
+  `NAPOLI PIAZZA GARIBALDI`, `NAPOLI GIANTURCO`, plus `BAGNOLI AGNANO TERME`
+  and `POZZUOLI SOLFATARA`;
+- service through `20270612`.
+
+The Trenitalia feed also has blank `direction_id` on all trips, so Step 2/3
+must derive direction from stop order. Step 5 will import only the Line 2
+corridor from the MET route, not the regional continuations to Salerno or
+Caserta, and will add the required CC BY 4.0 attribution.
+
+### Verification
+
+- `python3 scripts/diagnose_data.py` completes and writes JSON/Markdown.
+- The command was run against feeds downloaded on 2026-12-15 by
+  `scripts/fetch_feeds.sh` plus a direct download of the Trenitalia GTFS.
+- `scripts/fetch_feeds.sh` does **not** download Trenitalia yet; Step 5 adds it.
+- The app is unchanged in this step, so the existing 15 tests remain the
+  baseline.
+
+### Unverified / open
+
+- Whether live 151 vehicles report a trip whose live shape differs from the
+  schedule; `--live` exists but live data changes continuously and must be
+  re-run in Step 3.
+- Long-term availability of the unofficial Trenitalia GTFS. The importer must
+  keep the last good bundle if the feed disappears, and the README must say so.
+- EAV bus staleness is an upstream problem. The app cannot invent 2026 service
+  dates; it can only report the feed's coverage.
+
+### Manual steps
+
+None for Step 1. App Groups, Live Activities and the watch target will need
+manual Xcode capability/signing work in Steps 7–10, documented there.
