@@ -13,7 +13,7 @@ struct TravelEvent: Codable {
     let mode: String
 }
 
-final class TravelHistory {
+final class TravelHistory: @unchecked Sendable {
     private let storageKey = "travel_history_v1"
     private let defaults: UserDefaults
     private(set) var events: [TravelEvent] = []
@@ -125,7 +125,7 @@ struct PreferenceFeatures {
     }
 }
 
-final class PreferenceScorer {
+final class PreferenceScorer: @unchecked Sendable {
     // Keep in sync with the generated model; used as a fallback.
     private static let weights: [Double] = [
         0.0, 0.0, 0.1, 1.1, 1.5, 1.0, 0.5, -0.9, -0.6, -0.7, -0.5, 0.6,

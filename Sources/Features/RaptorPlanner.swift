@@ -97,8 +97,20 @@ enum RaptorPlanner {
             var arrived = [Label?](repeating: nil, count: store.stops.count)
             var touched = Set<Int>()
 
-            for trip in store.trips where trip.dayMask & mask != 0 {
-                guard trip.endTime >= seconds,
+            // Every trip that can be boarded must call at a stop that is ready
+            // in this round. Looking those up in the stop-to-trips index is much
+            // cheaper than walking all 22,000 trips three times.
+            var candidateTripIndices = Set<Int>()
+            for (stopIndex, label) in ready.enumerated() where label != nil {
+                for tripIndex in store.tripIndices(serving: stopIndex) {
+                    candidateTripIndices.insert(tripIndex)
+                }
+            }
+
+            for tripIndex in candidateTripIndices.sorted() {
+                let trip = store.trips[tripIndex]
+                guard trip.dayMask & mask != 0,
+                      trip.endTime >= seconds,
                       trip.startTime <= latestArrival else { continue }
 
                 var boardPosition: Int?
@@ -223,17 +235,13 @@ enum RaptorPlanner {
         if let cached = cache[stopIndex] { return cached }
         guard let stop = store.stop(at: stopIndex) else { return [] }
 
-        let target = CLLocation(latitude: stop.latitude, longitude: stop.longitude)
-        var result: [(index: Int, distance: CLLocationDistance)] = []
-        for (index, other) in store.stops.enumerated() where index != stopIndex {
-            let distance = target.distance(
-                from: CLLocation(latitude: other.latitude, longitude: other.longitude)
-            )
-            guard distance <= transferWalkRadius else { continue }
-            result.append((index, distance))
-        }
-        result.sort { $0.distance < $1.distance }
-        let capped = Array(result.prefix(maxTransferWalks))
+        // The store keeps a coarse spatial grid, so a transfer lookup only
+        // visits the few cells around the stop instead of all 2,374 stops.
+        let capped = store
+            .stops(near: stop.coordinate, within: transferWalkRadius)
+            .filter { $0.index != stopIndex }
+            .prefix(maxTransferWalks)
+            .map { (index: $0.index, distance: $0.distance) }
         cache[stopIndex] = capped
         return capped
     }

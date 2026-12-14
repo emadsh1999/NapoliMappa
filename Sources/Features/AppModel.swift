@@ -467,14 +467,23 @@ final class AppModel: ObservableObject {
                       self.destinationPlace?.id == destination.id else { return }
 
                 let started = Date()
-                let journeys = TransitJourneyPlanner.plan(
-                    store: self.store,
-                    origin: origin,
-                    destination: destination,
-                    now: self.now,
-                    history: self.history,
-                    scorer: self.scorer
-                )
+                let store = self.store
+                let history = self.history
+                let scorer = self.scorer
+                let planNow = self.now
+                // The timetable walk is CPU-bound and touches no UI state, so
+                // keep it off the main actor. The store's lookup tables are
+                // immutable after loading and therefore safe to share.
+                let journeys = await Task.detached(priority: .userInitiated) {
+                    TransitJourneyPlanner.plan(
+                        store: store,
+                        origin: origin,
+                        destination: destination,
+                        now: planNow,
+                        history: history,
+                        scorer: scorer
+                    )
+                }.value
                 if ProcessInfo.processInfo.environment["DEBUG_PLAN"] == "1" {
                     print(String(
                         format: "[PLAN] %d journeys in %.0f ms → %@",

@@ -47,7 +47,7 @@ enum TravelMode: String, CaseIterable, Identifiable {
 /// A destination the user picked from the stop search or from MapKit's local
 /// search. `stopIndex` is set when it is a transit stop, which lets the public
 /// transport planner skip the "nearest stop" lookup.
-struct RoutePlace: Identifiable {
+struct RoutePlace: Identifiable, Sendable {
     let id: String
     let name: String
     let subtitle: String?
@@ -113,7 +113,7 @@ struct RoutePlan: Identifiable {
 
 // MARK: - Public-transport journey
 
-struct TransitJourneyLeg: Identifiable {
+struct TransitJourneyLeg: Identifiable, Sendable {
     enum Kind: String {
         case walk
         case ride
@@ -223,7 +223,7 @@ struct TransitJourneyLeg: Identifiable {
     }
 }
 
-struct TransitJourney: Identifiable {
+struct TransitJourney: Identifiable, Sendable {
     let id: String
     let legs: [TransitJourneyLeg]
     let departure: Date
