@@ -1,6 +1,7 @@
 import Foundation
 import Combine
 import CoreLocation
+import UserNotifications
 
 enum LocationState: Equatable {
     case idle
@@ -19,6 +20,13 @@ enum FeedStatus: Equatable {
     case error
 }
 
+/// How far the rider is from their alighting stop while following a bus.
+struct RideProgress {
+    let stopsRemaining: Int
+    let nextStopName: String?
+    let minutesRemaining: Int?
+}
+
 struct LiveVehicle: Identifiable {
     let id: String
     let coordinate: CLLocationCoordinate2D
@@ -28,6 +36,8 @@ struct LiveVehicle: Identifiable {
     let trip: TripSchedule?
     let label: String?
     let isRealtime: Bool
+    /// GTFS-RT `current_stop_sequence`, 1-based, when the feed publishes it.
+    let currentStopSequence: Int?
 }
 
 @MainActor
@@ -96,6 +106,10 @@ final class AppModel: ObservableObject {
     private var timer: Timer?
     private var waitingTimer: Timer?
     private var locationRequestedAt: Date?
+
+    private let notificationCenter = UNUserNotificationCenter.current()
+    private var notificationsAuthorized = false
+    private static let leaveNotificationID = "napolimappa.leave"
 
     private var demoBaseDate: Date?
     private var demoBaseWall: Date?
@@ -275,6 +289,53 @@ final class AppModel: ObservableObject {
             return journey.liveBusRide != nil && vehicles.contains { $0.isRealtime }
         }
         return !vehicles.isEmpty
+    }
+
+    /// Countdown to the alighting stop while following a journey bus.
+    var rideProgress: RideProgress? {
+        guard isRiding,
+              let focusedVehicleID = focusVehicleID,
+              let vehicle = vehicles.first(where: { $0.id == focusedVehicleID }),
+              let trip = vehicle.trip,
+              let sequence = vehicle.currentStopSequence,
+              sequence >= 1,
+              sequence <= trip.stops.count else { return nil }
+
+        let alightStopIndex = selectedJourney?
+            .rideLegs.first(where: { $0.id == focusedLegID })?
+            .alightingStopIndex ?? trackedDestinationIndex
+        guard let alightStopIndex,
+              let alightPosition = trip.stops.firstIndex(where: {
+                  $0.stopIndex == alightStopIndex
+              }),
+              alightPosition >= sequence - 1 else { return nil }
+
+        let current = sequence - 1
+        let nextIndex = min(current + 1, trip.stops.count - 1)
+        let minutes = max(
+            0,
+            (trip.stops[alightPosition].arrival - trip.stops[current].arrival) / 60
+        )
+        return RideProgress(
+            stopsRemaining: max(0, alightPosition - current),
+            nextStopName: store.stop(at: trip.stops[nextIndex].stopIndex)?.name,
+            minutesRemaining: minutes
+        )
+    }
+
+    /// Stops between the followed vehicle and the selected waiting stop, used
+    /// when a line is tracked without a full journey.
+    var focusedStopsAway: Int? {
+        guard let focusVehicleID,
+              let vehicle = vehicles.first(where: { $0.id == focusVehicleID }),
+              let trip = vehicle.trip,
+              let sequence = vehicle.currentStopSequence,
+              sequence >= 1,
+              let stopIndex = selectedStopIndex,
+              let position = trip.stops.firstIndex(where: { $0.stopIndex == stopIndex }) else {
+            return nil
+        }
+        return max(0, position - (sequence - 1))
     }
 
     func openSearch() {
@@ -564,7 +625,11 @@ final class AppModel: ObservableObject {
 
     // MARK: - Live bus arrival at a journey leg
 
-    func liveArrival(for leg: TransitJourneyLeg?, notBefore: Date? = nil) -> LiveBusArrival? {
+    func liveArrival(
+        for leg: TransitJourneyLeg?,
+        notBefore: Date? = nil,
+        walkMinutesBefore: Int = 0
+    ) -> LiveBusArrival? {
         guard let leg, leg.kind == .ride,
               let routeIndex = leg.routeIndex,
               let direction = leg.direction,
@@ -580,7 +645,7 @@ final class AppModel: ObservableObject {
         ).first { arrival in
             arrival.expected >= lowerBound.addingTimeInterval(-30)
                 && arrival.expected <= deadline
-        }
+        }?.withLeaveIn(walkMinutes: walkMinutesBefore)
     }
 
     /// The live bus the rider can actually catch after walking to the stop.
@@ -591,12 +656,21 @@ final class AppModel: ObservableObject {
         for leg in orderedRoadLegs(in: journey) {
             if let live = liveArrival(
                 for: leg,
-                notBefore: earliestCatch(for: leg, in: journey)
+                notBefore: earliestCatch(for: leg, in: journey),
+                walkMinutesBefore: walkMinutesBefore(leg, in: journey)
             ) {
                 return live
             }
         }
         return nil
+    }
+
+    /// Walking minutes between leaving home and reaching this leg's stop.
+    private func walkMinutesBefore(_ leg: TransitJourneyLeg, in journey: TransitJourney) -> Int {
+        guard let index = journey.legs.firstIndex(where: { $0.id == leg.id }) else { return 0 }
+        return journey.legs[..<index]
+            .filter { $0.kind == .walk }
+            .reduce(0) { $0 + $1.minutes }
     }
 
     /// The road leg the map should follow: the tapped leg first, then the
@@ -740,6 +814,13 @@ final class AppModel: ObservableObject {
 
             guard expected.timeIntervalSince(reference) > -120 else { continue }
             let minutes = max(0, Int((expected.timeIntervalSince(reference) / 60).rounded()))
+            // current_stop_sequence is 1-based and identifies the stop the
+            // vehicle is working towards. The gap to the boarding stop is how
+            // many stops the rider still has to watch the bus pass.
+            let stopsAway: Int? = {
+                guard let sequence = vehicle.currentStopSequence, sequence >= 1 else { return nil }
+                return max(0, boardingPosition - (sequence - 1))
+            }()
             result.append(LiveBusArrival(
                 id: "live-\(vehicle.id)",
                 vehicleID: vehicle.id,
@@ -748,7 +829,9 @@ final class AppModel: ObservableObject {
                 minutes: minutes,
                 routeShortName: route.shortName,
                 boardingStopName: boardingStop.name,
-                isRealtime: true
+                isRealtime: true,
+                stopsAway: stopsAway,
+                leaveInMinutes: nil
             ))
         }
 
@@ -1006,6 +1089,7 @@ final class AppModel: ObservableObject {
             focusVehicleID = nil
             lastFocusVehicle = nil
             focusMissingSince = nil
+            cancelLeaveNotification()
             return
         }
         if let journey = selectedJourney, journey.liveBusRide == nil {
@@ -1015,7 +1099,7 @@ final class AppModel: ObservableObject {
         // "nearest" could be a different bus on the same line.
         let matched = selectedJourney
             .flatMap { liveArrival(forJourney: $0) }
-            .flatMap { live in vehicles.first { $0.id == live.vehicleID } }
+            .flatMap { live in vehicles.first { $0.id == live.id } ?? vehicles.first { $0.id == live.vehicleID } }
 
         guard let target = matched ?? nearestVehicle() else { return }
         focusVehicleID = target.id
@@ -1026,6 +1110,60 @@ final class AppModel: ObservableObject {
         avatarTired = false
         waitingTimer?.invalidate()
         waitingTimer = nil
+
+        // Permission is requested only when the rider actually starts
+        // following a bus, not at launch.
+        requestNotificationPermissionIfNeeded()
+        scheduleLeaveNotificationIfNeeded()
+    }
+
+    // MARK: - Local notifications
+
+    private func requestNotificationPermissionIfNeeded() {
+        notificationCenter.requestAuthorization(options: [.alert, .sound]) { [weak self] granted, _ in
+            Task { @MainActor in
+                self?.notificationsAuthorized = granted
+                if granted {
+                    self?.scheduleLeaveNotificationIfNeeded()
+                }
+            }
+        }
+    }
+
+    /// Replaces the single pending "leave now / bus arriving" reminder with the
+    /// latest live ETA. Called after every successful realtime poll.
+    private func scheduleLeaveNotificationIfNeeded() {
+        guard isRiding, notificationsAuthorized else { return }
+        notificationCenter.removePendingNotificationRequests(withIdentifiers: [Self.leaveNotificationID])
+
+        guard let journey = selectedJourney,
+              let live = liveArrival(forJourney: journey) else { return }
+
+        let leaveIn = live.leaveInMinutes ?? live.minutes
+        let content = UNMutableNotificationContent()
+        content.sound = .default
+        if leaveIn <= 0 {
+            content.title = "Bus arriving"
+            content.body = "\(live.routeShortName) reaches \(live.boardingStopName) in \(max(0, live.minutes)) min."
+        } else {
+            content.title = "Time to leave"
+            content.body = "Walk to \(live.boardingStopName); \(live.routeShortName) arrives in \(live.minutes) min."
+        }
+
+        let delay: TimeInterval = leaveIn <= 0
+            ? 5
+            : TimeInterval(min(leaveIn, 60) * 60)
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: delay, repeats: false)
+        notificationCenter.add(UNNotificationRequest(
+            identifier: Self.leaveNotificationID,
+            content: content,
+            trigger: trigger
+        ))
+    }
+
+    private func cancelLeaveNotification() {
+        notificationCenter.removePendingNotificationRequests(withIdentifiers: [Self.leaveNotificationID])
+        notificationCenter.removeDeliveredNotifications(withIdentifiers: [Self.leaveNotificationID])
     }
 
     private func nearestVehicle() -> LiveVehicle? {
@@ -1050,6 +1188,7 @@ final class AppModel: ObservableObject {
         focusMissingSince = nil
         waitingTimer?.invalidate()
         waitingTimer = nil
+        cancelLeaveNotification()
     }
 
     // MARK: - Refresh
@@ -1080,7 +1219,7 @@ final class AppModel: ObservableObject {
         if ProcessInfo.processInfo.environment["DEMO_BOARD"] == "1",
            !didAutoBoard,
            !isRiding,
-           !vehicles.isEmpty {
+           vehicles.contains(where: { $0.isRealtime }) {
             // Live vehicles arrive asynchronously, so boarding is deferred
             // until the first refresh that actually has a bus to board.
             didAutoBoard = true
@@ -1137,7 +1276,8 @@ final class AppModel: ObservableObject {
                     direction: vehicle.direction ?? direction.direction,
                     trip: trip,
                     label: vehicle.label,
-                    isRealtime: true
+                    isRealtime: true,
+                    currentStopSequence: vehicle.currentStopSequence
                 ))
             }
 
@@ -1168,7 +1308,8 @@ final class AppModel: ObservableObject {
                 direction: direction.direction,
                 trip: trip,
                 label: nil,
-                isRealtime: false
+                isRealtime: false,
+                currentStopSequence: nil
             ))
         }
 
@@ -1240,7 +1381,8 @@ final class AppModel: ObservableObject {
                     direction: vehicle.direction ?? direction,
                     trip: trip,
                     label: vehicle.label,
-                    isRealtime: true
+                    isRealtime: true,
+                    currentStopSequence: vehicle.currentStopSequence
                 ))
             }
         }
@@ -1333,6 +1475,7 @@ final class AppModel: ObservableObject {
                 ANMRealtimeClient.logJoinStats(snapshot: snapshot, store: self.store)
                 #endif
                 self.rerankTransitJourneys()
+                self.scheduleLeaveNotificationIfNeeded()
             } catch {
                 self.realtimeError = true
             }
@@ -1428,7 +1571,8 @@ final class AppModel: ObservableObject {
                     direction: direction.direction,
                     trip: nil,
                     label: "\(lineName)1",
-                    isRealtime: true
+                    isRealtime: true,
+                    currentStopSequence: nil
                 ),
                 LiveVehicle(
                     id: "preview-2",
@@ -1438,7 +1582,8 @@ final class AppModel: ObservableObject {
                     direction: direction.direction,
                     trip: nil,
                     label: "\(lineName)2",
-                    isRealtime: true
+                    isRealtime: true,
+                    currentStopSequence: nil
                 ),
             ]
         }

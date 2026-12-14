@@ -269,6 +269,25 @@ struct MapScreen: View {
                 .buttonStyle(.plain)
             }
 
+            if model.isRiding, let progress = model.rideProgress {
+                Text(progress.stopsRemaining == 0
+                     ? "You're at your stop — get off here"
+                     : "Get off in \(progress.stopsRemaining) stop\(progress.stopsRemaining == 1 ? "" : "s") · about \(progress.minutesRemaining ?? 0) min")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.green)
+                if let next = progress.nextStopName, progress.stopsRemaining > 0 {
+                    Text("Next stop: \(next)")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            } else if model.isRiding, model.selectedJourney == nil, let stops = model.focusedStopsAway {
+                Text(stops == 0
+                     ? "At your stop — get off here"
+                     : "\(stops) stop\(stops == 1 ? "" : "s") to \(model.selectedStop?.name ?? "your stop")")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.green)
+            }
+
             HStack(spacing: 10) {
                 Button {
                     model.openDirections()
@@ -350,6 +369,18 @@ struct MapScreen: View {
                     .font(.caption)
                     .foregroundStyle(.green)
                     .lineLimit(1)
+                HStack(spacing: 8) {
+                    if let stopsAway = live.stopsAway {
+                        Text(stopsAway == 0
+                             ? "At your stop"
+                             : "\(stopsAway) stop\(stopsAway == 1 ? "" : "s") away")
+                    }
+                    if let leaveIn = live.leaveInMinutes {
+                        Text(leaveIn <= 0 ? "Leave now" : "Leave in \(leaveIn) min")
+                            .foregroundStyle(leaveIn <= 0 ? Color.orange : Color.secondary)
+                    }
+                }
+                .font(.caption2.weight(.semibold))
             } else if let ride = journey.primaryRide, let departure = ride.departure {
                 Text("Board at \(Self.timeFormatter.string(from: departure)) · \(boardingName(ride))")
                     .font(.caption)
@@ -484,6 +515,25 @@ struct MapScreen: View {
             if model.isRiding, let destination = model.trackedDestination {
                 Text("On board → \(destination.name)")
                     .font(.caption)
+                    .foregroundStyle(.green)
+            }
+
+            if model.isRiding, let progress = model.rideProgress {
+                Text(progress.stopsRemaining == 0
+                     ? "You're at your stop — get off here"
+                     : "Get off in \(progress.stopsRemaining) stop\(progress.stopsRemaining == 1 ? "" : "s") · about \(progress.minutesRemaining ?? 0) min")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.green)
+                if let next = progress.nextStopName, progress.stopsRemaining > 0 {
+                    Text("Next stop: \(next)")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            } else if model.isRiding, model.selectedJourney == nil, let stops = model.focusedStopsAway {
+                Text(stops == 0
+                     ? "At your stop — get off here"
+                     : "\(stops) stop\(stops == 1 ? "" : "s") to \(model.selectedStop?.name ?? "your stop")")
+                    .font(.caption.weight(.semibold))
                     .foregroundStyle(.green)
             }
 

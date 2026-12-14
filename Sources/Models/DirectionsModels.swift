@@ -330,4 +330,23 @@ struct LiveBusArrival: Identifiable {
     let routeShortName: String
     let boardingStopName: String
     let isRealtime: Bool
+    /// How many stops the bus still has to cover before the boarding stop.
+    let stopsAway: Int?
+    /// Minutes until the rider should leave, i.e. ETA minus the walk.
+    let leaveInMinutes: Int?
+
+    func withLeaveIn(walkMinutes: Int) -> LiveBusArrival {
+        LiveBusArrival(
+            id: id,
+            vehicleID: vehicleID,
+            vehicleLabel: vehicleLabel,
+            expected: expected,
+            minutes: minutes,
+            routeShortName: routeShortName,
+            boardingStopName: boardingStopName,
+            isRealtime: isRealtime,
+            stopsAway: stopsAway,
+            leaveInMinutes: max(0, minutes - walkMinutes)
+        )
+    }
 }

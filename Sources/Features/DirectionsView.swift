@@ -261,6 +261,18 @@ struct TransitJourneyRow: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
+                HStack(spacing: 8) {
+                    if let stopsAway = live.stopsAway {
+                        Text(stopsAway == 0
+                             ? "At your stop"
+                             : "\(stopsAway) stop\(stopsAway == 1 ? "" : "s") away")
+                    }
+                    if let leaveIn = live.leaveInMinutes {
+                        Text(leaveIn <= 0 ? "Leave now" : "Leave in \(leaveIn) min")
+                            .foregroundStyle(leaveIn <= 0 ? Color.orange : Color.secondary)
+                    }
+                }
+                .font(.caption2.weight(.semibold))
             } else if !isSelected,
                       let ride = journey.primaryRide,
                       let departure = ride.departure {
