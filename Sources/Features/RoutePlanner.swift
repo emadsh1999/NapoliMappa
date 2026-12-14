@@ -203,21 +203,22 @@ enum TransitJourneyPlanner {
 
         let deduped = deduplicated(journeys)
         let pruned = pruned(deduped)
+        let sensible = SensibleRoutePolicy.filter(pruned, store: store)
         if ProcessInfo.processInfo.environment["DEBUG_PLAN"] == "1" {
-            print("[PLAN] access origin \(originAccess.count) dest \(destinationAccess.count), raw \(journeys.count), deduped \(deduped.count), pruned \(pruned.count)")
-            for journey in pruned.prefix(8) {
+            print("[PLAN] access origin \(originAccess.count) dest \(destinationAccess.count), raw \(journeys.count), deduped \(deduped.count), pruned \(pruned.count), sensible \(sensible.count)")
+            for journey in sensible.prefix(8) {
                 let lines = journey.rideLegs.map { $0.routeShortName ?? "?" }.joined(separator: "+")
                 print("[PLAN]   \(lines) \(journey.totalMinutes)m wait \(journey.waitMinutes) walk \(journey.walkMinutes) legs \(journey.legs.map { "\($0.kind.rawValue):\($0.minutes)" }.joined(separator: ","))")
             }
         }
-        return rank(
-            pruned,
+        return SensibleRoutePolicy.preferFewerTransfers(rank(
+            sensible,
             store: store,
             history: history,
             scorer: scorer,
             now: now,
             destinationStopIndex: destination.stopIndex ?? store.nearestStopIndex(to: destination.coordinate)
-        )
+        ))
     }
 
     /// Drops options that no rider would consider: departures almost an hour

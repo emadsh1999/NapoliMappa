@@ -35,3 +35,32 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"
+
+  NapoliMappaTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests
+        excludes:
+          - Fixtures
+    dependencies:
+      - target: NapoliMappa
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.emad.napolimappa.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/NapoliMappa.app/NapoliMappa"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+
+schemes:
+  NapoliMappa:
+    build:
+      targets:
+        NapoliMappa: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      gatherCoverageData: false
+      targets:
+        - NapoliMappaTests
