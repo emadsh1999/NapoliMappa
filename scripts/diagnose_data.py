@@ -72,9 +72,9 @@ KNOWN_STATIONS = [
     KnownStation("cumana-dazio", "Dazio", 40.81729, 14.16000, ("Cumana",)),
     KnownStation("cumana-gerolomini", "Gerolomini", 40.82065, 14.13530, ("Cumana",)),
     KnownStation("cumana-pozzuoli", "Pozzuoli", 40.82478, 14.12143, ("Cumana",)),
-    KnownStation("cumana-lucrino", "Lucrino", 40.82905, 14.08555, ("Cumana",)),
-    KnownStation("cumana-arco-felice", "Arco Felice", 40.83616, 14.08647, ("Cumana",)),
-    KnownStation("cumana-torregaveta", "Torregaveta", 40.83927, 14.05147, ("Cumana",)),
+    KnownStation("cumana-lucrino", "Lucrino", 40.82924, 14.08351, ("Cumana",)),
+    KnownStation("cumana-arco-felice", "Arco Felice", 40.83289, 14.10147, ("Cumana",)),
+    KnownStation("cumana-torregaveta", "Torregaveta", 40.81164, 14.04526, ("Cumana",)),
     # Circumflegrea (EAV).
     KnownStation("circum-soccavo", "Soccavo", 40.84391, 14.20091, ("Circumflegrea",)),
     KnownStation("circum-traiano", "Rione Traiano", 40.84514, 14.19411, ("Circumflegrea",)),
@@ -84,7 +84,7 @@ KNOWN_STATIONS = [
     KnownStation("circum-quarto-centro", "Quarto Centro", 40.88005, 14.14519, ("Circumflegrea",)),
     KnownStation("circum-quarto", "Quarto", 40.88024, 14.13624, ("Circumflegrea",)),
     # Line 2 (Trenitalia) — acceptance case Campi Flegrei -> Centro Storico.
-    KnownStation("l2-pozzuoli-solfatara", "Pozzuoli Solfatara", 40.81891, 14.11750, ("Line 2",)),
+    KnownStation("l2-pozzuoli-solfatara", "Pozzuoli Solfatara", 40.82696, 14.12618, ("Line 2",)),
     KnownStation("l2-bagnoli", "Bagnoli", 40.81518, 14.16682, ("Line 2",)),
     KnownStation("l2-cavalleggeri", "Cavalleggeri d'Aosta", 40.81864, 14.18569, ("Line 2",)),
     KnownStation("l2-campi-flegrei", "Napoli Campi Flegrei", 40.82179, 14.19466, ("Line 2",)),

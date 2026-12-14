@@ -9,11 +9,11 @@ App Group: `group.com.emad.howtogo`. URL scheme: `howtogo`.
 Each item is marked only after its step builds, its tests pass and the commit
 exists. Step 1 is diagnostic only and makes no app change.
 
-- [ ] **Step 1 — Diagnose the data.** Add `scripts/diagnose_data.py` and record
+- [x] **Step 1 — Diagnose the data.** Add `scripts/diagnose_data.py` and record
   the findings in this report. Do not change the app. Investigate (a) missing
   Cumana/EAV stations, (b) the reported ANM route 151 geometry, and (c) real
   sources for Naples Metro Line 2.
-- [ ] **Step 2 — Keep every real served stop.** Regenerate the bundle so every
+- [x] **Step 2 — Keep every real served stop.** Regenerate the bundle so every
   stop served by a retained trip is present, and add tests for known stations
   plus nearest-stop lookup within 150 m.
 - [ ] **Step 3 — Real full-line geometry.** Use the serving trip (and live
@@ -100,10 +100,13 @@ The profile dates are Monday `20261214`, Saturday `20261219` and Sunday
 Stop coverage:
 
 - 39 known stations checked.
-- 36 exist in the raw feeds. The three absent from every feed are
-  `Cavalleggeri d'Aosta`, `Campi Flegrei` and `Mergellina` **as Line 2
-  stations**; their coordinates exist only as nearby ANM bus stops.
-- 19 are an exact stop in the bundle; 34 have a bundled stop within 150 m.
+- After correcting the expected coordinates for Lucrino, Arco Felice,
+  Torregaveta and Pozzuoli Solfatara, all 39 exist in the raw feeds (ANM/EAV
+  plus the Trenitalia download).
+- The pre-Step-2 bundle had 19 exact stops and 34 within 150 m. The western
+  Cumana stations sat outside the old box; Pozzuoli Solfatara was not imported.
+- ANM and EAV contain no Line 2 station; the Line 2 coordinates come from the
+  Trenitalia feed described below.
 - 1,121 served stops inside the box never reach the bundle:
   1,104 EAV and 17 Trenitalia. Every one is explained:
   `1,120 no_service_on_profile_dates`, `1 clipped_out`.
@@ -200,3 +203,61 @@ Caserta, and will add the required CC BY 4.0 attribution.
 
 None for Step 1. App Groups, Live Activities and the watch target will need
 manual Xcode capability/signing work in Steps 7–10, documented there.
+
+## Step 2 — Every real served stop and both directions
+
+### What changed
+
+- `scripts/build_transit_data.py`:
+  - Expanded the service box from `(40.78, 14.13, 40.92, 14.42)` to
+    `(40.75, 14.03, 40.93, 14.45)`. The old eastern cut at `14.13` silently
+    ended the Cumana at Gerolomini and left Pozzuoli, Lucrino, Arco Felice and
+    Torregaveta out of the app.
+  - Added `derive_trip_directions`. When `direction_id` is blank (all EAV rail
+    trips and every Trenitalia trip), each trip is oriented against the
+    longest trip on its route by stop order. Both travel directions now exist
+    instead of collapsing into direction `0`.
+  - Removed the duplicate `representative_dates` definition that shadowed the
+    holiday-aware profile-date logic.
+- Regenerated `Resources/napoli_transit.json` (`2,428` stops, `121` routes,
+  `22,795` trips, `249` shapes, 8.2 MB).
+- Added `Tests/TransitDataTests.swift`, which loads the real generated bundle
+  (app bundle first, source tree as a CI fallback) and checks:
+  - 38 station coordinates have a bundled stop within 150 m;
+  - nearest-stop lookup returns that stop for exact stop coordinates;
+  - no bundled stop is an orphan without a trip;
+  - the Cumana has two directions and keeps Fuorigrotta, Mostra, Edenlandia,
+    Agnano, Bagnoli, Dazio and Gerolomini in both;
+  - the Phlegraean corridor contains Pozzuoli, Lucrino, Arco Felice,
+    Torregaveta and Licola.
+- Regenerated `HowToGo.xcodeproj` with XcodeGen.
+
+### Verification
+
+- `python3 scripts/build_transit_data.py` →
+  `2,428 stops, 121 routes, 22,795 trips, 249 shapes`.
+- `python3 scripts/diagnose_data.py` → 39/39 known stations present in raw
+  feeds, 38/39 have a bundled stop within 150 m. The only exception is
+  Pozzuoli Solfatara (Line 2), which Step 5 imports.
+- EAV `9` (Cumana) now has `{0: 42, 1: 43}` trips, and both directions contain
+  the full 15-stop line. `EAV:9.` has `{0: 25, 1: 25}`, `EAV:5` has
+  `{0: 43, 1: 43}`, `EAV:1` has `{0: 34, 1: 34}`.
+- Full suite: **20 tests, 0 failures** (15 existing + 5 new).
+- `xcodebuild ... test` → `** TEST SUCCEEDED **`.
+
+### Why 1,121 raw stops still do not appear
+
+These are not silently dropped stops on a retained line. They belong to EAV bus
+trips that have no service on the three profile dates (`1,103`) or to the
+17 Trenitalia stops not imported yet. EAV publishes 2026 dates only for its
+27 rail services; its bus division still ends in 2025. Adding those records
+would put stops in the app that no retained trip serves, which the
+`testEveryBundledStopIsServedByAtLeastOneTrip` test forbids. The stale source is
+reported instead of being patched with invented dates.
+
+### Unverified
+
+- EAV's upstream bus calendar. Refresh `GTFS/eav` when EAV publishes 2026 bus
+  dates; the builder will then keep those stops automatically.
+- The Line 2 stations are still not transit stops until Step 5.
+

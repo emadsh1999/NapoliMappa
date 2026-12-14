@@ -18,13 +18,16 @@ import json
 import math
 import os
 import sys
+from collections import defaultdict
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FEED_DIR = os.path.join(ROOT, "GTFS")
 OUT_PATH = os.path.join(ROOT, "Resources", "napoli_transit.json")
 
-# Comune di Napoli, generously padded to include the whole municipality.
-BBOX = (40.78, 14.13, 40.92, 14.42)
+# Napoli and the Phlegraean corridor served by the Cumana, Circumflegrea and
+# Metro Line 2 (Pozzuoli, Lucrino, Torregaveta). The old box stopped at
+# 14.13 E and silently cut the Cumana at Gerolomini.
+BBOX = (40.75, 14.03, 40.93, 14.45)
 
 MODE_BY_ROUTE_TYPE = {
     0: "tram",
@@ -128,15 +131,6 @@ def parse_time(value):
     return hours * 3600 + minutes * 60 + seconds
 
 
-def representative_dates():
-    today = datetime.date.today()
-    dates = {}
-    for bit, target in ((1, 0), (2, 5), (4, 6)):  # Monday, Saturday, Sunday
-        offset = (target - today.weekday()) % 7
-        dates[bit] = (today + datetime.timedelta(days=offset)).strftime("%Y%m%d")
-    return dates
-
-
 def active_services_by_date(feed_dir, dates):
     """service_id -> bitmask of the representative dates it runs on."""
     masks = {}
@@ -187,6 +181,96 @@ def nearest_shape_index(stop_lat, stop_lon, points):
     return best_index
 
 
+def trip_sequence(trip_id, stop_times):
+    return [stop_id for _seq, stop_id, _arrival in sorted(stop_times.get(trip_id, []))]
+
+
+def orientation_score(sequence, reference):
+    """How much closer a trip is to the reference order than to its reverse.
+
+    Negative means forward (direction 0), positive means reversed.
+    """
+    position = {stop_id: index for index, stop_id in enumerate(reference)}
+    pairs = [(position[stop_id], index) for index, stop_id in enumerate(sequence)
+             if stop_id in position]
+    if len(pairs) < 2:
+        return None
+    reference_span = max(1, len(reference) - 1)
+    trip_span = max(1, len(sequence) - 1)
+    forward = sum((p / reference_span - i / trip_span) ** 2 for p, i in pairs)
+    reverse = sum(((1 - p / reference_span) - i / trip_span) ** 2 for p, i in pairs)
+    return forward - reverse
+
+
+def derive_trip_directions(trips, stop_times, stops):
+    """Fill GTFS direction_id when an operator leaves it blank.
+
+    EAV rail and the Trenitalia feed publish no direction_id. Without this,
+    both travel directions collapse into direction 0 and the line picker,
+    arrival lookup and full-line geometry all see one incoherent direction.
+    """
+    by_route = defaultdict(list)
+    for trip in trips.values():
+        by_route[trip["route_id"]].append(trip)
+
+    derived = {}
+    for route_trips in by_route.values():
+        sequences = {trip["trip_id"]: trip_sequence(trip["trip_id"], stop_times)
+                     for trip in route_trips}
+        known = {trip["direction"] for trip in route_trips if trip["direction"] in ("0", "1")}
+
+        def span(trip):
+            sequence = sequences[trip["trip_id"]]
+            if len(sequence) < 2:
+                return 0.0
+            a = stops.get(sequence[0])
+            b = stops.get(sequence[-1])
+            if a is None or b is None:
+                return 0.0
+            return math.hypot(a["lat"] - b["lat"], a["lon"] - b["lon"])
+
+        def best_reference(candidates):
+            return max(candidates, key=lambda trip: (len(sequences[trip["trip_id"]]), span(trip)))
+
+        if known:
+            anchors = {}
+            for direction in ("0", "1"):
+                candidates = [trip for trip in route_trips if trip["direction"] == direction]
+                if candidates:
+                    anchors[direction] = sequences[best_reference(candidates)["trip_id"]]
+            if "0" in anchors and "1" not in anchors:
+                anchors["1"] = list(reversed(anchors["0"]))
+            if "1" in anchors and "0" not in anchors:
+                anchors["0"] = list(reversed(anchors["1"]))
+        else:
+            reference = best_reference(route_trips)
+            anchors = {
+                "0": sequences[reference["trip_id"]],
+                "1": list(reversed(sequences[reference["trip_id"]])),
+            }
+
+        for trip in route_trips:
+            if trip["direction"] in ("0", "1"):
+                derived[trip["trip_id"]] = int(trip["direction"])
+                continue
+            sequence = sequences[trip["trip_id"]]
+            if len(sequence) < 2:
+                derived[trip["trip_id"]] = 0
+                continue
+            forward = orientation_score(sequence, anchors["0"])
+            reverse = orientation_score(sequence, anchors["1"])
+            if forward is None or reverse is None:
+                # No shared stops: fall back to the nearest terminal.
+                first = stops.get(sequence[0])
+                anchor = stops.get(anchors["0"][0]) if anchors["0"] else None
+                derived[trip["trip_id"]] = 0 if first and anchor and (
+                    math.hypot(first["lat"] - anchor["lat"], first["lon"] - anchor["lon"]) < 0.01
+                ) else 1
+            else:
+                derived[trip["trip_id"]] = 0 if forward <= reverse else 1
+    return derived
+
+
 def build_feed(name, feed_dir, dates):
     stops = {}
     for row in read_csv(os.path.join(feed_dir, "stops.txt")):
@@ -224,9 +308,10 @@ def build_feed(name, feed_dir, dates):
     trips = {}
     for row in read_csv(os.path.join(feed_dir, "trips.txt")):
         trips[row["trip_id"]] = {
+            "trip_id": row["trip_id"],
             "route_id": row["route_id"],
             "service_id": row["service_id"],
-            "direction": int(row.get("direction_id") or 0),
+            "direction": (row.get("direction_id") or "").strip(),
             "headsign": (row.get("trip_headsign") or "").strip(),
             "shape_id": (row.get("shape_id") or "").strip(),
         }
@@ -254,6 +339,13 @@ def build_feed(name, feed_dir, dates):
         for shape_id, points in raw_shapes.items():
             points.sort()
             shapes[shape_id] = [(lat, lon) for _, lat, lon in points]
+
+    # Direction ids are optional in GTFS. EAV rail leaves both direction_id and
+    # shape_id empty, and the Trenitalia feed leaves direction_id empty, so
+    # derive the direction from each trip's stop order before dropping or
+    # grouping anything.
+    for trip_id, direction in derive_trip_directions(trips, stop_times, stops).items():
+        trips[trip_id]["direction"] = direction
 
     service_masks = active_services_by_date(feed_dir, dates)
 
