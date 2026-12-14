@@ -66,11 +66,14 @@ final class VehicleAnnotationView: MKAnnotationView {
         addSubview(routeLabel)
     }
 
-    func configure(mode: TransitMode, routeShortName: String, isRealtime: Bool) {
+    func configure(mode: TransitMode, routeShortName: String, isRealtime: Bool, color: RouteColor) {
         emojiLabel.text = mode.emoji
         routeLabel.text = routeShortName
         liveDot.isHidden = !isRealtime
-        routeLabel.textColor = isRealtime ? .systemGreen : .label
+        liveDot.backgroundColor = isRealtime ? .systemGreen : color.uiColor
+        bubble.backgroundColor = color.uiColor.withAlphaComponent(0.12)
+        bubble.layer.borderColor = color.uiColor.withAlphaComponent(0.5).cgColor
+        routeLabel.textColor = isRealtime ? color.uiColor : .label
     }
 
     /// When the user boards, the vehicle avatar becomes the "you" marker.

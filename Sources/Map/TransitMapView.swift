@@ -301,7 +301,8 @@ struct TransitMapView: UIViewRepresentable {
                         coordinate: vehicle.coordinate,
                         mode: route.mode,
                         routeShortName: route.shortName,
-                        isRealtime: vehicle.isRealtime
+                        isRealtime: vehicle.isRealtime,
+                        color: RouteColor.forRoute(route)
                     )
                     vehicleAnnotations[vehicle.id] = annotation
                     mapView.addAnnotation(annotation)
@@ -356,7 +357,12 @@ struct TransitMapView: UIViewRepresentable {
                 let view = (mapView.dequeueReusableAnnotationView(withIdentifier: VehicleAnnotationView.reuseIdentifier) as? VehicleAnnotationView)
                     ?? VehicleAnnotationView(annotation: vehicle, reuseIdentifier: VehicleAnnotationView.reuseIdentifier)
                 view.annotation = vehicle
-                view.configure(mode: vehicle.mode, routeShortName: vehicle.routeShortName, isRealtime: vehicle.isRealtime)
+                view.configure(
+                    mode: vehicle.mode,
+                    routeShortName: vehicle.routeShortName,
+                    isRealtime: vehicle.isRealtime,
+                    color: vehicle.color
+                )
                 view.setHighlightedAsRider(isRiding && vehicle.vehicleID == focusVehicleID)
                 view.displayPriority = .required
                 view.zPriority = .defaultUnselected
@@ -382,9 +388,16 @@ struct TransitMapView: UIViewRepresentable {
                     case .cycling:
                         renderer.strokeColor = UIColor.systemGreen.withAlphaComponent(0.9)
                         renderer.lineWidth = 6
-                    case .transit:
-                        renderer.strokeColor = UIColor.systemIndigo.withAlphaComponent(0.9)
-                        renderer.lineWidth = 6
+                    case let .transit(color, role):
+                        let transitRenderer = TransitPolylineRenderer(polyline: polyline)
+                        transitRenderer.role = role
+                        transitRenderer.strokeColor = role == .userLeg
+                            ? color.uiColor
+                            : color.uiColor.withAlphaComponent(0.4)
+                        transitRenderer.lineWidth = role == .userLeg ? 7 : 4
+                        transitRenderer.lineCap = .round
+                        transitRenderer.lineJoin = .round
+                        return transitRenderer
                     }
                 } else {
                     renderer.strokeColor = UIColor.systemBlue.withAlphaComponent(0.55)
@@ -397,5 +410,37 @@ struct TransitMapView: UIViewRepresentable {
             }
             return MKOverlayRenderer(overlay: overlay)
         }
+    }
+}
+
+/// Draws a rider's transit segment with a thin white casing, then the line in
+/// its route colour. Full-line segments use the stock renderer at 40% alpha.
+private final class TransitPolylineRenderer: MKPolylineRenderer {
+    var role: TransitOverlayRole = .userLeg
+
+    override func draw(_ mapRect: MKMapRect, zoomScale: MKZoomScale, in context: CGContext) {
+        guard role == .userLeg else {
+            super.draw(mapRect, zoomScale: zoomScale, in: context)
+            return
+        }
+        if path == nil { createPath() }
+        guard let path else { return }
+
+        context.saveGState()
+        context.setLineCap(.round)
+        context.setLineJoin(.round)
+
+        // Casing: a few points wider than the coloured stroke.
+        context.addPath(path)
+        context.setStrokeColor(UIColor.white.withAlphaComponent(0.95).cgColor)
+        context.setLineWidth((lineWidth + 4) / zoomScale)
+        context.strokePath()
+
+        context.addPath(path)
+        context.setStrokeColor((strokeColor ?? .black).cgColor)
+        context.setLineWidth(lineWidth / zoomScale)
+        context.strokePath()
+
+        context.restoreGState()
     }
 }

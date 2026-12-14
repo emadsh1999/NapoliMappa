@@ -745,20 +745,51 @@ final class AppModel: ObservableObject {
     private func makeOverlay(for journey: TransitJourney) -> DirectionsOverlay {
         var segments: [DirectionsOverlay.Segment] = []
         for (index, leg) in journey.legs.enumerated() {
-            guard leg.coordinates.count >= 2 else { continue }
-            if leg.kind == .walk,
-               let first = leg.coordinates.first,
-               let last = leg.coordinates.last,
-               distance(first, last) < 20 {
-                continue
+            if leg.kind == .ride {
+                appendRideOverlay(for: leg, index: index, into: &segments)
+            } else {
+                guard leg.coordinates.count >= 2,
+                      let first = leg.coordinates.first,
+                      let last = leg.coordinates.last,
+                      distance(first, last) >= 20 else { continue }
+                segments.append(DirectionsOverlay.Segment(
+                    id: "\(index)-\(leg.id)",
+                    coordinates: leg.coordinates,
+                    style: .walking
+                ))
             }
-            segments.append(DirectionsOverlay.Segment(
-                id: "\(index)-\(leg.id)",
-                coordinates: leg.coordinates,
-                style: leg.kind == .ride ? .transit : .walking
-            ))
         }
         return DirectionsOverlay(id: "journey-\(journey.id)", segments: segments)
+    }
+
+    /// A ride produces two overlays in its line colour: the whole shape at 40%
+    /// and the rider's boarding-to-alighting segment at full strength. The
+    /// renderer adds a white casing under the second one.
+    private func appendRideOverlay(
+        for leg: TransitJourneyLeg,
+        index: Int,
+        into segments: inout [DirectionsOverlay.Segment]
+    ) {
+        guard let routeIndex = leg.routeIndex, let direction = leg.direction else { return }
+        let color = RouteColor.forRouteIndex(routeIndex, store: store) ?? RouteColor.palette[0]
+        let fullLine = store.directions(for: routeIndex)
+            .first { $0.direction == direction }?
+            .shape ?? []
+
+        if fullLine.count >= 2 {
+            segments.append(DirectionsOverlay.Segment(
+                id: "\(index)-full-\(leg.id)",
+                coordinates: fullLine,
+                style: .transit(color: color, role: .fullLine)
+            ))
+        }
+        if leg.coordinates.count >= 2 {
+            segments.append(DirectionsOverlay.Segment(
+                id: "\(index)-leg-\(leg.id)",
+                coordinates: leg.coordinates,
+                style: .transit(color: color, role: .userLeg)
+            ))
+        }
     }
 
     private func refineWalkingOverlay(for journey: TransitJourney) {
@@ -766,24 +797,20 @@ final class AppModel: ObservableObject {
         Task { @MainActor in
             var segments: [DirectionsOverlay.Segment] = []
             for (index, leg) in journey.legs.enumerated() {
-                guard leg.coordinates.count >= 2 else { continue }
-                if leg.kind == .walk,
-                   let start = leg.coordinates.first,
-                   let end = leg.coordinates.last {
-                    guard distance(start, end) >= 20 else { continue }
-                    let path = await MapKitRouteProvider.walkingPath(from: start, to: end)
-                    segments.append(DirectionsOverlay.Segment(
-                        id: "\(index)-\(leg.id)",
-                        coordinates: path,
-                        style: .walking
-                    ))
-                } else {
-                    segments.append(DirectionsOverlay.Segment(
-                        id: "\(index)-\(leg.id)",
-                        coordinates: leg.coordinates,
-                        style: leg.kind == .ride ? .transit : .walking
-                    ))
+                if leg.kind == .ride {
+                    appendRideOverlay(for: leg, index: index, into: &segments)
+                    continue
                 }
+                guard leg.coordinates.count >= 2,
+                      let start = leg.coordinates.first,
+                      let end = leg.coordinates.last,
+                      distance(start, end) >= 20 else { continue }
+                let path = await MapKitRouteProvider.walkingPath(from: start, to: end)
+                segments.append(DirectionsOverlay.Segment(
+                    id: "\(index)-\(leg.id)",
+                    coordinates: path,
+                    style: .walking
+                ))
             }
             guard self.directionsOverlay?.id == overlayID else { return }
             self.directionsOverlay = DirectionsOverlay(id: overlayID, segments: segments)

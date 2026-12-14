@@ -17,19 +17,22 @@ final class VehicleAnnotation: NSObject, MKAnnotation {
     let mode: TransitMode
     let routeShortName: String
     let isRealtime: Bool
+    let color: RouteColor
 
     init(
         vehicleID: String,
         coordinate: CLLocationCoordinate2D,
         mode: TransitMode,
         routeShortName: String,
-        isRealtime: Bool
+        isRealtime: Bool,
+        color: RouteColor
     ) {
         self.vehicleID = vehicleID
         self.coordinate = coordinate
         self.mode = mode
         self.routeShortName = routeShortName
         self.isRealtime = isRealtime
+        self.color = color
         self.title = "\(mode.displayName) \(routeShortName)"
         super.init()
     }

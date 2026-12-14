@@ -331,11 +331,7 @@ struct TransitJourneyRow: View {
     }
 
     private func routeColor(for routeIndex: Int?) -> Color {
-        guard let routeIndex,
-              let hex = model.store.route(at: routeIndex)?.colorHex,
-              !hex.isEmpty,
-              hex.uppercased() != "FFFFFF" else { return .accentColor }
-        return Color(hex: hex) ?? .accentColor
+        RouteColor.forRouteIndex(routeIndex, store: model.store)?.color ?? .accentColor
     }
 
     private static func stopName(_ model: AppModel, _ index: Int?) -> String {
@@ -414,6 +410,13 @@ struct TransitItinerary: View {
             Spacer(minLength: 0)
         }
         .padding(.vertical, 3)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            // Tapping a ride row (or its badge) focuses that leg's live bus.
+            if leg.kind == .ride {
+                model.focusLeg(leg)
+            }
+        }
     }
 
     private func walkSubtitle(_ leg: TransitJourneyLeg) -> String {
@@ -474,11 +477,7 @@ struct TransitItinerary: View {
     }
 
     private func routeColor(for routeIndex: Int?) -> Color {
-        guard let routeIndex,
-              let hex = model.store.route(at: routeIndex)?.colorHex,
-              !hex.isEmpty,
-              hex.uppercased() != "FFFFFF" else { return .accentColor }
-        return Color(hex: hex) ?? .accentColor
+        RouteColor.forRouteIndex(routeIndex, store: model.store)?.color ?? .accentColor
     }
 }
 
@@ -550,5 +549,143 @@ struct RoutePlanCard: View {
         meters < 1000
             ? "\(Int(meters.rounded())) m"
             : String(format: "%.1f km", meters / 1000)
+    }
+}
+
+// MARK: - Two-line journey preview
+
+#Preview("Two-line journey") {
+    DirectionsView(model: .twoLinePreview())
+}
+
+private extension AppModel {
+    /// Builds a deterministic two-bus itinerary from the bundled timetable so
+    /// the preview shows two different route colours without any network call.
+    @MainActor
+    static func twoLinePreview() -> AppModel {
+        let model = AppModel(preview: true)
+        if let journey = model.makeTwoLinePreviewJourney() {
+            model.transitJourneys = [journey]
+            model.selectedJourney = journey
+        }
+        return model
+    }
+
+    func makeTwoLinePreviewJourney() -> TransitJourney? {
+        var picks: [(routeIndex: Int, direction: RouteDirection)] = []
+        for index in store.routes.indices where store.routes[index].mode.isRoadTransit {
+            guard let direction = store.directions(for: index)
+                .max(by: { $0.stopIndices.count < $1.stopIndices.count }),
+                direction.stopIndices.count >= 6 else { continue }
+            picks.append((index, direction))
+            if picks.count == 2 { break }
+        }
+        guard picks.count == 2 else { return nil }
+
+        func ride(pick: Int, board: Int, alight: Int, departure: Date) -> TransitJourneyLeg? {
+            let pickData = picks[pick]
+            guard let route = store.route(at: pickData.routeIndex),
+                  pickData.direction.stopIndices.indices.contains(board),
+                  pickData.direction.stopIndices.indices.contains(alight),
+                  board < alight else { return nil }
+            let boardIndex = pickData.direction.stopIndices[board]
+            let alightIndex = pickData.direction.stopIndices[alight]
+            let minutes = max(4, (alight - board) * 2)
+            var coordinates = store.segmentShape(
+                routeIndex: pickData.routeIndex,
+                direction: pickData.direction.direction,
+                fromStopIndex: boardIndex,
+                toStopIndex: alightIndex
+            )
+            if coordinates.count < 2 {
+                coordinates = [store.stop(at: boardIndex)?.coordinate, store.stop(at: alightIndex)?.coordinate]
+                    .compactMap { $0 }
+            }
+            return .ride(
+                id: "preview-ride-\(pickData.routeIndex)",
+                routeIndex: pickData.routeIndex,
+                direction: pickData.direction.direction,
+                boardingStopIndex: boardIndex,
+                alightingStopIndex: alightIndex,
+                departure: departure,
+                arrival: departure.addingTimeInterval(TimeInterval(minutes * 60)),
+                minutes: minutes,
+                stopCount: alight - board,
+                routeShortName: route.shortName,
+                headsign: pickData.direction.headsign,
+                mode: route.mode,
+                coordinates: coordinates
+            )
+        }
+
+        let start = now
+        let firstStops = picks[0].direction.stopIndices
+        let secondStops = picks[1].direction.stopIndices
+        let firstBoard = firstStops.count / 5
+        let firstAlight = (firstStops.count * 3) / 5
+        let secondBoard = secondStops.count / 5
+        let secondAlight = (secondStops.count * 3) / 5
+
+        guard let origin = userCoordinate ?? store.stop(at: firstStops[firstBoard])?.coordinate,
+              let firstBoardCoordinate = store.stop(at: firstStops[firstBoard])?.coordinate,
+              let firstAlightCoordinate = store.stop(at: firstStops[firstAlight])?.coordinate,
+              let secondBoardCoordinate = store.stop(at: secondStops[secondBoard])?.coordinate,
+              let secondAlightCoordinate = store.stop(at: secondStops[secondAlight])?.coordinate,
+              let firstRide = ride(pick: 0, board: firstBoard, alight: firstAlight,
+                                   departure: start.addingTimeInterval(5 * 60)),
+              let secondRide = ride(pick: 1, board: secondBoard, alight: secondAlight,
+                                    departure: start.addingTimeInterval(27 * 60)) else {
+            return nil
+        }
+
+        let walkToFirst = TransitJourneyLeg.walk(
+            id: "preview-walk-first",
+            from: origin,
+            to: firstBoardCoordinate,
+            minutes: 4,
+            title: "Walk to \(store.stop(at: firstStops[firstBoard])?.name ?? "the stop")"
+        )
+        let transfer = TransitJourneyLeg.walk(
+            id: "preview-walk-transfer",
+            from: firstAlightCoordinate,
+            to: secondBoardCoordinate,
+            minutes: 6,
+            title: "Walk to \(store.stop(at: secondStops[secondBoard])?.name ?? "the next stop")"
+        )
+        let destinationCoordinate = CLLocationCoordinate2D(
+            latitude: secondAlightCoordinate.latitude + 0.0015,
+            longitude: secondAlightCoordinate.longitude + 0.0015
+        )
+        let finalWalk = TransitJourneyLeg.walk(
+            id: "preview-walk-final",
+            from: secondAlightCoordinate,
+            to: destinationCoordinate,
+            minutes: 3,
+            title: "Walk to destination"
+        )
+
+        let arrival = secondRide.arrival ?? start.addingTimeInterval(40 * 60)
+        let totalMinutes = max(1, Int((arrival.timeIntervalSince(start) / 60).rounded()))
+        let secondRoute = store.route(at: picks[1].routeIndex)
+        let secondStopName = store.stop(at: secondStops[secondBoard])?.name ?? "the stop"
+
+        destinationPlace = RoutePlace.mapItem(
+            name: "Preview destination",
+            subtitle: "Two-line journey",
+            coordinate: destinationCoordinate,
+            nearestStopIndex: secondStops[secondAlight]
+        )
+
+        return TransitJourney(
+            id: "preview-two-line",
+            legs: [walkToFirst, firstRide, transfer, secondRide, finalWalk],
+            departure: start,
+            arrival: arrival,
+            totalMinutes: totalMinutes,
+            walkMinutes: 4 + 6 + 3,
+            waitMinutes: 5,
+            transferCount: 1,
+            transfers: [(secondRoute?.shortName ?? "?", secondStopName)]
+        )
     }
 }

@@ -14,7 +14,6 @@
 		1411C8CCAE231986CF451421 /* ANMRealtimeClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3FBBF6FB300CB51530D10B0 /* ANMRealtimeClient.swift */; };
 		16B693CEB2473E0DBB1BBB9E /* GTFSParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EC0865B31303129FEF808BD /* GTFSParser.swift */; };
 		18884047C621A078575BDD15 /* PersonAnnotationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B04CE95D628B8111884B184D /* PersonAnnotationView.swift */; };
-		191B948F14E1033563ADDEA8 /* ColorHex.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35A63BD4F01D77A9F9411130 /* ColorHex.swift */; };
 		2ADE39002A10C006A353EF49 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A5756DF5373356515C366300 /* Assets.xcassets */; };
 		2D3D72391376E26541DD2EAE /* TransitStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = FADAD1EC4A45B8C7F4B74C99 /* TransitStore.swift */; };
 		3CEED2DB6BEA88A3D8A73E72 /* DirectionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 431414CCBB0BD869A6912E4F /* DirectionsView.swift */; };
@@ -27,6 +26,7 @@
 		9C099D080E774F9AF13FF5F9 /* PlaceSearchModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1BFC2EF26AC76DCB8CF55A2 /* PlaceSearchModel.swift */; };
 		B0C1F91E2CFC71FA8B716FBA /* TransitModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFB0A5AE42C395E938FB4CB0 /* TransitModels.swift */; };
 		B838444BBE0FCC41D7112FE7 /* DirectionsModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 992354757E9AAAE94E799A41 /* DirectionsModels.swift */; };
+		BB9709A2ED906C747BE7CC9F /* RouteColor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 285660E0304CAC55DB295731 /* RouteColor.swift */; };
 		CC49DAF02CD46F3C5E213EC6 /* LocationProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0AAF4B6EA29D76758E5F83AB /* LocationProvider.swift */; };
 		D604206F0473A0683C4B81BB /* TripPlannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 892AD820F6FA56FC9F3FE706 /* TripPlannerView.swift */; };
 		E17B628B27A6F8B5D8428E7E /* napoli_transit.json in Resources */ = {isa = PBXBuildFile; fileRef = 2DEF29B787E94365BEE2768F /* napoli_transit.json */; };
@@ -40,11 +40,11 @@
 		23203C663CD0201C6B074F3E /* NapoliMappaApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NapoliMappaApp.swift; sourceTree = "<group>"; };
 		23BC7FA4D71335CCA971393C /* LinePickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinePickerView.swift; sourceTree = "<group>"; };
 		24401E5D202F2F8BCC36092F /* PreferenceEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferenceEngine.swift; sourceTree = "<group>"; };
+		285660E0304CAC55DB295731 /* RouteColor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteColor.swift; sourceTree = "<group>"; };
 		28FBD5955CE408C476014CC8 /* PreferenceModel.mlmodel */ = {isa = PBXFileReference; lastKnownFileType = file.mlmodel; path = PreferenceModel.mlmodel; sourceTree = "<group>"; };
 		2DEF29B787E94365BEE2768F /* napoli_transit.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = napoli_transit.json; sourceTree = "<group>"; };
 		2E47DA731E9F89D7998387D4 /* VehicleAnnotationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VehicleAnnotationView.swift; sourceTree = "<group>"; };
 		2EC0865B31303129FEF808BD /* GTFSParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GTFSParser.swift; sourceTree = "<group>"; };
-		35A63BD4F01D77A9F9411130 /* ColorHex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorHex.swift; sourceTree = "<group>"; };
 		431414CCBB0BD869A6912E4F /* DirectionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectionsView.swift; sourceTree = "<group>"; };
 		69AF083FFDD7F18903D3EB6C /* MapScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapScreen.swift; sourceTree = "<group>"; };
 		71C894B135D66C31EAE5BBD3 /* Annotations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Annotations.swift; sourceTree = "<group>"; };
@@ -67,9 +67,9 @@
 		055CF6E93815E29CB005FBB0 /* App */ = {
 			isa = PBXGroup;
 			children = (
-				35A63BD4F01D77A9F9411130 /* ColorHex.swift */,
 				69AF083FFDD7F18903D3EB6C /* MapScreen.swift */,
 				23203C663CD0201C6B074F3E /* NapoliMappaApp.swift */,
+				285660E0304CAC55DB295731 /* RouteColor.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -255,7 +255,6 @@
 				1411C8CCAE231986CF451421 /* ANMRealtimeClient.swift in Sources */,
 				582BDF98476D4009FA35DE5B /* Annotations.swift in Sources */,
 				7BA52A857B46129F3183BB81 /* AppModel.swift in Sources */,
-				191B948F14E1033563ADDEA8 /* ColorHex.swift in Sources */,
 				0DFFFD1C157A32F07061CF17 /* DestinationSearchView.swift in Sources */,
 				B838444BBE0FCC41D7112FE7 /* DirectionsModels.swift in Sources */,
 				3CEED2DB6BEA88A3D8A73E72 /* DirectionsView.swift in Sources */,
@@ -269,6 +268,7 @@
 				8D20EA636463CD71E4B792F6 /* PreferenceEngine.swift in Sources */,
 				07627D7A5F5639EBED6BC9C6 /* PreferenceModel.mlmodel in Sources */,
 				E373D21988B3E509206F2084 /* RaptorPlanner.swift in Sources */,
+				BB9709A2ED906C747BE7CC9F /* RouteColor.swift in Sources */,
 				5CFB0F2589D0C1FB440F3CCB /* RoutePlanner.swift in Sources */,
 				7CF8AB618176481F85DD94E8 /* TransitMapView.swift in Sources */,
 				B0C1F91E2CFC71FA8B716FBA /* TransitModels.swift in Sources */,

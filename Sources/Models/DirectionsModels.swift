@@ -290,11 +290,18 @@ struct TransitJourney: Identifiable {
 
 // MARK: - Directions map overlay
 
+enum TransitOverlayRole {
+    /// The whole line, drawn faintly behind the rider's segment.
+    case fullLine
+    /// The part the rider actually travels, drawn opaque with a white casing.
+    case userLeg
+}
+
 enum OverlayStyle {
     case car
     case walking
     case cycling
-    case transit
+    case transit(color: RouteColor, role: TransitOverlayRole)
 }
 
 struct DirectionsOverlay: Identifiable {

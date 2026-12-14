@@ -333,7 +333,7 @@ struct MapScreen: View {
                         .font(.caption.weight(.semibold))
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3)
-                        .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .background(routeColor(for: leg).opacity(0.16), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                     if leg.id != journey.rideLegs.last?.id {
                         Image(systemName: "arrow.right")
                             .font(.caption2)
@@ -391,6 +391,10 @@ struct MapScreen: View {
         guard let index = leg.boardingStopIndex,
               let stop = model.store.stop(at: index) else { return "the stop" }
         return stop.name
+    }
+
+    private func routeColor(for leg: TransitJourneyLeg) -> Color {
+        RouteColor.forRouteIndex(leg.routeIndex, store: model.store)?.color ?? .accentColor
     }
 
     // MARK: - Empty state
@@ -558,10 +562,7 @@ struct MapScreen: View {
     }
 
     private var badgeColor: Color {
-        guard let hex = model.selectedRoute?.colorHex,
-              !hex.isEmpty,
-              hex.uppercased() != "FFFFFF" else { return .accentColor }
-        return Color(hex: hex) ?? .accentColor
+        RouteColor.forRoute(model.selectedRoute).color
     }
 
     private var feedLine: String {

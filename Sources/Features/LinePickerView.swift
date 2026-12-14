@@ -85,10 +85,7 @@ struct LinePickerView: View {
     }
 
     private func badgeColor(for route: TransitRoute) -> Color {
-        guard let hex = route.colorHex, !hex.isEmpty, hex.uppercased() != "FFFFFF" else {
-            return .accentColor
-        }
-        return Color(hex: hex) ?? .accentColor
+        RouteColor.forRoute(route).color
     }
 }
 
