@@ -164,23 +164,6 @@ def active_services_by_date(feed_dir, dates):
     return masks
 
 
-def nearest_shape_index(stop_lat, stop_lon, points):
-    best_index = -1
-    best_distance = float("inf")
-    cos_lat = math.cos(math.radians(stop_lat))
-    for index, (lat, lon) in enumerate(points):
-        dlat = lat - stop_lat
-        dlon = (lon - stop_lon) * cos_lat
-        distance = dlat * dlat + dlon * dlon
-        if distance < best_distance:
-            best_distance = distance
-            best_index = index
-    # Roughly 500 m; beyond that, fall back to straight lines at runtime.
-    if best_index >= 0 and math.sqrt(best_distance) > 0.0045:
-        return -1
-    return best_index
-
-
 def trip_sequence(trip_id, stop_times):
     return [stop_id for _seq, stop_id, _arrival in sorted(stop_times.get(trip_id, []))]
 
@@ -269,6 +252,84 @@ def derive_trip_directions(trips, stop_times, stops):
             else:
                 derived[trip["trip_id"]] = 0 if forward <= reverse else 1
     return derived
+
+
+def shape_candidates(points, latitude, longitude, max_metres=500):
+    """Shape points within `max_metres` of a stop, as (index, squared metres)."""
+    limit = (max_metres / 111_320.0) ** 2
+    cos_lat = math.cos(math.radians(latitude))
+    candidates = []
+    for index, (point_lat, point_lon) in enumerate(points):
+        dlat = point_lat - latitude
+        dlon = (point_lon - longitude) * cos_lat
+        squared = dlat * dlat + dlon * dlon
+        if squared <= limit:
+            candidates.append((index, squared * 111_320.0 * 111_320.0))
+    return candidates
+
+
+def monotonic_shape_indices(shape_id, entries, points, candidate_cache, max_metres=500):
+    """Assign one shape point per stop, in trip order.
+
+    GTFS stops and shape points are both ordered, but the nearest point to a
+    stop is not necessarily on the pass the trip makes: a loop or a two-way
+    street can put the nearest point before the previous stop. A greedy nearest
+    assignment then draws a backwards loop. This Viterbi pass minimises stop
+    distance plus a small index-gap penalty, so the chosen indices never
+    decrease. A stop with no point within `max_metres` gets -1 instead of a
+    wrong point.
+    """
+    gap_penalty = 25.0
+    missing_penalty = 1_000_000.0
+
+    candidates = []
+    for stop_id, latitude, longitude in entries:
+        key = (shape_id, stop_id)
+        if key not in candidate_cache:
+            candidate_cache[key] = shape_candidates(points, latitude, longitude, max_metres)
+        candidates.append(candidate_cache[key])
+
+    states = []
+    for index, options in enumerate(candidates):
+        if index == 0:
+            current = [(shape_index, distance, -1) for shape_index, distance in options]
+            if not current:
+                current = [(-1, missing_penalty, -1)]
+            states.append(current)
+            continue
+
+        current = []
+        previous = states[-1]
+        for shape_index, distance in options:
+            best_cost = None
+            best_previous = -1
+            for previous_index, (last_shape, last_cost, _) in enumerate(previous):
+                if last_shape > shape_index:
+                    continue
+                gap = 0.0 if last_shape < 0 else (shape_index - last_shape) * gap_penalty
+                cost = last_cost + distance + gap
+                if best_cost is None or cost < best_cost:
+                    best_cost = cost
+                    best_previous = previous_index
+            if best_cost is not None:
+                current.append((shape_index, best_cost, best_previous))
+
+        # A stop can be missing from the shape; keep the best previous state so
+        # later stops still get a monotonic assignment.
+        best_skip = min(range(len(previous)), key=lambda i: previous[i][1])
+        current.append((-1, previous[best_skip][1] + missing_penalty, best_skip))
+        states.append(current)
+
+    if not states:
+        return []
+
+    best_state = min(range(len(states[-1])), key=lambda i: states[-1][i][1])
+    result = [0] * len(states)
+    for position in range(len(states) - 1, -1, -1):
+        shape_index, _cost, previous = states[position][best_state]
+        result[position] = shape_index
+        best_state = previous if previous >= 0 else 0
+    return result
 
 
 def build_feed(name, feed_dir, dates):
@@ -376,12 +437,29 @@ def build_feed(name, feed_dir, dates):
         if data[0]["route_id"] in kept_routes
     }
 
+    # Snap every stop to the serving trip's shape in trip order. The result is
+    # aligned with `inside`, so the output loop does not have to re-guess.
+    shape_indices = {}
+    candidate_cache = {}
+    for trip_id, (trip, inside, _mask) in kept_trips.items():
+        points = shapes.get(trip["shape_id"])
+        if not points:
+            continue
+        entries = [
+            (stop_id, stops[stop_id]["lat"], stops[stop_id]["lon"])
+            for _seq, stop_id, _arrival in inside
+        ]
+        shape_indices[trip_id] = monotonic_shape_indices(
+            trip["shape_id"], entries, points, candidate_cache
+        )
+
     return {
         "name": name,
         "stops": stops,
         "routes": routes,
         "trips": kept_trips,
         "shapes": shapes,
+        "shape_indices": shape_indices,
     }
 
 
@@ -464,22 +542,6 @@ def main():
             # 5 decimals ≈ 1 m, plenty for a city map.
             out_shapes.append([[round(lat, 5), round(lon, 5)] for lat, lon in points])
 
-    # Map (shape, stop) -> nearest shape point once per pair.
-    pair_cache = {}
-    for feed in feeds:
-        prefix = feed["name"]
-        for trip, inside, _mask in feed["trips"].values():
-            shape_key = (prefix, trip["shape_id"])
-            points = feed["shapes"].get(trip["shape_id"])
-            if not points:
-                continue
-            for _seq, stop_id, _arrival in inside:
-                pair = (shape_key, stop_id)
-                if pair in pair_cache:
-                    continue
-                stop = feed["stops"][stop_id]
-                pair_cache[pair] = nearest_shape_index(stop["lat"], stop["lon"], points)
-
     # Trips.
     for feed in feeds:
         prefix = feed["name"]
@@ -489,13 +551,16 @@ def main():
                 continue
             shape_key = (prefix, trip["shape_id"])
             shape_id = shape_index.get(shape_key, -1)
+            assigned = feed["shape_indices"].get(trip_id)
 
             stop_entries = []
-            for _seq, stop_id, arrival in inside:
+            for position, (_seq, stop_id, arrival) in enumerate(inside):
                 stop_key = f"{prefix}:{stop_id}"
                 if stop_key not in stop_index:
                     continue
-                shape_point = pair_cache.get((shape_key, stop_id), -1) if shape_id >= 0 else -1
+                shape_point = -1
+                if shape_id >= 0 and assigned is not None and position < len(assigned):
+                    shape_point = assigned[position]
                 stop_entries.append([stop_index[stop_key], arrival, shape_point])
 
             if len(stop_entries) < 2:

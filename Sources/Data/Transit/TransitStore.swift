@@ -425,10 +425,25 @@ final class TransitStore: @unchecked Sendable {
                 direction: direction,
                 headsign: headsign,
                 stopIndices: representative.stops.map(\.stopIndex),
-                shape: shapeSlice(for: representative, shapes: shapes)
+                shape: fullLineShape(for: representative, stops: stops, shapes: shapes)
             ))
         }
         return result
+    }
+
+    /// The shape of the longest trip in a direction, sliced from its first to
+    /// its last stop. If the bundle's shape indices are missing or not
+    /// monotonic, draw the stop polyline instead of an invented straight line.
+    private static func fullLineShape(
+        for trip: TripSchedule,
+        stops: [Stop],
+        shapes: [[CLLocationCoordinate2D]]
+    ) -> [CLLocationCoordinate2D] {
+        let sliced = shapeSlice(for: trip, shapes: shapes)
+        if sliced.count >= 2 { return sliced }
+        return trip.stops.compactMap { stop in
+            stops.indices.contains(stop.stopIndex) ? stops[stop.stopIndex].coordinate : nil
+        }
     }
 
     private static func mostCommonTerminus(of trips: [TripSchedule], stops: [Stop]) -> String? {
@@ -480,11 +495,15 @@ final class TransitStore: @unchecked Sendable {
 
         let fallback = representative.stops[start...end].compactMap { stopCoordinate(at: $0.stopIndex) }
         let shapePoints = representative.stops[start...end].map(\.shapeIndex).filter { $0 >= 0 }
-        guard let first = shapePoints.min(),
-              let last = shapePoints.max(),
+        // The builder snaps stops to the shape in trip order. Use the first and
+        // last assigned point, not min/max: min/max can silently hide a
+        // backward snap and draw a loop. A backward pair means this bundle
+        // cannot be trusted for this ride, so use the stop polyline.
+        guard let first = shapePoints.first,
+              let last = shapePoints.last,
+              first <= last,
               representative.shapeIndex >= 0,
-              shapes.indices.contains(representative.shapeIndex),
-              first <= last else { return fallback }
+              shapes.indices.contains(representative.shapeIndex) else { return fallback }
 
         let points = shapes[representative.shapeIndex]
         guard points.indices.contains(first), points.indices.contains(last) else { return fallback }
@@ -605,10 +624,65 @@ final class TransitStore: @unchecked Sendable {
     ) -> [CLLocationCoordinate2D] {
         guard trip.shapeIndex >= 0, shapes.indices.contains(trip.shapeIndex) else { return [] }
         let points = shapes[trip.shapeIndex]
-        let indices = trip.stops.map(\.shapeIndex).filter { $0 >= 0 }
-        guard let first = indices.min(), let last = indices.max(),
-              first <= last, points.indices.contains(last) else { return [] }
+
+        // The builder assigns shape indices in trip order. Keep that order and
+        // reject the whole slice if a backward index survives, rather than
+        // hiding it with min()/max(), which would draw a loop.
+        var first = -1
+        var last = -1
+        for index in trip.stops.map(\.shapeIndex) where index >= 0 {
+            if first < 0 {
+                first = index
+            } else if index < last {
+                return []
+            }
+            last = index
+        }
+
+        guard first >= 0, last >= first, points.indices.contains(last) else { return [] }
         return Array(points[first...last])
+    }
+
+    /// Whether a live GPS coordinate plausibly belongs to a scheduled trip.
+    ///
+    /// The BusOne feed publishes `trip_id` but no `shape_id`, so the only
+    /// available check is geometric: a vehicle far from the trip's shape is
+    /// probably working a diverted or reassigned run. Callers can still show
+    /// the vehicle on its route, but should not attach its countdown to this
+    /// trip. Returns `true` when the trip has no usable geometry to compare.
+    func tripShapeMatches(
+        _ trip: TripSchedule,
+        coordinate: CLLocationCoordinate2D,
+        tolerance: CLLocationDistance = 250
+    ) -> Bool {
+        let shape = Self.shapeSlice(for: trip, shapes: shapes)
+        let points = shape.count >= 2
+            ? shape
+            : trip.stops.compactMap { stopCoordinate(at: $0.stopIndex) }
+        guard points.count >= 2 else { return true }
+
+        let toleranceSquared = tolerance * tolerance
+        let metresPerDegreeLatitude = 111_320.0
+        let metresPerDegreeLongitude = Self.metresPerDegreeLongitude(at: coordinate.latitude)
+
+        for index in 0..<(points.count - 1) {
+            let a = points[index]
+            let b = points[index + 1]
+            let ax = (a.longitude - coordinate.longitude) * metresPerDegreeLongitude
+            let ay = (a.latitude - coordinate.latitude) * metresPerDegreeLatitude
+            let bx = (b.longitude - coordinate.longitude) * metresPerDegreeLongitude
+            let by = (b.latitude - coordinate.latitude) * metresPerDegreeLatitude
+            let dx = bx - ax
+            let dy = by - ay
+            let lengthSquared = dx * dx + dy * dy
+            let t = lengthSquared > 0 ? max(0, min(1, -(ax * dx + ay * dy) / lengthSquared)) : 0
+            let x = ax + dx * t
+            let y = ay + dy * t
+            if x * x + y * y <= toleranceSquared {
+                return true
+            }
+        }
+        return false
     }
 
     private func interpolate(a: ScheduledStop, b: ScheduledStop, t: Double, shapeIndex: Int) -> CLLocationCoordinate2D? {

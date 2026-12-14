@@ -501,15 +501,16 @@ def geometry_audit(feeds: list[RawFeed], bundle: Bundle, focus_route: str = "151
                 report["bundle"]["stop_entries_total"] += 1
                 if index < 0:
                     report["bundle"]["stop_entries_missing_shape"] += 1
-        if any(indices[i] > indices[i + 1] for i in range(len(indices) - 1)):
+        # A -1 means "no shape point within 500 m"; comparing it with a real
+        # index would report every missing snap as a backward segment.
+        monotonic = [index for index in indices if index >= 0]
+        backward = sum(
+            1 for i in range(len(monotonic) - 1) if monotonic[i] > monotonic[i + 1]
+        )
+        if backward:
             route_bad[key] += 1
             report["bundle"]["trips_backward_indices"] += 1
-            report["bundle"]["segments_backward_indices"] += sum(
-                1 for i in range(len(indices) - 1) if indices[i] > indices[i + 1]
-            )
-        if trip[3] < 0 and key not in {(r[0], r[1].strip(), r[3], d) for r, d in
-                                       [(route, trip[1])]}:
-            pass
+            report["bundle"]["segments_backward_indices"] += backward
 
     shaped_routes = set()
     for trip in bundle.trips:

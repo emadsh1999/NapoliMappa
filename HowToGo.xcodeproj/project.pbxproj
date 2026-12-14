@@ -20,6 +20,7 @@
 		2EC1F4CE07BEB0135E95EDCD /* DirectionsModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AD69D9CA44638BA8AAF3AF7 /* DirectionsModels.swift */; };
 		30BAB0E9DBCEECB61CEC0117 /* RouteColor.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9B77E07BF511A5CD440CBBB /* RouteColor.swift */; };
 		4E090D29892E068EB6BCCC43 /* TransitMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F89F9FD82EC060FDBAA3989 /* TransitMapView.swift */; };
+		517839D02DDA745ABAE5AAFC /* TransitGeometryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26DDF6E36A3F0EB99B11D475 /* TransitGeometryTests.swift */; };
 		536F17073CF539FFF99DAAF1 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 195A03137B126BEB549CEF0F /* Assets.xcassets */; };
 		5F7EF573CD15DAF535A853C6 /* ANMRealtimeClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7EBCB6B2F3607C5E70CD3E0 /* ANMRealtimeClient.swift */; };
 		6545FBC149101BC3EBD380AC /* TransitStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BB0472E8E2E7A6DE7035973 /* TransitStore.swift */; };
@@ -53,6 +54,7 @@
 		060C8864FDDB643894E99953 /* PreferenceEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferenceEngine.swift; sourceTree = "<group>"; };
 		1179A2C0B6C67E6F7AA74381 /* LocationProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationProvider.swift; sourceTree = "<group>"; };
 		195A03137B126BEB549CEF0F /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		26DDF6E36A3F0EB99B11D475 /* TransitGeometryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransitGeometryTests.swift; sourceTree = "<group>"; };
 		33BDC27C1CE6035E1D817F6E /* DestinationSearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DestinationSearchView.swift; sourceTree = "<group>"; };
 		3E55C797796DB442FB67FE2F /* RoutePlanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoutePlanner.swift; sourceTree = "<group>"; };
 		409538DE7E5DFBBAF057B496 /* GTFSParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GTFSParser.swift; sourceTree = "<group>"; };
@@ -151,6 +153,7 @@
 				F3787B1678DF81A218023953 /* SensibleRoutePolicyTests.swift */,
 				4B7E7BEFE03164ACC7054A7F /* TransitDataTests.swift */,
 				DA66ABC086EF4309F49294BB /* TransitFreshnessTests.swift */,
+				26DDF6E36A3F0EB99B11D475 /* TransitGeometryTests.swift */,
 			);
 			path = Tests;
 			sourceTree = "<group>";
@@ -341,6 +344,7 @@
 				1AC6429EE6FC6078FA092B98 /* SensibleRoutePolicyTests.swift in Sources */,
 				B29BED3F671447578D670CE3 /* TransitDataTests.swift in Sources */,
 				EDC43EDF27CA78185F95919B /* TransitFreshnessTests.swift in Sources */,
+				517839D02DDA745ABAE5AAFC /* TransitGeometryTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

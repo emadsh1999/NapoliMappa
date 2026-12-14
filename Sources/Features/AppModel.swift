@@ -1280,7 +1280,7 @@ final class AppModel: ObservableObject {
             let externalRouteID = route.id.hasPrefix("ANM:") ? String(route.id.dropFirst(4)) : route.id
             let onRoute = snapshot.vehicles.filter { $0.routeID == externalRouteID }
             for vehicle in onRoute where vehicle.direction == nil || vehicle.direction == direction.direction {
-                let trip = vehicle.tripID.flatMap { store.trip(externalID: $0) }
+                let trip = matchedLiveTrip(for: vehicle, routeIndex: routeIndex, direction: direction.direction)
                 result.append(LiveVehicle(
                     id: "live-\(vehicle.id)",
                     coordinate: vehicle.coordinate,
@@ -1371,7 +1371,7 @@ final class AppModel: ObservableObject {
                     continue
                 }
 
-                let trip = vehicle.tripID.flatMap { store.trip(externalID: $0) }
+                let trip = matchedLiveTrip(for: vehicle, routeIndex: routeIndex, direction: direction)
                 if let trip,
                    let boardingPosition = trip.stops.firstIndex(where: {
                        $0.stopIndex == leg.boardingStopIndex
@@ -1721,6 +1721,26 @@ final class AppModel: ObservableObject {
                 summary
             ))
         }
+    }
+
+    /// Attaches a live vehicle to its scheduled trip only when the scheduled
+    /// geometry still describes where the vehicle is. A mismatch means the run
+    /// was reassigned or diverted; showing its countdown against an unrelated
+    /// shape would be worse than showing the vehicle without an ETA.
+    private func matchedLiveTrip(
+        for vehicle: RealtimeVehicle,
+        routeIndex: Int,
+        direction: Int
+    ) -> TripSchedule? {
+        guard let trip = vehicle.tripID.flatMap({ store.trip(externalID: $0) }) else { return nil }
+        guard trip.routeIndex == routeIndex, trip.direction == direction else { return nil }
+        guard store.tripShapeMatches(trip, coordinate: vehicle.coordinate) else {
+            #if DEBUG
+            print("[RT] shape mismatch: vehicle \(vehicle.id) is off trip \(trip.externalID)")
+            #endif
+            return nil
+        }
+        return trip
     }
 
     private func demoStopIndex(named name: String?, in direction: RouteDirection) -> Int {

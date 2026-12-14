@@ -16,7 +16,7 @@ exists. Step 1 is diagnostic only and makes no app change.
 - [x] **Step 2 — Keep every real served stop.** Regenerate the bundle so every
   stop served by a retained trip is present, and add tests for known stations
   plus nearest-stop lookup within 150 m.
-- [ ] **Step 3 — Real full-line geometry.** Use the serving trip (and live
+- [x] **Step 3 — Real full-line geometry.** Use the serving trip (and live
   trip) shape, slice monotonically, detect live-shape mismatch, and add
   geometry tests for routes including 151.
 - [ ] **Step 4 — No fake walking lines.** Add retry/backoff, concurrency limit
@@ -260,4 +260,65 @@ reported instead of being patched with invented dates.
 - EAV's upstream bus calendar. Refresh `GTFS/eav` when EAV publishes 2026 bus
   dates; the builder will then keep those stops automatically.
 - The Line 2 stations are still not transit stops until Step 5.
+
+## Step 3 — Full-line geometry and live-shape mismatch
+
+### What changed
+
+- `scripts/build_transit_data.py`:
+  - Replaced independent nearest-point snapping with a monotonic Viterbi pass
+    (`monotonic_shape_indices`). It minimises stop distance plus an index-gap
+    penalty, so a shape index can never move backwards along a trip. Stops with
+    no shape point within 500 m become `-1` instead of a wrong point.
+  - Snapping now runs once per kept trip against the shape of the trip that
+    actually serves it, not against an arbitrary shape shared through a cache.
+  - Shape assignment happens before the output pass, so stop entries and the
+    chosen shape stay aligned.
+- `Sources/Data/Transit/TransitStore.swift`:
+  - `shapeSlice` keeps the trip's own first/last shape index and rejects a
+    slice if any non-negative index decreases. It no longer hides a backward
+    snap with `min()`/`max()`.
+  - Full-line geometry falls back to the stop polyline when a trip has no
+    shape (all EAV rail trips publish a blank `shape_id`). This removes the
+    invented straight line without pretending a shape exists.
+  - `segmentShape` uses the first/last assigned index and falls back to stops
+    on any backward pair.
+  - Added `tripShapeMatches(_:coordinate:tolerance:)`: point-to-polyline
+    distance against the serving trip's shape, used to detect live vehicles
+    that do not belong to their reported trip.
+- `Sources/Features/AppModel.swift`:
+  - Live vehicles are attached to a scheduled trip only when the route,
+    direction and shape all agree. A mismatch keeps the vehicle on the map but
+    drops its countdown; DEBUG builds log
+    `[RT] shape mismatch: vehicle … is off trip …`.
+- `scripts/diagnose_data.py` no longer counts `-1` transitions as backward.
+
+### Verification
+
+- Rebuilt the bundle: `2,428 stops, 121 routes, 22,795 trips, 249 shapes`.
+- `scripts/diagnose_data.py`: **0 trips and 0 segments with backward
+  stop→shape indices** (Step 1 recorded 3,705 ANM trips / 7,552 segments).
+  887 of 423,856 stop entries have no shape point within 500 m; they remain
+  `-1` and fall back to stop coordinates.
+- Route 151 (`ANM:3941`):
+  - direction 0: 26 stops, 133 shape points, 0 backward, max snap 150.5 m;
+  - direction 1: 22 stops, 100 shape points, 0 backward, max snap 118.5 m.
+- Added `Tests/TransitGeometryTests.swift`:
+  - 151 has two distinct directions, >10 shape points, no repeated points, and
+    endpoints within 250 m of the terminals;
+  - 13 reported ANM routes have monotonic shape indices on every shaped trip;
+  - every shaped trip in the bundle is monotonic (10,000+ checked);
+  - a vehicle on the 151 shape matches and one 2 km off it does not.
+- Full suite: **24 tests, 0 failures**. `xcodebuild … test` →
+  `** TEST SUCCEEDED **`.
+
+### Unverified
+
+- EAV rail still has no shape in the source feed (blank `shape_id` for 842
+  trips), so Cumana/Circumflegrea full-line overlays use the stop polyline.
+  Drawing a guessed street path would be invented data; the README and this
+  report state the limitation.
+- Live-shape mismatch uses a 250 m corridor because BusOne publishes no
+  `shape_id`. The logs from real diverted runs are the next evidence to collect.
+
 
