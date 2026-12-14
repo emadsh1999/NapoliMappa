@@ -160,7 +160,7 @@ whenever the feeds are refreshed.
   within the city; they are schedule-only and outside the live view. The bundle
   contains no EAV bus routes.
 - **Trains, metro, funiculars**: schedule data is bundled, but they are not part
-  of the live view. The old ViaggiaTreno prototype is not wired in.
+  of the live view. There is no Trenitalia integration.
 
 Matching rules: the feed's `route_id` is compared with the GTFS route id
 (`ANM:` prefix removed), `direction_id` must match, and `trip_id` joins the
@@ -270,5 +270,3 @@ ANM GTFS data is published under CC BY 4.0. EAV data is published by EAV via
 its developer feed. Live ANM positions and trip updates are processed and
 published by [BusOne Proxy](https://proxy.busone.app/anm); original data
 remains with ANM. Map tiles and geocoding are provided by Apple MapKit.
-Trenitalia/ViaggiaTreno is an unofficial integration and is not part of the
-current UI.

@@ -8,7 +8,6 @@
 
 /* Begin PBXBuildFile section */
 		07627D7A5F5639EBED6BC9C6 /* PreferenceModel.mlmodel in Sources */ = {isa = PBXBuildFile; fileRef = 28FBD5955CE408C476014CC8 /* PreferenceModel.mlmodel */; };
-		0A907B5AA6B73494EC93C8E1 /* ViaggiaTrenoClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5EC00450C6AF591C3A7EB0C /* ViaggiaTrenoClient.swift */; };
 		0DFFFD1C157A32F07061CF17 /* DestinationSearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F983071D01D7BF077AF68043 /* DestinationSearchView.swift */; };
 		0FCDB7379D944DE5DC3E0FD8 /* MapScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69AF083FFDD7F18903D3EB6C /* MapScreen.swift */; };
 		110DBA827FB99064AE7F001C /* VehicleAnnotationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E47DA731E9F89D7998387D4 /* VehicleAnnotationView.swift */; };
@@ -33,7 +32,6 @@
 		E17B628B27A6F8B5D8428E7E /* napoli_transit.json in Resources */ = {isa = PBXBuildFile; fileRef = 2DEF29B787E94365BEE2768F /* napoli_transit.json */; };
 		E373D21988B3E509206F2084 /* RaptorPlanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7B82C594F7C5377CB18D0DD /* RaptorPlanner.swift */; };
 		F801568EA661FBDEDC3DC959 /* LinePickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23BC7FA4D71335CCA971393C /* LinePickerView.swift */; };
-		FAD261740387E5788546004E /* RealtimeProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAD9E688E70914F9E989CD77 /* RealtimeProvider.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -59,8 +57,6 @@
 		B04CE95D628B8111884B184D /* PersonAnnotationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonAnnotationView.swift; sourceTree = "<group>"; };
 		C1BFC2EF26AC76DCB8CF55A2 /* PlaceSearchModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaceSearchModel.swift; sourceTree = "<group>"; };
 		C3FBBF6FB300CB51530D10B0 /* ANMRealtimeClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ANMRealtimeClient.swift; sourceTree = "<group>"; };
-		CAD9E688E70914F9E989CD77 /* RealtimeProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RealtimeProvider.swift; sourceTree = "<group>"; };
-		E5EC00450C6AF591C3A7EB0C /* ViaggiaTrenoClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViaggiaTrenoClient.swift; sourceTree = "<group>"; };
 		F7B82C594F7C5377CB18D0DD /* RaptorPlanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RaptorPlanner.swift; sourceTree = "<group>"; };
 		F983071D01D7BF077AF68043 /* DestinationSearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DestinationSearchView.swift; sourceTree = "<group>"; };
 		FADAD1EC4A45B8C7F4B74C99 /* TransitStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransitStore.swift; sourceTree = "<group>"; };
@@ -82,8 +78,6 @@
 			isa = PBXGroup;
 			children = (
 				C3FBBF6FB300CB51530D10B0 /* ANMRealtimeClient.swift */,
-				CAD9E688E70914F9E989CD77 /* RealtimeProvider.swift */,
-				E5EC00450C6AF591C3A7EB0C /* ViaggiaTrenoClient.swift */,
 			);
 			path = Realtime;
 			sourceTree = "<group>";
@@ -275,14 +269,12 @@
 				8D20EA636463CD71E4B792F6 /* PreferenceEngine.swift in Sources */,
 				07627D7A5F5639EBED6BC9C6 /* PreferenceModel.mlmodel in Sources */,
 				E373D21988B3E509206F2084 /* RaptorPlanner.swift in Sources */,
-				FAD261740387E5788546004E /* RealtimeProvider.swift in Sources */,
 				5CFB0F2589D0C1FB440F3CCB /* RoutePlanner.swift in Sources */,
 				7CF8AB618176481F85DD94E8 /* TransitMapView.swift in Sources */,
 				B0C1F91E2CFC71FA8B716FBA /* TransitModels.swift in Sources */,
 				2D3D72391376E26541DD2EAE /* TransitStore.swift in Sources */,
 				D604206F0473A0683C4B81BB /* TripPlannerView.swift in Sources */,
 				110DBA827FB99064AE7F001C /* VehicleAnnotationView.swift in Sources */,
-				0A907B5AA6B73494EC93C8E1 /* ViaggiaTrenoClient.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

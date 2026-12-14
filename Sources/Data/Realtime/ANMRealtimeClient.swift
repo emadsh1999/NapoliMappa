@@ -37,6 +37,10 @@ struct ANMRealtimeSnapshot {
 /// BusOne is free for personal and non-profit use and asks clients to identify
 /// themselves. For a public App Store release, contact BusOne for permission.
 final class ANMRealtimeClient {
+    /// BusOne asks clients to identify themselves. Edit this single constant
+    /// when the contact address or repository changes.
+    static let clientIdentifier = "NapoliMappa/0.4 (personal iOS app; github.com/emadsh1999/NapoliMappa)"
+
     private let vehiclesURL = URL(string: "https://proxy.busone.app/anm/gtfs-rt/vehicle-positions.json")!
     private let tripsURL = URL(string: "https://proxy.busone.app/anm/gtfs-rt/trip-updates.json")!
 
@@ -129,9 +133,9 @@ final class ANMRealtimeClient {
     private func get<Value: Decodable>(_ url: URL) async throws -> Value {
         var request = URLRequest(url: url)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue("NapoliMappa/0.3 (personal iOS app; contact: emad)", forHTTPHeaderField: "X-BusOne-Client")
+        request.setValue(Self.clientIdentifier, forHTTPHeaderField: "X-BusOne-Client")
         request.setValue("personal", forHTTPHeaderField: "X-BusOne-Use")
-        request.setValue("NapoliMappa/0.3", forHTTPHeaderField: "User-Agent")
+        request.setValue(Self.clientIdentifier, forHTTPHeaderField: "User-Agent")
 
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
