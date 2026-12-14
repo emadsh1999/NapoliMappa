@@ -30,28 +30,44 @@ blue location dot, and the avatar gets tired while you wait.
 - **Four travel modes** — car and walking use MapKit directions; bike reuses the
   walking geometry priced at ~15 km/h (MapKit has no cycling profile); transit
   uses the bundled GTFS timetable.
-- **Door-to-door transit itineraries** — up to two transfers (three rides) with
-  walking access, walking transfers between nearby stops and a 120 s transfer
-  buffer. The search widens the walking radius and finally falls back to the
-  nearest stops, so a home away from a main road still gets options. Nonsensical
-  offers (a night bus hours away, a trip slower than walking) are dropped, and a
-  dominated option with more transfers is hidden.
+- **Sensible door-to-door transit itineraries** — up to two transfers (three
+  rides) with walking access, walking transfers between nearby stops and a 120 s
+  transfer buffer. The search widens the walking radius and finally falls back
+  to the nearest stops, so a home away from a main road still gets options.
+  A route policy then hides offers no rider would take: 25-minute total walks,
+  12-minute opening walks unless nothing else works, journeys far slower than
+  the fastest option, backtracking loops, one-stop transfer rides, more than one
+  walking transfer, 20-minute waits, and dominated options with extra changes.
+  If every rule would empty the list, the limits relax step by step.
 - **Step-by-step itinerary** — tapping an option expands it into the walk to the
   stop, each line with boarding/alighting stop and times, the change (or the
   short walk between stops), and the final walk. **Show on map** draws the whole
   journey.
-- **Shortest first, then personalised** — the fastest option is always the first
-  offer; the remaining options are ordered by the on-device Core ML preference
-  model.
-- **Live bus ETA inside the journey** — when a transit option includes an ANM
-  bus, the app matches the live vehicle to the trip, computes its ETA at your
-  boarding stop from the measured stop sequence (not stale trip-update times),
-  and shows the bus on the map. The measured delay re-ranks direct bus options;
-  later metro/train times on multi-leg trips are never shifted by it. Metro,
-  funicular and rail legs stay schedule-only.
+- **Personalised ordering, fewer changes first** — after the route policy,
+  options are ranked by the on-device Core ML preference model. A route up to
+  five minutes slower is promoted over one with more transfers, so the fastest
+  option is no longer forced to the top when it means an extra change.
+- **Live buses on every leg** — every ANM bus leg in an itinerary gets its live
+  vehicle, ETA at that leg's boarding stop and delay, not just the first bus.
+  The map and cards focus the leg you are about to board. Vehicles older than
+  two minutes, or already past your boarding stop, are ignored. Metro, funicular
+  and rail legs stay schedule-only.
+- **Arrival and leave-time countdown** — each offer shows how many stops away
+  the live bus is and when to leave (“Leave in 9 min”). While riding, the card
+  shows “Get off in N stops” with the next stop, and can schedule one local
+  notification a few minutes before the alighting stop.
 - **Live ANM bus GPS**: measured vehicle positions (not timetable
   interpolation) published as GTFS-Realtime by BusOne Proxy, refreshed every
   15 s.
+- **Per-line colours** — overlays, line chips, the line picker and live vehicles
+  use the operator's GTFS colour when it is usable; otherwise a stable
+  high-contrast colour is derived from the route id. The line you are boarding
+  is drawn solid over the dimmed full route.
+- **Timetable freshness** — the bundle records when it was built and when the
+  operator calendar ends. The map shows a banner after 30 days or past the end
+  date, and a weekly workflow refreshes the data through a pull request.
+- **Italian holidays** — national holidays, including Easter Sunday and Easter
+  Monday, use the Sunday timetable profile.
 - **Line picker** searchable, with direction and waiting-stop selection, and a
   live map of every bus currently reporting that direction.
 - **On-device Core ML preference model**: learns from your past trips (route,
@@ -63,6 +79,9 @@ blue location dot, and the avatar gets tired while you wait.
 - **Xcode previews** — the live map and directions sheet can be previewed in the
   canvas without launching the simulator; the preview uses a fixed midday
   timetable, bundled GTFS and simulated vehicles, with no network or location.
+- **Tests** — a small hand-written timetable exercises the route policy, the
+  documented 59-minute three-vehicle journey, freshness rules and the holiday
+  calendar.
 
 ## Run it
 
@@ -85,6 +104,27 @@ xcodegen generate
 
 Open `NapoliMappa.xcodeproj` and run on an iOS 17+ simulator or device. The app
 needs location permission to place the avatar and compute nearby stops.
+
+### Tests
+
+The unit tests use a small fixture timetable and a fixed clock; they do not need
+the network or the simulator's location.
+
+```bash
+# pick any installed iOS 17+ simulator
+xcrun simctl list devices available
+
+xcodebuild -project NapoliMappa.xcodeproj -scheme NapoliMappa \
+  -destination 'platform=iOS Simulator,name=iPhone 18 Pro' test
+```
+
+`DEBUG_PLAN=1` (below) prints the planner timing, access-stop counts, policy
+filter counts and the first options. Add it to the simulator launch to compare
+changes:
+
+```bash
+SIMCTL_CHILD_DEBUG_PLAN=1 xcrun simctl launch --console-pty booted com.emad.napolimappa
+```
 
 ### Xcode previews
 
@@ -120,11 +160,13 @@ xcrun simctl launch booted com.emad.napolimappa
 | `DEMO_QUERY=Garibaldi` | Pre-fill the search field (with `DEMO_SEARCH`) |
 | `DEMO_PLACE=Garibaldi` | Pin the first matching place and show its place card |
 | `DEMO_PREVIEW=1` | Render the SwiftUI preview state (fixed noon + simulated buses) |
+| `DEMO_TIME=08:00` | Plan as if it were this time today |
 | `DEMO_DIRECTIONS=Garibaldi` | Plan to the first stop matching the name |
 | `DEMO_DIRECTIONS_MODE=car\|walk\|bike\|transit` | Choose the directions tab |
 | `DEMO_DIRECTIONS_ROUTE=151` | Preview this line's journey on the map |
 | `DEMO_DIRECTIONS_SHEET=0` | Keep the map + summary card instead of the sheet |
 | `DEMO_OFFERS=1` + `DEMO_DESTINATION=Garibaldi` | Open ranked offers for a stop |
+| `DEBUG_PLAN=1` (DEBUG) | Print planner timing, access stops, policy counts and options |
 | `REALTIME_FIXTURE=/path` (DEBUG) | Read `vehicle-positions.json` + `trip-updates.json` from a folder instead of the network |
 
 ## Data sources
@@ -136,10 +178,24 @@ xcrun simctl launch booted com.emad.napolimappa
 | EAV (Circumvesuviana, Cumana, Circumflegrea, bus) | GTFS static | `https://www.wimob.it/cfile/download.php?file=google-transit.zip` |
 
 `scripts/build_transit_data.py` keeps services running on representative
-weekday/Saturday/Sunday dates, prunes stops outside the Napoli bounding box
-(40.78–40.92, 14.13–14.42), maps stops onto shape points and emits compact
-arrays, including the original `trip_id` used to join live data. Regenerate it
-whenever the feeds are refreshed.
+weekday/Saturday/Sunday dates, maps Italian public holidays onto the Sunday
+profile, prunes stops outside the Napoli bounding box (40.78–40.92,
+14.13–14.42), maps stops onto shape points and emits compact arrays, including
+the original `trip_id` used to join live data. It also records the build time
+and the earliest operator calendar end date. Regenerate it whenever the feeds
+are refreshed.
+
+### Data freshness
+
+`Resources/napoli_transit.json` carries `generated` and `service_end` metadata.
+The map shows a small banner once the bundle is more than 30 days old or after
+the calendar's last service day; an unknown build date is also called out.
+
+`.github/workflows/refresh-gtfs.yml` runs `scripts/fetch_feeds.sh` and
+`scripts/build_transit_data.py` every Monday. It commits the rebuilt bundle to
+a `refresh-gtfs` branch and opens a pull request against `main`; it never pushes
+to `main` itself. Review the stop/route/trip counts before merging. The workflow
+can also be run manually from the Actions tab.
 
 ### Realtime status
 
@@ -195,6 +251,18 @@ and finally with the nearest 16 stops, so a home away from a main road still
 gets an answer instead of "no public transport". After-midnight feed
 artefacts (several stops packed into a few seconds) are rejected.
 
+The lookup tables (stop → trips, route directions, shapes and a coarse spatial
+grid of stops) are built once when the store loads. The remaining timetable
+walk runs in a detached task off the main actor, so opening the directions
+sheet stays responsive. On three fixed simulator journeys, planning fell
+from roughly 850–930 ms to 117–162 ms without changing the results; see
+`REPORT.md` for the measurements.
+
+`SensibleRoutePolicy` then filters and orders the survivors. Its limits and
+progressive relaxation are covered by XCTest with a small fixture timetable,
+including the documented 59-minute, three-vehicle journey that starts with a
+13-minute walk.
+
 ## Core ML preference model
 
 `PreferenceFeatures` combines the offer (wait, ride, walk, transfers) with
@@ -216,24 +284,26 @@ Trips are recorded when an offer is accepted (`TravelEvent` in
 `UserDefaults`, last 500 events). After a few trips, offers around the usual
 time and destination move up. A cold start simply follows the prior.
 
-For transit, the ranking rule is deliberately two-level: the shortest current
-travel time is always the first offer, and only the remaining itineraries are
-ordered by the Core ML score. This keeps "fastest" predictable while still
-letting personal habits choose between otherwise similar options.
+For transit, the planner ranks the route-policy survivors with the Core ML
+score, then `SensibleRoutePolicy.preferFewerTransfers` promotes an option up to
+five minutes slower when it needs fewer changes. Personal habits still choose
+between otherwise similar options, but changing lines is penalised.
 
 ## Project layout
 
 ```
 Sources/
-  App/        App entry, MapScreen, shared Color(hex:)
+  App/        App entry, MapScreen, route-colour palette
   Map/        MKMapView wrapper, person/vehicle/stop annotations, route overlays
   Models/     Stop, TransitRoute, Trip, Vehicle, TransitMode, DirectionsModels
-  Data/       TransitStore (bundled GTFS), location, realtime clients
-  Features/   AppModel, RoutePlanner, RaptorPlanner, DirectionsView,
-              DestinationSearchView, PlaceSearchModel, line picker, trip
-              planner, preference engine
+  Data/       TransitStore (bundled GTFS), TransitFreshness, location, realtime
+  Features/   AppModel, RoutePlanner, RaptorPlanner, SensibleRoutePolicy,
+              DirectionsView, DestinationSearchView, PlaceSearchModel, line
+              picker, trip planner, preference engine
 Resources/    Asset catalog, napoli_transit.json, PreferenceModel.mlmodel
+Tests/        Route-policy, freshness and holiday tests + fixture timetable
 scripts/      fetch_feeds.sh, build_transit_data.py, build_preference_model.py
+.github/      Weekly GTFS refresh workflow
 GTFS/         Downloaded feeds (git-ignored)
 docs/         Screenshots
 ```
@@ -253,10 +323,17 @@ docs/         Screenshots
 - [x] Bus-only live view; remove train/metro realtime markers
 - [x] Place search, destination pin and camera fit
 - [x] Car / walk / bike directions via MapKit
-- [x] GTFS transit itineraries, shortest first
+- [x] GTFS transit itineraries, fastest within the sensible-route limits
 - [x] Live bus ETA at the boarding stop, used to re-rank direct bus options
 - [x] SwiftUI previews for the live map and directions
 - [x] Door-to-door itineraries with two transfers and a step-by-step breakdown
+- [x] Per-line route colours on overlays, chips and live vehicles
+- [x] Live vehicle, ETA and arrival countdown on every bus leg
+- [x] Leave-time countdown, get-off progress and a local reminder
+- [x] Sensible route policy with progressive relaxation and XCTest
+- [x] Planner off the main actor, with stop/trip indexes and a spatial grid
+- [x] Bundle generation/service-end metadata, freshness banner and weekly PR
+- [x] Italian public holidays mapped to the Sunday timetable profile
 - [ ] Turn-by-turn guidance and voice prompts
 - [ ] Service alerts and vehicle occupancy from the live feed
 - [ ] EAV bus realtime (no public BusOne feed today)

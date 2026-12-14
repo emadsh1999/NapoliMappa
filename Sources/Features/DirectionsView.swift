@@ -145,7 +145,7 @@ struct DirectionsView: View {
                 } else {
                     HStack(spacing: 6) {
                         Image(systemName: "sparkles")
-                        Text("Fastest first, then ranked by your trips.")
+                        Text("Sensible routes, with fewer changes preferred.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
