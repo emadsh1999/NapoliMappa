@@ -1,0 +1,52 @@
+name: Refresh GTFS timetable
+
+# Downloads the operator feeds and rebuilds the bundled JSON once a week.
+# The bot commits to a separate branch and opens a pull request; it never
+# commits or pushes directly to main, so a human can review the new timetable.
+on:
+  schedule:
+    - cron: "17 4 * * 1" # Mondays, 04:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: refresh-gtfs
+  cancel-in-progress: true
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download ANM and EAV feeds
+        run: scripts/fetch_feeds.sh
+
+      - name: Rebuild bundled timetable
+        run: python3 scripts/build_transit_data.py
+
+      - name: Open pull request
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: refresh-gtfs
+          delete-branch: true
+          title: "Refresh GTFS timetable"
+          commit-message: "Refresh GTFS timetable"
+          body: |
+            Automated weekly refresh of `Resources/napoli_transit.json` from the
+            public ANM and EAV GTFS feeds.
+
+            The app will show a freshness banner once this bundle is more than
+            30 days old or after the operator calendar's last service date.
+            Review the stop/route/trip counts and timing before merging.

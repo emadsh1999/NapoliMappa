@@ -46,6 +46,10 @@ final class AppModel: ObservableObject {
     let history = TravelHistory()
     let scorer = PreferenceScorer()
 
+    var dataFreshness: TransitFreshness {
+        TransitFreshness(generated: store.generated, serviceEnd: store.serviceEnd)
+    }
+
     @Published var userCoordinate: CLLocationCoordinate2D?
     @Published var locationState: LocationState = .idle
     @Published var recenterToken = 0

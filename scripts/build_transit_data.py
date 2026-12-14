@@ -3,8 +3,10 @@
 
 - keeps only stops/trips inside the comune di Napoli bounding box
 - keeps three service profiles: weekday, Saturday, Sunday
+- maps Italian public holidays onto the Sunday profile
 - prunes each trip to its stops inside the box
 - includes shape geometry so vehicle avatars can follow streets
+- records the build time and the operator calendar's last service date
 - emits Resources/napoli_transit.json (bundled with the app)
 
 Usage: python3 scripts/build_transit_data.py
@@ -35,6 +37,76 @@ MODE_BY_ROUTE_TYPE = {
 
 # bit 1 = weekday (Mon-Fri), bit 2 = Saturday, bit 4 = Sunday
 WEEKDAY_BITS = {0: 1, 1: 1, 2: 1, 3: 1, 4: 1, 5: 2, 6: 4}
+
+
+def easter_sunday(year):
+    """Anonymous Gregorian algorithm."""
+    a = year % 19
+    b, c = divmod(year, 100)
+    d, e = divmod(b, 4)
+    f = (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = divmod(c, 4)
+    l = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l) // 451
+    month = (h + l - 7 * m + 114) // 31
+    day = ((h + l - 7 * m + 114) % 31) + 1
+    return datetime.date(year, month, day)
+
+
+def italian_holidays(year):
+    days = {
+        datetime.date(year, 1, 1),    # Capodanno
+        datetime.date(year, 1, 6),    # Epifania
+        datetime.date(year, 4, 25),   # Festa della Liberazione
+        datetime.date(year, 5, 1),    # Festa del Lavoro
+        datetime.date(year, 6, 2),    # Festa della Repubblica
+        datetime.date(year, 8, 15),   # Ferragosto
+        datetime.date(year, 11, 1),   # Tutti i Santi
+        datetime.date(year, 12, 8),   # Immacolata Concezione
+        datetime.date(year, 12, 25),  # Natale
+        datetime.date(year, 12, 26),  # Santo Stefano
+    }
+    easter = easter_sunday(year)
+    days.add(easter)
+    days.add(easter + datetime.timedelta(days=1))
+    return days
+
+
+def is_italian_holiday(day):
+    return day in italian_holidays(day.year)
+
+
+def representative_dates():
+    today = datetime.date.today()
+    dates = {}
+    for bit, target in ((1, 0), (2, 5), (4, 6)):  # Monday, Saturday, Sunday
+        candidate = today + datetime.timedelta(days=(target - today.weekday()) % 7)
+        # A public holiday on a weekday or Saturday runs the Sunday timetable,
+        # so never use one to build the weekday/Saturday profile.
+        while bit != 4 and is_italian_holiday(candidate):
+            candidate += datetime.timedelta(days=7)
+        dates[bit] = candidate.strftime("%Y%m%d")
+    return dates
+
+
+def service_end(feed_dir):
+    """Latest calendar date mentioned by one operator feed."""
+    last = None
+    calendar = os.path.join(feed_dir, "calendar.txt")
+    if os.path.exists(calendar):
+        for row in read_csv(calendar):
+            end = (row.get("end_date") or "").strip()
+            if len(end) == 8 and (last is None or end > last):
+                last = end
+    calendar_dates = os.path.join(feed_dir, "calendar_dates.txt")
+    if os.path.exists(calendar_dates):
+        for row in read_csv(calendar_dates):
+            date = (row.get("date") or "").strip()
+            if len(date) == 8 and (last is None or date > last):
+                last = date
+    return last
 
 
 def read_csv(path):
@@ -224,12 +296,16 @@ def build_feed(name, feed_dir, dates):
 def main():
     dates = representative_dates()
     feeds = []
+    service_ends = {}
     for name, directory in (("ANM", "anm"), ("EAV", "eav")):
         path = os.path.join(FEED_DIR, directory)
         if not os.path.isdir(path):
             sys.exit(f"Missing feed directory: {path}. Run scripts/fetch_feeds.sh first.")
         print(f"→ reading {name} feed…")
         feeds.append(build_feed(name, path, dates))
+        end = service_end(path)
+        if end:
+            service_ends[name] = end
 
     # Global dedupe of stops, routes and shapes.
     stop_index = {}
@@ -359,6 +435,11 @@ def main():
         "shapes": out_shapes,
         "trips": out_trips,
     }
+    if service_ends:
+        # Warn once the first operator's calendar runs out: after that the
+        # bundle mixes refreshed and stale feeds.
+        payload["service_end"] = min(service_ends.values())
+        payload["service_ends"] = service_ends
 
     os.makedirs(os.path.dirname(OUT_PATH), exist_ok=True)
     with open(OUT_PATH, "w", encoding="utf-8") as handle:

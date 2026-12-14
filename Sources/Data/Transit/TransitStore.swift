@@ -27,11 +27,70 @@ enum TransitClock {
 
     /// bit 1 = weekday, bit 2 = Saturday, bit 4 = Sunday
     static func dayMask(for date: Date = Date()) -> Int {
+        // The bundled feed only has weekday, Saturday and Sunday profiles.
+        // Italian public holidays run a Sunday service, so map them onto bit 4
+        // even when they fall on a weekday or a Saturday.
+        if isItalianPublicHoliday(date) { return 4 }
         switch calendar.component(.weekday, from: date) {
         case 1: return 4
         case 7: return 2
         default: return 1
         }
+    }
+
+    /// National Italian public holidays, including the two Easter days.
+    static func isItalianPublicHoliday(_ date: Date) -> Bool {
+        let components = calendar.dateComponents([.year, .month, .day], from: date)
+        guard let year = components.year, let month = components.month, let day = components.day else {
+            return false
+        }
+
+        switch (month, day) {
+        case (1, 1),   // Capodanno
+             (1, 6),   // Epifania
+             (4, 25),  // Festa della Liberazione
+             (5, 1),   // Festa del Lavoro
+             (6, 2),   // Festa della Repubblica
+             (8, 15),  // Ferragosto
+             (11, 1),  // Tutti i Santi
+             (12, 8),  // Immacolata Concezione
+             (12, 25), // Natale
+             (12, 26): // Santo Stefano
+            return true
+        default:
+            break
+        }
+
+        guard let easter = easterSunday(year: year),
+              let easterMonday = calendar.date(byAdding: .day, value: 1, to: easter) else {
+            return false
+        }
+        return calendar.isDate(date, inSameDayAs: easter)
+            || calendar.isDate(date, inSameDayAs: easterMonday)
+    }
+
+    /// Anonymous Gregorian algorithm; Easter Sunday is a public holiday and
+    /// the following Monday is Lunedì dell'Angelo.
+    static func easterSunday(year: Int) -> Date? {
+        let a = year % 19
+        let b = year / 100
+        let c = year % 100
+        let d = b / 4
+        let e = b % 4
+        let f = (b + 8) / 25
+        let g = (b - f + 1) / 3
+        let h = (19 * a + b - d - g + 15) % 30
+        let i = c / 4
+        let k = c % 4
+        let l = (32 + 2 * e + 2 * i - h - k) % 7
+        let m = (a + 11 * h + 22 * l) / 451
+        let month = (h + l - 7 * m + 114) / 31
+        let day = ((h + l - 7 * m + 114) % 31) + 1
+        var components = DateComponents()
+        components.year = year
+        components.month = month
+        components.day = day
+        return calendar.date(from: components)
     }
 }
 
@@ -99,6 +158,8 @@ final class TransitStore: @unchecked Sendable {
     }()
 
     let generated: Date?
+    /// Last day covered by the operator calendars, when the feed provides one.
+    let serviceEnd: Date?
     let profileDates: [String: String]
     let stops: [Stop]
     let routes: [TransitRoute]
@@ -125,6 +186,7 @@ final class TransitStore: @unchecked Sendable {
 
     private init() {
         generated = nil
+        serviceEnd = nil
         profileDates = [:]
         stops = []
         routes = []
@@ -144,6 +206,7 @@ final class TransitStore: @unchecked Sendable {
         let raw = try JSONDecoder().decode(RawFile.self, from: data)
 
         generated = ISO8601DateFormatter().date(from: raw.generated)
+        serviceEnd = raw.serviceEnd.flatMap(Self.parseServiceDate)
         profileDates = raw.profileDates
         stops = raw.stops.map {
             Stop(id: $0.id, name: $0.name, latitude: $0.lat, longitude: $0.lon)
@@ -527,6 +590,15 @@ final class TransitStore: @unchecked Sendable {
         "\(routeIndex)-\(direction)"
     }
 
+    private static func parseServiceDate(_ value: String) -> Date? {
+        guard value.count == 8 else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TransitClock.calendar.timeZone
+        formatter.dateFormat = "yyyyMMdd"
+        return formatter.date(from: value)
+    }
+
     private static func shapeSlice(
         for trip: TripSchedule,
         shapes: [[CLLocationCoordinate2D]]
@@ -571,6 +643,7 @@ final class TransitStore: @unchecked Sendable {
 
 private struct RawFile: Decodable {
     let generated: String
+    let serviceEnd: String?
     let profileDates: [String: String]
     let stops: [RawStop]
     let routes: [[String]]
@@ -580,6 +653,7 @@ private struct RawFile: Decodable {
 
     enum CodingKeys: String, CodingKey {
         case generated
+        case serviceEnd = "service_end"
         case profileDates = "profile_dates"
         case stops, routes, headsigns, shapes, trips
     }

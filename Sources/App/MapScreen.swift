@@ -16,6 +16,7 @@ struct MapScreen: View {
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 10) {
                     header
+                    freshnessBanner
                     locationBanner
                 }
                 .padding(.horizontal, 16)
@@ -84,6 +85,28 @@ struct MapScreen: View {
             .buttonStyle(.plain)
             .disabled(model.userCoordinate == nil)
             .accessibilityLabel("Center on my location")
+        }
+    }
+
+    // MARK: - Data freshness
+
+    @ViewBuilder
+    private var freshnessBanner: some View {
+        if let message = model.dataFreshness.message {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .font(.caption)
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .accessibilityLabel("Transit data warning")
         }
     }
 
