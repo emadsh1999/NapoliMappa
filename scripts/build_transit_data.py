@@ -38,6 +38,49 @@ MODE_BY_ROUTE_TYPE = {
     11: "trolleybus",
 }
 
+# Naples Metro Line 2 is published by Trenitalia inside its national "MET"
+# route together with regional continuations to Salerno and Caserta. Import only
+# the metro corridor, station by station, so a Salerno train never appears as a
+# city metro line.
+TRENITALIA_LINE2_STOPS = {
+    "POZZUOLI SOLFATARA",
+    "BAGNOLI AGNANO TERME",
+    "CAVALLEGGERI AOSTA",
+    "NAPOLI CAMPI FLEGREI",
+    "NAPOLI PIAZZA LEOPARDI",
+    "NAPOLI MERGELLINA",
+    "PIAZZA AMEDEO",
+    "NAPOLI MONTESANTO",
+    "PIAZZA CAVOUR",
+    "NAPOLI PIAZZA GARIBALDI",
+    "NAPOLI GIANTURCO",
+    "NAPOLI S.GIOVANNI BARRA",
+}
+
+TRENITALIA_LINE2_ROUTE = "IT::Line:railTRENITALIA:80083"
+
+FEEDS = [
+    {"name": "ANM", "dir": "anm"},
+    {"name": "EAV", "dir": "eav"},
+    {
+        "name": "TRENITALIA",
+        "dir": "trenitalia",
+        "route_ids": {TRENITALIA_LINE2_ROUTE},
+        "stop_names": TRENITALIA_LINE2_STOPS,
+        # Drop through trains from Salerno/Caserta even though their corridor
+        # stops are inside the feed, rather than relabelling them as metro runs.
+        "require_all_stops": True,
+        "route_overrides": {
+            TRENITALIA_LINE2_ROUTE: {
+                "short": "L2",
+                "long": "Metropolitana Linea 2",
+                "mode": "metro",
+                "color": "00843D",
+            }
+        },
+    },
+]
+
 # bit 1 = weekday (Mon-Fri), bit 2 = Saturday, bit 4 = Sunday
 WEEKDAY_BITS = {0: 1, 1: 1, 2: 1, 3: 1, 4: 1, 5: 2, 6: 4}
 
@@ -332,7 +375,12 @@ def monotonic_shape_indices(shape_id, entries, points, candidate_cache, max_metr
     return result
 
 
-def build_feed(name, feed_dir, dates):
+def build_feed(name, feed_dir, dates, options=None):
+    options = options or {}
+    allowed_stop_names = {value.strip().upper() for value in options.get("stop_names", [])}
+    allowed_route_ids = set(options.get("route_ids", []))
+    route_overrides = options.get("route_overrides", {})
+
     stops = {}
     for row in read_csv(os.path.join(feed_dir, "stops.txt")):
         try:
@@ -345,19 +393,24 @@ def build_feed(name, feed_dir, dates):
             continue
         if not in_box(lat, lon):
             continue
+        stop_name = row["stop_name"].strip()
+        if allowed_stop_names and stop_name.upper() not in allowed_stop_names:
+            continue
         stops[row["stop_id"]] = {
             "key": f"{name}:{row['stop_id']}",
-            "name": row["stop_name"].strip(),
+            "name": stop_name,
             "lat": lat,
             "lon": lon,
         }
 
     routes = {}
     for row in read_csv(os.path.join(feed_dir, "routes.txt")):
+        if allowed_route_ids and row["route_id"] not in allowed_route_ids:
+            continue
         mode = MODE_BY_ROUTE_TYPE.get(int(row["route_type"]))
         if mode is None:
             continue
-        routes[row["route_id"]] = {
+        entry = {
             "key": f"{name}:{row['route_id']}",
             "short": (row.get("route_short_name") or row["route_id"]).strip(),
             "long": (row.get("route_long_name") or "").strip(),
@@ -365,6 +418,8 @@ def build_feed(name, feed_dir, dates):
             "color": (row.get("route_color") or "").strip(),
             "agency": name,
         }
+        entry.update(route_overrides.get(row["route_id"], {}))
+        routes[row["route_id"]] = entry
 
     trips = {}
     for row in read_csv(os.path.join(feed_dir, "trips.txt")):
@@ -378,7 +433,9 @@ def build_feed(name, feed_dir, dates):
         }
 
     stop_times = {}
+    raw_stop_ids = defaultdict(set)
     for row in read_csv(os.path.join(feed_dir, "stop_times.txt")):
+        raw_stop_ids[row["trip_id"]].add(row["stop_id"])
         stop = stops.get(row["stop_id"])
         if stop is None:
             continue
@@ -417,6 +474,10 @@ def build_feed(name, feed_dir, dates):
         route = routes.get(trip["route_id"])
         if route is None:
             continue
+        if options.get("require_all_stops"):
+            outside = raw_stop_ids.get(trip_id, set()) - set(stops)
+            if outside:
+                continue
         stops_for_trip = stop_times.get(trip_id)
         if not stops_for_trip:
             continue
@@ -467,12 +528,15 @@ def main():
     dates = representative_dates()
     feeds = []
     service_ends = {}
-    for name, directory in (("ANM", "anm"), ("EAV", "eav")):
-        path = os.path.join(FEED_DIR, directory)
+    for feed_config in FEEDS:
+        name = feed_config["name"]
+        path = os.path.join(FEED_DIR, feed_config["dir"])
         if not os.path.isdir(path):
+            # The app is still built from the committed bundle; a missing
+            # optional feed must not silently produce a bundle without it.
             sys.exit(f"Missing feed directory: {path}. Run scripts/fetch_feeds.sh first.")
         print(f"→ reading {name} feed…")
-        feeds.append(build_feed(name, path, dates))
+        feeds.append(build_feed(name, path, dates, feed_config))
         end = service_end(path)
         if end:
             service_ends[name] = end

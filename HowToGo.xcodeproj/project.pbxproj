@@ -35,6 +35,7 @@
 		B4833D01C0215E5BFD94FD99 /* DirectionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D92F06D962DFFD79FBE90CE3 /* DirectionsView.swift */; };
 		B8073042CFEAAF18228C857B /* PreferenceEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 060C8864FDDB643894E99953 /* PreferenceEngine.swift */; };
 		BF034D2BD980AD6C84A7BC96 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC28C632D33F748484642105 /* AppModel.swift */; };
+		C245486FA34639B01154A6BB /* Line2AcceptanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE3201695A3A02069A528B38 /* Line2AcceptanceTests.swift */; };
 		E6F65CB1BB0055289C4F79B5 /* RoutePlanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E55C797796DB442FB67FE2F /* RoutePlanner.swift */; };
 		E717FE376FB11D89FC4F48F4 /* WalkingRouterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 16A7517ABF79E1FCC77369C8 /* WalkingRouterTests.swift */; };
 		EDC43EDF27CA78185F95919B /* TransitFreshnessTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA66ABC086EF4309F49294BB /* TransitFreshnessTests.swift */; };
@@ -88,6 +89,7 @@
 		F3787B1678DF81A218023953 /* SensibleRoutePolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SensibleRoutePolicyTests.swift; sourceTree = "<group>"; };
 		F9B77E07BF511A5CD440CBBB /* RouteColor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteColor.swift; sourceTree = "<group>"; };
 		FC28C632D33F748484642105 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		FE3201695A3A02069A528B38 /* Line2AcceptanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Line2AcceptanceTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -155,6 +157,7 @@
 		588A673195FF7DBBF8FFC95E /* Tests */ = {
 			isa = PBXGroup;
 			children = (
+				FE3201695A3A02069A528B38 /* Line2AcceptanceTests.swift */,
 				F3787B1678DF81A218023953 /* SensibleRoutePolicyTests.swift */,
 				4B7E7BEFE03164ACC7054A7F /* TransitDataTests.swift */,
 				DA66ABC086EF4309F49294BB /* TransitFreshnessTests.swift */,
@@ -348,6 +351,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				C245486FA34639B01154A6BB /* Line2AcceptanceTests.swift in Sources */,
 				1AC6429EE6FC6078FA092B98 /* SensibleRoutePolicyTests.swift in Sources */,
 				B29BED3F671447578D670CE3 /* TransitDataTests.swift in Sources */,
 				EDC43EDF27CA78185F95919B /* TransitFreshnessTests.swift in Sources */,

@@ -23,7 +23,7 @@ exists. Step 1 is diagnostic only and makes no app change.
   2, a coordinate-pair cache, an approximate dashed style, implausibility and
   sea checks, real MapKit durations, re-validation/re-ranking, and a debug
   fallback counter.
-- [ ] **Step 5 — Metro Line 2.** Import Line 2 from proper GTFS (or clearly
+- [x] **Step 5 — Metro Line 2.** Import Line 2 from proper GTFS (or clearly
   marked frequency-based OSM data), support cross-operator transfers, and pass
   the acceptance case Campi Flegrei `40.8279,14.1893` → Centro Storico
   `40.8497,14.2563` through `SensibleRoutePolicy`.
@@ -238,7 +238,8 @@ manual Xcode capability/signing work in Steps 7–10, documented there.
   `2,428 stops, 121 routes, 22,795 trips, 249 shapes`.
 - `python3 scripts/diagnose_data.py` → 39/39 known stations present in raw
   feeds, 38/39 have a bundled stop within 150 m. The only exception is
-  Pozzuoli Solfatara (Line 2), which Step 5 imports.
+  Pozzuoli Solfatara: its Line 2 trips start on 2027-04-11, after the three
+  profile dates. Step 5 imports the active Campi Flegrei–Barra corridor.
 - EAV `9` (Cumana) now has `{0: 42, 1: 43}` trips, and both directions contain
   the full 15-stop line. `EAV:9.` has `{0: 25, 1: 25}`, `EAV:5` has
   `{0: 43, 1: 43}`, `EAV:1` has `{0: 34, 1: 34}`.
@@ -375,6 +376,65 @@ reported instead of being patched with invented dates.
   `[WALK]` log shows any fallback.
 - `CLGeocoder` is rate-limited. A failed water lookup is treated as land, which
   can let a short coastal connector through; the 600 m cap limits the damage.
+
+## Step 5 — Metro Line 2 and cross-operator transfers
+
+### What changed
+
+- `scripts/build_transit_data.py`:
+  - Added a per-feed configuration and a third feed, **TRENITALIA**, from
+    `deryclem/trenitalia-gtfs` (CC BY 4.0).
+  - Imported only route `IT::Line:railTRENITALIA:80083`, renamed for riders to
+    **L2 / Metropolitana Linea 2**, mode `metro`, green `00843D`.
+  - Kept the corridor stop set
+    `POZZUOLI SOLFATARA … NAPOLI S.GIOVANNI BARRA` and, with
+    `require_all_stops`, dropped through trains to Salerno, Caserta and
+    Castellammare. A regional train is never relabelled as a metro run.
+  - Reused the Step 2 direction derivation for the feed's blank `direction_id`
+    and the Step 3 monotonic shape snapping for its shapes.
+- `scripts/fetch_feeds.sh`: downloads the Trenitalia feed to
+  `GTFS/trenitalia`.
+- `README.md`: added the source, the CC BY 4.0 attribution, the corridor
+  limitation and removed the old “no Trenitalia integration” statement.
+- Cross-operator transfers already existed as short walking edges in
+  `RaptorPlanner` (350 m radius, up to 16 neighbours); the imported L2 stops
+  make those edges connect EAV/ANM lines to Trenitalia.
+
+### Verification
+
+- Bundle after import: **2,437 stops, 122 routes, 22,921 trips, 253 shapes**
+  (`+7 stops, +1 route, +126 trips, +4 shapes`). L2 has **63 trips per
+  direction**, all nine active corridor stations, and two directions.
+- `python3 scripts/diagnose_data.py` reports all 39 known station coordinates
+  in the raw feeds; 38 have a bundled stop within 150 m. L2 fixes the
+  Campi Flegrei, Leopardi, Mergellina, Amedeo, Montesanto, Cavour, Garibaldi,
+  Gianturco and S. Giovanni Barra records.
+- `Tests/Line2AcceptanceTests.swift`:
+  - L2 is a metro, agency `TRENITALIA`, with both directions and every active
+    corridor station;
+  - the acceptance trip (Campi Flegrei `40.8279,14.1893` → Centro Storico
+    `40.8497,14.2563`, Wednesday 2026-12-16 10:00) produces an offer
+    `EAV 9 (Cumana) + L2`, and an L2 offer connects to a non-Trenitalia
+    operator;
+  - at least one L2 offer survives a second pass through
+    `SensibleRoutePolicy.filter`.
+- Full suite: **32 tests, 0 failures**. `xcodebuild … test` →
+  `** TEST SUCCEEDED **`.
+
+### Unverified / open
+
+- The Trenitalia snapshot schedules the Pozzuoli Solfatara–Campi Flegrei
+  segment from **2027-04-11**, after the current profile dates. Those four
+  western stations remain in the raw feed but are not served by any active
+  trip, so they are not bundled. The diagnostic reports them as
+  `no_service_on_profile_dates` / `not_retained` rather than inventing a
+  service. Refresh the feed after April 2027.
+- The feed is unofficial and can move or disappear. Keeping the last good
+  committed bundle is the fallback; the build fails loudly if a required feed
+  directory is missing.
+- Line 2 is schedule-only: it has no GTFS-Realtime feed and must never call
+  BusOne.
+
 
 
 

@@ -176,14 +176,22 @@ xcrun simctl launch booted com.emad.howtogo
 | ANM (bus, metro L1/L6, funicolari, tram, filobus) | GTFS static | `https://www.anm.it/google/google-transit.zip` (CC BY 4.0) |
 | ANM surface buses | GTFS-Realtime (measured GPS + trip updates) | BusOne Proxy, `https://proxy.busone.app/anm/gtfs-rt/…` |
 | EAV (Circumvesuviana, Cumana, Circumflegrea, bus) | GTFS static | `https://www.wimob.it/cfile/download.php?file=google-transit.zip` |
+| Trenitalia (Metro Line 2, Campi Flegrei–S. Giovanni Barra corridor only) | GTFS static | [`deryclem/trenitalia-gtfs`](https://github.com/deryclem/trenitalia-gtfs), CC BY 4.0 |
+
+`scripts/fetch_feeds.sh` downloads all three feeds. The Trenitalia import keeps
+only the Line 2 corridor (Pozzuoli Solfatara to S. Giovanni Barra) and drops
+through trains to Salerno and Caserta, so regional services never appear as
+city metro runs. In this snapshot the Pozzuoli Solfatara–Campi Flegrei segment
+is scheduled to start on 2027-04-11, after the feed's current profile dates;
+the active corridor is Campi Flegrei–S. Giovanni Barra.
 
 `scripts/build_transit_data.py` keeps services running on representative
 weekday/Saturday/Sunday dates, maps Italian public holidays onto the Sunday
-profile, prunes stops outside the Napoli bounding box (40.78–40.92,
-14.13–14.42), maps stops onto shape points and emits compact arrays, including
-the original `trip_id` used to join live data. It also records the build time
-and the earliest operator calendar end date. Regenerate it whenever the feeds
-are refreshed.
+profile, prunes stops outside the Napoli and Phlegraean service box
+(40.75–40.93, 14.03–14.45), maps stops onto shape points and emits compact
+arrays, including the original `trip_id` used to join live data. It also
+records the build time and the earliest operator calendar end date. Regenerate
+it whenever the feeds are refreshed.
 
 ### Data freshness
 
@@ -215,8 +223,9 @@ can also be run manually from the Actions tab.
 - **EAV**: the EAV feed contributes the Circumvesuviana/Cumana rail services
   within the city; they are schedule-only and outside the live view. The bundle
   contains no EAV bus routes.
-- **Trains, metro, funiculars**: schedule data is bundled, but they are not part
-  of the live view. There is no Trenitalia integration.
+- **Trains, metro, funiculars**: schedule data is bundled, but only ANM
+  surface buses are in the live view. Metro Line 2 is imported from the
+  Trenitalia GTFS feed; it is schedule-only.
 
 Matching rules: the feed's `route_id` is compared with the GTFS route id
 (`ANM:` prefix removed), `direction_id` must match, and `trip_id` joins the
@@ -344,6 +353,10 @@ docs/         Screenshots
 ## Attribution
 
 ANM GTFS data is published under CC BY 4.0. EAV data is published by EAV via
-its developer feed. Live ANM positions and trip updates are processed and
-published by [BusOne Proxy](https://proxy.busone.app/anm); original data
-remains with ANM. Map tiles and geocoding are provided by Apple MapKit.
+its developer feed. Metro Line 2 data comes from
+[`deryclem/trenitalia-gtfs`](https://github.com/deryclem/trenitalia-gtfs),
+an unofficial GTFS conversion of Trenitalia's official NeTEx data on Italy's
+National Access Point, licensed CC BY 4.0. Live ANM positions and trip updates
+are processed and published by [BusOne Proxy](https://proxy.busone.app/anm);
+original data remains with ANM. Map tiles and geocoding are provided by Apple
+MapKit.
