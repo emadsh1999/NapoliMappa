@@ -113,7 +113,7 @@ final class AppModel: ObservableObject {
 
     private let notificationCenter = UNUserNotificationCenter.current()
     private var notificationsAuthorized = false
-    private static let leaveNotificationID = "napolimappa.leave"
+    private static let leaveNotificationID = "howtogo.leave"
 
     private var demoBaseDate: Date?
     private var demoBaseWall: Date?

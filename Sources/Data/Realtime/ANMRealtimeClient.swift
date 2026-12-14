@@ -39,7 +39,7 @@ struct ANMRealtimeSnapshot {
 final class ANMRealtimeClient {
     /// BusOne asks clients to identify themselves. Edit this single constant
     /// when the contact address or repository changes.
-    static let clientIdentifier = "NapoliMappa/0.4 (personal iOS app; github.com/emadsh1999/NapoliMappa)"
+    static let clientIdentifier = "HowToGo/0.4 (personal iOS app; github.com/emadsh1999/NapoliMappa)"
 
     private let vehiclesURL = URL(string: "https://proxy.busone.app/anm/gtfs-rt/vehicle-positions.json")!
     private let tripsURL = URL(string: "https://proxy.busone.app/anm/gtfs-rt/trip-updates.json")!

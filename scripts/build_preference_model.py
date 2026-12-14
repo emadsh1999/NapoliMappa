@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the Core ML preference model bundled with Napoli Mappa.
+"""Build the Core ML preference model bundled with HowToGo.
 
 The model scores a journey offer for a user. Its inputs combine the offer
 (wait/ride/walk time, transfers) with personal affinities learned on device

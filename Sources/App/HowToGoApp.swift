@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct NapoliMappaApp: App {
+struct HowToGoApp: App {
     var body: some Scene {
         WindowGroup {
             MapScreen()

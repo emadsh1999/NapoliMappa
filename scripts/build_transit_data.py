@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a compact transit JSON for Napoli Mappa from ANM + EAV GTFS feeds.
+"""Build a compact transit JSON for HowToGo from ANM + EAV GTFS feeds.
 
 - keeps only stops/trips inside the comune di Napoli bounding box
 - keeps three service profiles: weekday, Saturday, Sunday

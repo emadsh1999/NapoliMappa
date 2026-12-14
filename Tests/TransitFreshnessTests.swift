@@ -1,5 +1,5 @@
 import XCTest
-@testable import NapoliMappa
+@testable import HowToGo
 
 final class TransitFreshnessTests: XCTestCase {
     private let calendar = TransitClock.calendar

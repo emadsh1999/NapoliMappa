@@ -1,6 +1,6 @@
 import XCTest
 import CoreLocation
-@testable import NapoliMappa
+@testable import HowToGo
 
 final class SensibleRoutePolicyTests: XCTestCase {
     private var store: TransitStore!

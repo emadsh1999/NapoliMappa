@@ -1,4 +1,6 @@
-# Napoli Mappa — improvement report
+# HowToGo — improvement report
+
+Previously named Napoli Mappa.
 
 Branch: `opencode-changes` (based on `main` at `bbcb713`)
 Date: 14 December 2026
@@ -10,7 +12,7 @@ nine requested improvements in order. Each step was built with:
 
 ```bash
 xcodegen generate
-xcodebuild -project NapoliMappa.xcodeproj -scheme NapoliMappa \
+xcodebuild -project HowToGo.xcodeproj -scheme HowToGo \
   -destination 'platform=iOS Simulator,id=D2500FA1-EF95-4868-9585-82FC12DAC0E3' \
   -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
 ```
@@ -29,7 +31,7 @@ Commit: `4064d0d`
   how many of those join a bundled trip, and how many trip updates join.
 - `Sources/Features/AppModel.swift` — calls the diagnostic after each successful
   fetch.
-- `NapoliMappa.xcodeproj/project.pbxproj` — regenerated.
+- `HowToGo.xcodeproj/project.pbxproj` — regenerated.
 
 **Verified**
 
@@ -56,7 +58,7 @@ Commit: `c9a325f`
 - `ANMRealtimeClient.clientIdentifier` is now editable instead of a hard-coded
   private constant, so the BusOne client header can carry the correct contact.
 - `README.md` — removed references to the deleted prototypes.
-- `NapoliMappa.xcodeproj/project.pbxproj` — regenerated.
+- `HowToGo.xcodeproj/project.pbxproj` — regenerated.
 
 **Verified**
 
@@ -187,7 +189,7 @@ Commit: `241a47a`
   pruning and fewer-transfer ordering after preference ranking.
 - Added `Tests/Fixtures/small_transit.json` and
   `Tests/SensibleRoutePolicyTests.swift`.
-- `project.yml` + generated project/scheme — added the `NapoliMappaTests`
+- `project.yml` + generated project/scheme — added the `HowToGoTests`
   target. Fixtures are loaded with `#filePath`, avoiding bundle-resource setup.
 
 **Verified**
@@ -228,7 +230,7 @@ Commit: `3d25868`
 - `Sources/Features/PreferenceEngine.swift`,
   `Sources/Models/DirectionsModels.swift` — `Sendable` conformances for the
   values passed to the detached task.
-- `NapoliMappa.xcodeproj/project.pbxproj` — regenerated.
+- `HowToGo.xcodeproj/project.pbxproj` — regenerated.
 
 **Verified**
 
@@ -275,7 +277,7 @@ Commit: `344f595`
   a `refresh-gtfs` branch and opens a PR. It does not push to `main`.
 - Added `Tests/TransitFreshnessTests.swift` — 8 cases for age, service end,
   unknown dates, national holidays and Easter.
-- `NapoliMappa.xcodeproj/project.pbxproj` — regenerated.
+- `HowToGo.xcodeproj/project.pbxproj` — regenerated.
 
 **Verified**
 
@@ -326,6 +328,44 @@ Commit: the `Step 9` commit on `opencode-changes`.
 
 - The README screenshots were not regenerated; they are the existing reference
   images from the working app.
+
+## Post-report update — HowToGo name and app icon
+
+After the nine steps, the app was renamed from Napoli Mappa to **HowToGo** and
+the supplied light/dark artwork was added as the app icon.
+
+**Changed**
+
+- `project.yml`, `HowToGo.xcodeproj` and the shared scheme — project, app
+  target, test target (`HowToGoTests`) and scheme are now `HowToGo`; bundle id
+  is `com.emad.howtogo`.
+- `Support/Info.plist` — display name and location permission text use
+  `HowToGo`.
+- `Sources/App/HowToGoApp.swift` — renamed from `NapoliMappaApp.swift`; the
+  `@main` type is `HowToGoApp`.
+- `Resources/Assets.xcassets/AppIcon.appiconset/` — added
+  `AppIcon-Light.png` and `AppIcon-Dark.png`, both 1024×1024 PNG converted from
+  the supplied 2048×2048 JPEGs. `Contents.json` declares the dark image with
+  the `luminosity` / `dark` appearance.
+- `Tests/*` — `@testable import HowToGo`.
+- `AppModel` notification id, BusOne client identifier, script comments,
+  `.gitignore`, README and this report — updated for the new name.
+
+**Verified**
+
+- `xcodebuild -project HowToGo.xcodeproj -scheme HowToGo … test` passes all
+  15 tests.
+- Built `HowToGo.app` has `CFBundleDisplayName = HowToGo` and
+  `CFBundleIdentifier = com.emad.howtogo`.
+- `assetutil --info` on the built `Assets.car` lists both `AppIcon-Light.png`
+  (no appearance) and `AppIcon-Dark.png` (`UIAppearanceDark`).
+- The simulator Home Screen shows the HowToGo icon and label.
+
+**Not verified**
+
+- Visually switching the Home Screen between the Light and Dark icon styles was
+  not automated; both renditions are present and compile into the asset
+  catalog.
 
 ## Constraints and remaining risk
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Downloads and extracts the GTFS feeds used by Napoli Mappa.
+# Downloads and extracts the GTFS feeds used by HowToGo.
 # Files land in GTFS/<operator>/ and are git-ignored.
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

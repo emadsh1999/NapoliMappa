@@ -1,4 +1,4 @@
-# Napoli Mappa
+# HowToGo
 
 An iOS navigation and public-transport app for Naples, built on MapKit — search
 any place, compare car, walk, bike and transit, and see live ANM buses on the
@@ -102,7 +102,7 @@ python3 scripts/build_preference_model.py
 xcodegen generate
 ```
 
-Open `NapoliMappa.xcodeproj` and run on an iOS 17+ simulator or device. The app
+Open `HowToGo.xcodeproj` and run on an iOS 17+ simulator or device. The app
 needs location permission to place the avatar and compute nearby stops.
 
 ### Tests
@@ -114,7 +114,7 @@ the network or the simulator's location.
 # pick any installed iOS 17+ simulator
 xcrun simctl list devices available
 
-xcodebuild -project NapoliMappa.xcodeproj -scheme NapoliMappa \
+xcodebuild -project HowToGo.xcodeproj -scheme HowToGo \
   -destination 'platform=iOS Simulator,name=iPhone 18 Pro' test
 ```
 
@@ -123,7 +123,7 @@ filter counts and the first options. Add it to the simulator launch to compare
 changes:
 
 ```bash
-SIMCTL_CHILD_DEBUG_PLAN=1 xcrun simctl launch --console-pty booted com.emad.napolimappa
+SIMCTL_CHILD_DEBUG_PLAN=1 xcrun simctl launch --console-pty booted com.emad.howtogo
 ```
 
 ### Xcode previews
@@ -143,7 +143,7 @@ SIMCTL_CHILD_SKIP_LOCATION=1 \
 SIMCTL_CHILD_DEMO_ROUTE=185 \
 SIMCTL_CHILD_DEMO_STOP=Carlo \
 SIMCTL_CHILD_DEMO_TIRED=1 \
-xcrun simctl launch booted com.emad.napolimappa
+xcrun simctl launch booted com.emad.howtogo
 ```
 
 | Flag | Effect |
