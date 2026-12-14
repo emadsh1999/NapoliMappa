@@ -381,10 +381,13 @@ struct TransitMapView: UIViewRepresentable {
                     case .car:
                         renderer.strokeColor = UIColor.systemBlue.withAlphaComponent(0.9)
                         renderer.lineWidth = 6
-                    case .walking:
-                        renderer.strokeColor = UIColor.systemGray.withAlphaComponent(0.9)
-                        renderer.lineWidth = 5
-                        renderer.lineDashPattern = [2, 7]
+                    case .walking(let approximate):
+                        renderer.strokeColor = UIColor.systemGray.withAlphaComponent(approximate ? 0.55 : 0.9)
+                        renderer.lineWidth = approximate ? 4 : 5
+                        // Approximate connectors are deliberately airier so a
+                        // straight fallback can never be mistaken for a street
+                        // route.
+                        renderer.lineDashPattern = approximate ? [1, 10] : [3, 7]
                     case .cycling:
                         renderer.strokeColor = UIColor.systemGreen.withAlphaComponent(0.9)
                         renderer.lineWidth = 6

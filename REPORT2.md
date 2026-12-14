@@ -19,7 +19,7 @@ exists. Step 1 is diagnostic only and makes no app change.
 - [x] **Step 3 — Real full-line geometry.** Use the serving trip (and live
   trip) shape, slice monotonically, detect live-shape mismatch, and add
   geometry tests for routes including 151.
-- [ ] **Step 4 — No fake walking lines.** Add retry/backoff, concurrency limit
+- [x] **Step 4 — No fake walking lines.** Add retry/backoff, concurrency limit
   2, a coordinate-pair cache, an approximate dashed style, implausibility and
   sea checks, real MapKit durations, re-validation/re-ranking, and a debug
   fallback counter.
@@ -320,5 +320,61 @@ reported instead of being patched with invented dates.
   report state the limitation.
 - Live-shape mismatch uses a 250 m corridor because BusOne publishes no
   `shape_id`. The logs from real diverted runs are the next evidence to collect.
+
+## Step 4 — Real walking routes only
+
+### What changed
+
+- Added `Sources/Features/WalkingRouter.swift`:
+  - `MKDirections` walking requests with three attempts and exponential
+    backoff (0.4 s, 1.2 s).
+  - An actor gate with **at most two requests in flight**; further requests
+    wait instead of stampeding MapKit.
+  - A coordinate-pair cache keyed by rounded endpoints, valid for 24 hours and
+    storing **successful** routes only, so a failure is retried later.
+  - Validation of MapKit results: endpoints within 150 m of the request,
+    path length at most three times the straight line plus 400 m, reported
+    distance consistent with the polyline, and a plausible travel time
+    (between ~2.4 km/h and a generous upper bound).
+  - A best-effort sea check using `CLGeocoder` on the middle and quarter points.
+  - On failure, only a **short (≤600 m) land connector** may be shown as an
+    approximate route. Long or over-water failures return no geometry, so the
+    map shows no invented line. DEBUG logs
+    `[WALK] approximate fallback #N for … m`.
+- `Sources/Features/AppModel.swift`:
+  - Walking refinement now calls the router (two at a time), draws real routes,
+    and uses `.walking(approximate:)` so fallbacks are visually distinct.
+  - Replaces each walk leg's estimate with MapKit's real duration, rebuilds
+    `walkMinutes`/`totalMinutes`, then re-ranks the visible offers through
+    `TransitJourneyPlanner.rank`.
+- `Sources/Models/DirectionsModels.swift`: `WalkingRoute`, walk-duration
+  replacement and approximate overlay style.
+- `Sources/Map/TransitMapView.swift`: real walking paths are dashed grey;
+  approximate connectors are lighter, thinner and much airier (`[1, 10]`).
+- Removed the old `MapKitRouteProvider.walkingPath`, whose failure path returned
+  the straight line.
+
+### Verification
+
+- Added `Tests/WalkingRouterTests.swift`:
+  - a real street-shaped path is accepted;
+  - a path more than three times the straight line is rejected;
+  - a path that does not reach the destination is rejected;
+  - zero and implausibly slow durations are rejected;
+  - approximate connectors are marked;
+  - a real MapKit duration replaces the estimate and rebuilds the total;
+  - an approximate connector does **not** replace the estimate.
+- Full suite: **30 tests, 0 failures**. `xcodebuild … test` →
+  `** TEST SUCCEEDED **`.
+
+### Unverified
+
+- CI has no MapKit directions service, so the network path is covered by the
+  plausibility tests rather than a live request. In the simulator, search a
+  destination near the port and check that no line crosses the bay; the
+  `[WALK]` log shows any fallback.
+- `CLGeocoder` is rate-limited. A failed water lookup is treated as land, which
+  can let a short coastal connector through; the 600 m cap limits the damage.
+
 
 

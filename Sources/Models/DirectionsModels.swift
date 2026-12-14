@@ -187,6 +187,28 @@ struct TransitJourneyLeg: Identifiable, Sendable {
         )
     }
 
+    /// Replaces a walk leg with the real MapKit geometry and duration.
+    func replacingWalk(coordinates: [CLLocationCoordinate2D], minutes: Int) -> TransitJourneyLeg {
+        TransitJourneyLeg(
+            id: id,
+            kind: kind,
+            title: title,
+            detail: detail,
+            minutes: max(1, minutes),
+            coordinates: coordinates,
+            routeIndex: routeIndex,
+            direction: direction,
+            boardingStopIndex: boardingStopIndex,
+            alightingStopIndex: alightingStopIndex,
+            departure: departure,
+            arrival: arrival,
+            stopCount: stopCount,
+            mode: mode,
+            routeShortName: routeShortName,
+            headsign: headsign
+        )
+    }
+
     static func ride(
         id: String,
         routeIndex: Int,
@@ -258,6 +280,39 @@ struct TransitJourney: Identifiable, Sendable {
         return minutes == 0 ? "\(hours) h" : "\(hours) h \(minutes) min"
     }
 
+    /// Applies real walking durations to the itinerary and rebuilds its totals.
+    /// Only legs with a non-approximate route are changed; a dashed fallback
+    /// keeps the planner's estimate.
+    func updatingWalking(using routes: [String: WalkingRoute]) -> TransitJourney {
+        var changed = false
+        let newLegs = legs.map { leg -> TransitJourneyLeg in
+            guard leg.kind == .walk,
+                  let route = routes[leg.id],
+                  !route.isApproximate,
+                  route.coordinates.count >= 2 else { return leg }
+            changed = true
+            return leg.replacingWalk(coordinates: route.coordinates, minutes: route.minutes)
+        }
+        guard changed else { return self }
+
+        let newWalkMinutes = newLegs.filter { $0.kind == .walk }.reduce(0) { $0 + $1.minutes }
+        let newTotal = max(1, totalMinutes + newWalkMinutes - walkMinutes)
+        return TransitJourney(
+            id: id,
+            legs: newLegs,
+            departure: departure,
+            arrival: departure.addingTimeInterval(TimeInterval(newTotal * 60)),
+            totalMinutes: newTotal,
+            walkMinutes: newWalkMinutes,
+            waitMinutes: waitMinutes,
+            transferCount: transferCount,
+            transfers: transfers,
+            score: score,
+            isFastest: isFastest,
+            isRecommended: isRecommended
+        )
+    }
+
     func ranking(score: Double, isFastest: Bool, isRecommended: Bool) -> TransitJourney {
         var copy = self
         copy.score = score
@@ -299,7 +354,9 @@ enum TransitOverlayRole {
 
 enum OverlayStyle {
     case car
-    case walking
+    /// A walking path. Approximate paths are short dashed connectors where
+    /// MapKit had no street route; they are visually distinct from real ones.
+    case walking(approximate: Bool)
     case cycling
     case transit(color: RouteColor, role: TransitOverlayRole)
 }

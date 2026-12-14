@@ -59,25 +59,6 @@ enum MapKitRouteProvider {
         )
     }
 
-    /// Walking street geometry for the access legs of a transit itinerary.
-    static func walkingPath(
-        from origin: CLLocationCoordinate2D,
-        to destination: CLLocationCoordinate2D
-    ) async -> [CLLocationCoordinate2D] {
-        let request = MKDirections.Request()
-        request.source = MKMapItem(placemark: MKPlacemark(coordinate: origin))
-        request.destination = MKMapItem(placemark: MKPlacemark(coordinate: destination))
-        request.transportType = .walking
-        request.requestsAlternateRoutes = false
-
-        if let response = try? await MKDirections(request: request).calculate(),
-           let route = response.routes.first {
-            let coordinates = route.polyline.coordinates
-            if coordinates.count >= 2 { return coordinates }
-        }
-        return [origin, destination]
-    }
-
     private static func symbol(for step: MKRoute.Step) -> String {
         let text = step.instructions.lowercased()
         if text.contains("left") { return "arrow.turn.up.left" }

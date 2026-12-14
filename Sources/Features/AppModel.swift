@@ -869,7 +869,7 @@ final class AppModel: ObservableObject {
                 segments.append(DirectionsOverlay.Segment(
                     id: "\(index)-\(leg.id)",
                     coordinates: leg.coordinates,
-                    style: .walking
+                    style: .walking(approximate: true)
                 ))
             }
         }
@@ -908,26 +908,83 @@ final class AppModel: ObservableObject {
 
     private func refineWalkingOverlay(for journey: TransitJourney) {
         let overlayID = "journey-\(journey.id)"
+        let walkLegs = journey.legs.filter { leg in
+            guard leg.kind == .walk,
+                  let first = leg.coordinates.first,
+                  let last = leg.coordinates.last else { return false }
+            return distance(first, last) >= 20
+        }
+        guard !walkLegs.isEmpty else { return }
+
         Task { @MainActor in
+            let routes = await withTaskGroup(
+                of: (String, WalkingRoute).self,
+                returning: [String: WalkingRoute].self
+            ) { group in
+                for leg in walkLegs {
+                    guard let start = leg.coordinates.first,
+                          let end = leg.coordinates.last else { continue }
+                    group.addTask {
+                        let route = await WalkingRouter.shared.route(from: start, to: end)
+                        return (leg.id, route)
+                    }
+                }
+                var results: [String: WalkingRoute] = [:]
+                for await (id, route) in group {
+                    results[id] = route
+                }
+                return results
+            }
+
+            guard self.directionsOverlay?.id == overlayID,
+                  self.selectedJourney?.id == journey.id else { return }
+
             var segments: [DirectionsOverlay.Segment] = []
             for (index, leg) in journey.legs.enumerated() {
                 if leg.kind == .ride {
-                    appendRideOverlay(for: leg, index: index, into: &segments)
+                    self.appendRideOverlay(for: leg, index: index, into: &segments)
                     continue
                 }
-                guard leg.coordinates.count >= 2,
-                      let start = leg.coordinates.first,
-                      let end = leg.coordinates.last,
-                      distance(start, end) >= 20 else { continue }
-                let path = await MapKitRouteProvider.walkingPath(from: start, to: end)
+                guard let route = routes[leg.id], route.coordinates.count >= 2 else { continue }
                 segments.append(DirectionsOverlay.Segment(
                     id: "\(index)-\(leg.id)",
-                    coordinates: path,
-                    style: .walking
+                    coordinates: route.coordinates,
+                    style: .walking(approximate: route.isApproximate)
                 ))
             }
-            guard self.directionsOverlay?.id == overlayID else { return }
             self.directionsOverlay = DirectionsOverlay(id: overlayID, segments: segments)
+
+            // Real walk durations can change the ranking. Replace the estimate
+            // with MapKit's value and re-price the visible offers before the
+            // rider picks one.
+            let refined = journey.updatingWalking(using: routes)
+            self.selectedJourney = refined
+            if let index = self.transitJourneys.firstIndex(where: { $0.id == refined.id }) {
+                self.transitJourneys[index] = refined
+            }
+            self.rerankAfterWalkingRefinement()
+        }
+    }
+
+    /// Re-scores the visible offers after MapKit walking times replace the
+    /// 80 m/min estimates. Live re-pricing rebuilds from the scheduled base
+    /// later, so this only changes the current list.
+    private func rerankAfterWalkingRefinement() {
+        guard directionsMode == .transit,
+              let destination = destinationPlace,
+              !transitJourneys.isEmpty else { return }
+        let ranked = TransitJourneyPlanner.rank(
+            transitJourneys,
+            store: store,
+            history: history,
+            scorer: scorer,
+            now: Date(),
+            destinationStopIndex: destination.stopIndex ?? store.nearestStopIndex(to: destination.coordinate)
+        )
+        transitJourneys = ranked
+        if let selected = selectedJourney,
+           let updated = ranked.first(where: { $0.id == selected.id }) {
+            selectedJourney = updated
         }
     }
 
@@ -935,7 +992,7 @@ final class AppModel: ObservableObject {
         switch mode {
         case .car: return .car
         case .cycling: return .cycling
-        case .walking, .transit: return .walking
+        case .walking, .transit: return .walking(approximate: false)
         }
     }
 
