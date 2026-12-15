@@ -125,6 +125,10 @@ struct TransitJourneyLeg: Identifiable, Sendable {
     let detail: String?
     let minutes: Int
     let coordinates: [CLLocationCoordinate2D]
+    /// Measured distance of a real MapKit walking route, once resolved.
+    let walkDistanceMeters: CLLocationDistance?
+    /// True only for a short dashed fallback connector.
+    let isApproximateWalk: Bool
 
     // Ride-only metadata
     let routeIndex: Int?
@@ -153,6 +157,8 @@ struct TransitJourneyLeg: Identifiable, Sendable {
             detail: detail,
             minutes: minutes,
             coordinates: [origin, destination],
+            walkDistanceMeters: nil,
+            isApproximateWalk: false,
             routeIndex: nil,
             direction: nil,
             boardingStopIndex: nil,
@@ -174,6 +180,8 @@ struct TransitJourneyLeg: Identifiable, Sendable {
             detail: detail,
             minutes: minutes,
             coordinates: coordinates,
+            walkDistanceMeters: walkDistanceMeters,
+            isApproximateWalk: isApproximateWalk,
             routeIndex: routeIndex,
             direction: direction,
             boardingStopIndex: boardingStopIndex,
@@ -196,6 +204,35 @@ struct TransitJourneyLeg: Identifiable, Sendable {
             detail: detail,
             minutes: max(1, minutes),
             coordinates: coordinates,
+            walkDistanceMeters: nil,
+            isApproximateWalk: false,
+            routeIndex: routeIndex,
+            direction: direction,
+            boardingStopIndex: boardingStopIndex,
+            alightingStopIndex: alightingStopIndex,
+            departure: departure,
+            arrival: arrival,
+            stopCount: stopCount,
+            mode: mode,
+            routeShortName: routeShortName,
+            headsign: headsign
+        )
+    }
+
+    /// Replaces a walk leg with a resolved real MapKit route. Approximate
+    /// connectors keep the planner's estimate so a dashed fallback never
+    /// pretends to be a measured walk.
+    func replacingWalk(with route: WalkingRoute) -> TransitJourneyLeg {
+        guard !route.isApproximate else { return self }
+        return TransitJourneyLeg(
+            id: id,
+            kind: kind,
+            title: title,
+            detail: detail,
+            minutes: max(1, route.minutes),
+            coordinates: route.coordinates,
+            walkDistanceMeters: route.distanceMeters,
+            isApproximateWalk: false,
             routeIndex: routeIndex,
             direction: direction,
             boardingStopIndex: boardingStopIndex,
@@ -231,6 +268,8 @@ struct TransitJourneyLeg: Identifiable, Sendable {
             detail: headsign,
             minutes: minutes,
             coordinates: coordinates,
+            walkDistanceMeters: nil,
+            isApproximateWalk: false,
             routeIndex: routeIndex,
             direction: direction,
             boardingStopIndex: boardingStopIndex,
@@ -285,17 +324,18 @@ struct TransitJourney: Identifiable, Sendable {
                   !route.isApproximate,
                   route.coordinates.count >= 2 else { return leg }
             changed = true
-            return leg.replacingWalk(coordinates: route.coordinates, minutes: route.minutes)
+            return leg.replacingWalk(with: route)
         }
         guard changed else { return self }
 
         let newWalkMinutes = newLegs.filter { $0.kind == .walk }.reduce(0) { $0 + $1.minutes }
-        let newTotal = max(1, totalMinutes + newWalkMinutes - walkMinutes)
+        let deltaMinutes = newWalkMinutes - walkMinutes
+        let newTotal = max(1, totalMinutes + deltaMinutes)
         return TransitJourney(
             id: id,
             legs: newLegs,
             departure: departure,
-            arrival: departure.addingTimeInterval(TimeInterval(newTotal * 60)),
+            arrival: arrival.addingTimeInterval(TimeInterval(deltaMinutes * 60)),
             totalMinutes: newTotal,
             walkMinutes: newWalkMinutes,
             waitMinutes: waitMinutes,
@@ -339,17 +379,17 @@ struct TransitJourney: Identifiable, Sendable {
 
 // MARK: - Directions map overlay
 
-enum TransitOverlayRole {
+enum TransitOverlayRole: Equatable {
     /// The whole line, drawn faintly behind the rider's segment.
     case fullLine
     /// The part the rider actually travels, drawn opaque with a white casing.
     case userLeg
 }
 
-enum OverlayStyle {
+enum OverlayStyle: Equatable {
     case car
-    /// A walking path. Approximate paths are short dashed connectors where
-    /// MapKit had no street route; they are visually distinct from real ones.
+    /// A real walking route is solid; a short dashed connector is used only
+    /// after MapKit retries fail.
     case walking(approximate: Bool)
     case cycling
     case transit(color: RouteColor, role: TransitOverlayRole)

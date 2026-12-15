@@ -27,6 +27,76 @@ struct WalkingRoute: Sendable {
     static func none(isApproximate: Bool = true) -> WalkingRoute {
         WalkingRoute(coordinates: [], distanceMeters: 0, minutes: 0, isApproximate: isApproximate)
     }
+
+    /// A fallback may only be drawn as a short two-point dashed connector.
+    /// This is the last line of defence against a long straight line reaching
+    /// the map, even if a caller passes in a route from somewhere else.
+    var isDrawable: Bool {
+        guard coordinates.count >= 2,
+              let first = coordinates.first,
+              let last = coordinates.last else { return false }
+        guard isApproximate else { return true }
+        let length = CLLocation(latitude: first.latitude, longitude: first.longitude)
+            .distance(from: CLLocation(latitude: last.latitude, longitude: last.longitude))
+        return coordinates.count == 2
+            && length > 0
+            && length <= WalkingRouter.maxApproximateDistance
+    }
+}
+
+/// The small piece of a MapKit walking response the router needs. Keeping the
+/// boundary this narrow lets unit tests stub success, failure and retries
+/// without touching `MKDirections`.
+struct MapKitWalkingResult: Sendable {
+    let coordinates: [CLLocationCoordinate2D]
+    let distanceMeters: CLLocationDistance
+    let expectedTravelTime: TimeInterval
+}
+
+protocol WalkingDirectionsProviding: Sendable {
+    func walkingRoute(
+        from origin: CLLocationCoordinate2D,
+        to destination: CLLocationCoordinate2D
+    ) async throws -> MapKitWalkingResult?
+}
+
+/// Real MapKit implementation. Only this type knows about `MKDirections`.
+struct MapKitWalkingDirectionsProvider: WalkingDirectionsProviding {
+    func walkingRoute(
+        from origin: CLLocationCoordinate2D,
+        to destination: CLLocationCoordinate2D
+    ) async throws -> MapKitWalkingResult? {
+        let request = MKDirections.Request()
+        request.source = MKMapItem(placemark: MKPlacemark(coordinate: origin))
+        request.destination = MKMapItem(placemark: MKPlacemark(coordinate: destination))
+        request.transportType = .walking
+        request.requestsAlternateRoutes = false
+
+        let response = try await MKDirections(request: request).calculate()
+        guard let route = response.routes.first else { return nil }
+        return MapKitWalkingResult(
+            coordinates: route.polyline.coordinates,
+            distanceMeters: route.distance,
+            expectedTravelTime: route.expectedTravelTime
+        )
+    }
+}
+
+/// Guards the short dashed fallback against drawing a connector across water.
+protocol WalkingWaterChecking: Sendable {
+    func crossesWater(
+        from origin: CLLocationCoordinate2D,
+        to destination: CLLocationCoordinate2D
+    ) async -> Bool
+}
+
+struct GeocoderWalkingWaterChecker: WalkingWaterChecking {
+    func crossesWater(
+        from origin: CLLocationCoordinate2D,
+        to destination: CLLocationCoordinate2D
+    ) async -> Bool {
+        await WalkingRouter.crossesWater(from: origin, to: destination)
+    }
 }
 
 /// Serialises MapKit walking requests, caches successful coordinate pairs and
@@ -64,11 +134,31 @@ actor WalkingRouter {
         let storedAt: Date
     }
 
+    private let provider: any WalkingDirectionsProviding
+    private let waterChecker: any WalkingWaterChecking
+    private let retryDelays: [TimeInterval]
+    private let cacheLifetime: TimeInterval
+    private let maximumConcurrentRequests: Int
+
     private var cache: [Key: Entry] = [:]
     private var inFlight: [Key: Task<WalkingRoute, Never>] = [:]
     private var activeRequests = 0
     private var waiting: [CheckedContinuation<Void, Never>] = []
     private var approximateFallbacks = 0
+
+    init(
+        provider: any WalkingDirectionsProviding = MapKitWalkingDirectionsProvider(),
+        waterChecker: any WalkingWaterChecking = GeocoderWalkingWaterChecker(),
+        retryDelays: [TimeInterval] = [0.4, 1.2],
+        cacheLifetime: TimeInterval = WalkingRouter.cacheLifetime,
+        maximumConcurrentRequests: Int = WalkingRouter.maximumConcurrentRequests
+    ) {
+        self.provider = provider
+        self.waterChecker = waterChecker
+        self.retryDelays = retryDelays
+        self.cacheLifetime = cacheLifetime
+        self.maximumConcurrentRequests = maximumConcurrentRequests
+    }
 
     func route(
         from origin: CLLocationCoordinate2D,
@@ -76,7 +166,7 @@ actor WalkingRouter {
     ) async -> WalkingRoute {
         let key = Key(from: origin, to: destination)
 
-        if let entry = cache[key], Date().timeIntervalSince(entry.storedAt) < Self.cacheLifetime {
+        if let entry = cache[key], Date().timeIntervalSince(entry.storedAt) < cacheLifetime {
             return entry.route
         }
         if let task = inFlight[key] {
@@ -86,9 +176,7 @@ actor WalkingRouter {
         let task = Task { [weak self] in
             guard let self else { return WalkingRoute.none() }
             await self.waitForSlot()
-            let route = await Self.load(from: origin, to: destination, fallback: {
-                await self.makeApproximate(from: origin, to: destination)
-            })
+            let route = await self.load(from: origin, to: destination)
             await self.releaseSlot()
             return route
         }
@@ -112,7 +200,7 @@ actor WalkingRouter {
     // MARK: Request gate
 
     private func waitForSlot() async {
-        if activeRequests < Self.maximumConcurrentRequests {
+        if activeRequests < maximumConcurrentRequests {
             activeRequests += 1
             return
         }
@@ -132,69 +220,63 @@ actor WalkingRouter {
 
     // MARK: Loading
 
-    private static func load(
+    private func load(
         from origin: CLLocationCoordinate2D,
-        to destination: CLLocationCoordinate2D,
-        fallback: () async -> WalkingRoute
+        to destination: CLLocationCoordinate2D
     ) async -> WalkingRoute {
-        let straightLine = CLLocation(latitude: origin.latitude, longitude: origin.longitude)
-            .distance(from: CLLocation(latitude: destination.latitude, longitude: destination.longitude))
+        let straightLine = Self.distance(origin, destination)
         guard straightLine >= 20 else { return WalkingRoute.none() }
 
-        for attempt in 0..<3 {
+        let attempts = max(1, retryDelays.count + 1)
+        for attempt in 0..<attempts {
             if attempt > 0 {
-                // 0.4 s, then 1.2 s. Long enough to ride out a dropped network
-                // request, short enough not to freeze the itinerary preview.
-                try? await Task.sleep(for: .milliseconds(attempt == 1 ? 400 : 1_200))
+                let delay = retryDelays[min(attempt - 1, retryDelays.count - 1)]
+                if delay > 0 {
+                    // 0.4 s, then 1.2 s by default. Long enough to ride out a
+                    // dropped network request, short enough not to freeze the
+                    // itinerary preview.
+                    try? await Task.sleep(for: .milliseconds(Int(delay * 1_000)))
+                }
             }
 
-            let request = MKDirections.Request()
-            request.source = MKMapItem(placemark: MKPlacemark(coordinate: origin))
-            request.destination = MKMapItem(placemark: MKPlacemark(coordinate: destination))
-            request.transportType = .walking
-            request.requestsAlternateRoutes = false
-
             do {
-                let response = try await MKDirections(request: request).calculate()
-                guard let route = response.routes.first else { continue }
-                let coordinates = route.polyline.coordinates
-                guard isPlausible(
-                    coordinates: coordinates,
-                    from: origin,
-                    to: destination,
-                    reportedDistance: route.distance,
-                    expectedTravelTime: route.expectedTravelTime
-                ) else { continue }
+                guard let result = try await provider.walkingRoute(from: origin, to: destination),
+                      Self.isPlausible(
+                          coordinates: result.coordinates,
+                          from: origin,
+                          to: destination,
+                          reportedDistance: result.distanceMeters,
+                          expectedTravelTime: result.expectedTravelTime
+                      ) else { continue }
 
                 return WalkingRoute(
-                    coordinates: coordinates,
-                    distanceMeters: route.distance,
-                    minutes: max(1, Int((route.expectedTravelTime / 60).rounded())),
+                    coordinates: result.coordinates,
+                    distanceMeters: result.distanceMeters,
+                    minutes: max(1, Int((result.expectedTravelTime / 60).rounded())),
                     isApproximate: false
                 )
             } catch {
                 continue
             }
         }
-        return await fallback()
+        return await makeApproximate(from: origin, to: destination)
     }
 
     private func makeApproximate(
         from origin: CLLocationCoordinate2D,
         to destination: CLLocationCoordinate2D
     ) async -> WalkingRoute {
-        let distance = CLLocation(latitude: origin.latitude, longitude: origin.longitude)
-            .distance(from: CLLocation(latitude: destination.latitude, longitude: destination.longitude))
+        let straightLine = Self.distance(origin, destination)
 
         // A short dashed connector is honest. A long straight line is not, and
         // a line across water is worse than no line at all.
-        guard distance <= Self.maxApproximateDistance else { return WalkingRoute.none() }
-        let overWater = await Self.crossesWater(from: origin, to: destination)
+        guard straightLine <= Self.maxApproximateDistance else { return WalkingRoute.none() }
+        let overWater = await waterChecker.crossesWater(from: origin, to: destination)
         guard !overWater else { return WalkingRoute.none() }
 
         approximateFallbacks += 1
         #if DEBUG
-        print("[WALK] approximate fallback #\(approximateFallbacks) for \(Int(distance)) m")
+        print("[WALK] approximate fallback #\(approximateFallbacks) for \(Int(straightLine)) m")
         #endif
         return .approximate(from: origin, to: destination)
     }
@@ -213,8 +295,7 @@ actor WalkingRouter {
               reportedDistance > 0,
               expectedTravelTime > 0 else { return false }
 
-        let straightLine = CLLocation(latitude: origin.latitude, longitude: origin.longitude)
-            .distance(from: CLLocation(latitude: destination.latitude, longitude: destination.longitude))
+        let straightLine = distance(origin, destination)
         guard straightLine >= 20 else { return false }
 
         guard distance(coordinates.first!, origin) <= 150,

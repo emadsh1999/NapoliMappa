@@ -369,6 +369,15 @@ struct TransitItinerary: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if model.isLoadingWalkingRoutes {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini)
+                    Text("Finding walking routes…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.bottom, 8)
+            }
             ForEach(Array(journey.legs.enumerated()), id: \.element.id) { index, leg in
                 legRow(leg)
                 if index < journey.legs.count - 1 {
@@ -384,11 +393,17 @@ struct TransitItinerary: View {
     @ViewBuilder
     private func legRow(_ leg: TransitJourneyLeg) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: symbol(for: leg))
-                .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(iconColor(for: leg))
-                .frame(width: 28, height: 28)
-                .background(iconColor(for: leg).opacity(0.13), in: Circle())
+            Group {
+                if model.walkingLegState(leg) == .loading {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Image(systemName: symbol(for: leg))
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(iconColor(for: leg))
+                }
+            }
+            .frame(width: 28, height: 28)
+            .background(iconColor(for: leg).opacity(0.13), in: Circle())
 
             VStack(alignment: .leading, spacing: 3) {
                 if leg.kind == .ride {
@@ -432,15 +447,37 @@ struct TransitItinerary: View {
     }
 
     private func walkSubtitle(_ leg: TransitJourneyLeg) -> String {
+        let state = model.walkingLegState(leg)
+        if state == .loading {
+            return "Finding walking route…"
+        }
+        if state == .unavailable {
+            return "\(leg.minutes) min walk · walking route unavailable"
+        }
+        let resolved = model.resolvedWalkingRoutes[leg.id]
         if leg.title.hasPrefix("Transfer at") || leg.title.hasPrefix("Change at") {
-            return leg.detail ?? "wait for the connection"
+            var parts = [leg.detail ?? "wait for the connection"]
+            if let route = resolved, route.isDrawable, route.distanceMeters >= 20 {
+                parts.append("\(distanceText(route.distanceMeters)) walk")
+            }
+            return parts.joined(separator: " · ")
         }
         if leg.minutes == 0 {
             return ""
         }
         var parts = ["\(leg.minutes) min walk"]
-        if let detail = leg.detail { parts.append(detail) }
+        if let route = resolved, route.isDrawable {
+            parts.append(distanceText(route.distanceMeters))
+            parts.append(state == .approximate ? "approx. connector" : "street route")
+        } else if let detail = leg.detail {
+            parts.append(detail)
+        }
         return parts.joined(separator: " · ")
+    }
+
+    private func distanceText(_ meters: Double) -> String {
+        if meters < 1_000 { return "\(Int(meters.rounded())) m" }
+        return String(format: "%.1f km", meters / 1_000)
     }
 
     private func symbol(for leg: TransitJourneyLeg) -> String {

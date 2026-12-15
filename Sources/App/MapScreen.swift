@@ -451,6 +451,15 @@ struct MapScreen: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
+
+            if model.isLoadingWalkingRoutes {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini)
+                    Text("Finding walking routes…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())

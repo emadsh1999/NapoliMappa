@@ -384,10 +384,10 @@ struct TransitMapView: UIViewRepresentable {
                     case .walking(let approximate):
                         renderer.strokeColor = UIColor.systemGray.withAlphaComponent(approximate ? 0.55 : 0.9)
                         renderer.lineWidth = approximate ? 4 : 5
-                        // Approximate connectors are deliberately airier so a
-                        // straight fallback can never be mistaken for a street
-                        // route.
-                        renderer.lineDashPattern = approximate ? [1, 10] : [3, 7]
+                        // Real street routes are solid (matching the map's
+                        // walking path). Only a short fallback connector after
+                        // MapKit retries fail is airy and dashed.
+                        renderer.lineDashPattern = approximate ? [1, 10] : nil
                     case .cycling:
                         renderer.strokeColor = UIColor.systemGreen.withAlphaComponent(0.9)
                         renderer.lineWidth = 6

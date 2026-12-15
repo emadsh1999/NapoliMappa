@@ -96,11 +96,22 @@ final class AppModel: ObservableObject {
     @Published var directionsError: String?
     @Published var mapFocusToken = 0
     @Published var lastRouteLoadID: String?
+    /// True while MapKit walking geometry for the selected journey is being
+    /// resolved. The overlay shows the ride segments and the UI shows a small
+    /// progress state instead of a straight-line placeholder.
+    @Published private(set) var isLoadingWalkingRoutes = false
+    @Published private(set) var unavailableWalkingLegIDs: Set<String> = []
+    @Published private(set) var resolvedWalkingRoutes: [String: WalkingRoute] = [:]
     private var journeyRouteIndex: Int?
     private var scheduledTransitJourneys: [TransitJourney] = []
     private var transitPlanGeneratedAt: Date?
     private var pendingDemoJourneyRoute: String?
     private var directionsRequestID = UUID()
+    private var walkingRefinementToken = UUID()
+    /// Real MapKit routes already resolved per journey, keyed by journey id and
+    /// leg id. Re-ranking and re-previewing reuse these instead of falling back
+    /// to the planner's straight-line estimates.
+    private var walkingRouteCache: [String: [String: WalkingRoute]] = [:]
 
     private let locationProvider = LocationProvider()
     private let realtimeClient = ANMRealtimeClient()
@@ -556,6 +567,19 @@ final class AppModel: ObservableObject {
         isPlanningDirections = false
         transitPlanGeneratedAt = nil
         journeyRouteIndex = nil
+        cancelWalkingRefinement(clearCache: true)
+    }
+
+    /// Invalidates an in-flight MapKit walking lookup so a late response can
+    /// never overwrite a newer journey's overlay.
+    private func cancelWalkingRefinement(clearCache: Bool) {
+        walkingRefinementToken = UUID()
+        isLoadingWalkingRoutes = false
+        unavailableWalkingLegIDs = []
+        resolvedWalkingRoutes = [:]
+        if clearCache {
+            walkingRouteCache = [:]
+        }
     }
 
     func setDirectionsMode(_ mode: TravelMode) {
@@ -631,7 +655,7 @@ final class AppModel: ObservableObject {
                 self.pendingDemoJourneyRoute = nil
 
                 if let chosen = preferred ?? self.transitJourneys.first {
-                    self.previewJourney(chosen, refineWalking: false)
+                    self.previewJourney(chosen)
                 } else {
                     self.selectedJourney = nil
                     self.directionsOverlay = nil
@@ -670,12 +694,23 @@ final class AppModel: ObservableObject {
     }
 
     /// Draws a journey on the map without closing the directions sheet.
-    func previewJourney(_ journey: TransitJourney, refineWalking: Bool = true) {
+    /// Every preview — including the default option after planning and any
+    /// re-ranked option — resolves its own real MapKit walking geometry.
+    func previewJourney(_ journey: TransitJourney) {
         selectedJourney = journey
         selectedRoutePlan = nil
         focusedLegID = journey.rideLegs.first { LiveCapability.supports($0, store: store) }?.id
         routePlans = []
-        directionsOverlay = makeOverlay(for: journey)
+        // Until MapKit returns, draw only the ride segments. The planner's
+        // straight-line walk estimates never reach the map.
+        directionsOverlay = JourneyOverlayBuilder.makeOverlay(
+            for: journey,
+            walkingRoutes: [:],
+            store: store
+        )
+        resolvedWalkingRoutes = [:]
+        unavailableWalkingLegIDs = []
+        isLoadingWalkingRoutes = false
 
         if let ride = liveBusRide(for: journey) ?? journey.primaryRide,
            let routeIndex = ride.routeIndex,
@@ -690,9 +725,35 @@ final class AppModel: ObservableObject {
         }
 
         mapFocusToken += 1
-        if refineWalking {
-            refineWalkingOverlay(for: journey)
+        refineWalkingRoutes(for: journey)
+    }
+
+    /// How the selected journey's walk leg should be presented right now.
+    enum WalkingLegDisplayState: Equatable {
+        case idle
+        case loading
+        case real
+        case approximate
+        case unavailable
+    }
+
+    func walkingLegState(_ leg: TransitJourneyLeg) -> WalkingLegDisplayState {
+        guard leg.kind == .walk else { return .idle }
+        if let route = resolvedWalkingRoutes[leg.id] {
+            guard route.isDrawable else { return .unavailable }
+            return route.isApproximate ? .approximate : .real
         }
+        if isLoadingWalkingRoutes, legNeedsWalkingRoute(leg) {
+            return .loading
+        }
+        return .idle
+    }
+
+    private func legNeedsWalkingRoute(_ leg: TransitJourneyLeg) -> Bool {
+        guard leg.kind == .walk,
+              let first = leg.coordinates.first,
+              let last = leg.coordinates.last else { return false }
+        return distance(first, last) >= 20
     }
 
     func selectJourney(_ journey: TransitJourney) {
@@ -842,7 +903,10 @@ final class AppModel: ObservableObject {
         guard let destination = destinationPlace,
               directionsMode == .transit else { return }
 
-        let adjusted = scheduledTransitJourneys.map { journey -> TransitJourney in
+        let adjusted = scheduledTransitJourneys.map { scheduled -> TransitJourney in
+            // Re-apply any real walking durations already resolved for this
+            // journey so a live re-rank never reverts it to planner estimates.
+            let journey = scheduled.updatingWalking(using: walkingRouteCache[scheduled.id] ?? [:])
             // A live delay can only re-price a single-ride bus journey. On a
             // multi-leg trip the later departures are fixed timetable times, so
             // shifting every leg would invent buses that never run. Those
@@ -969,114 +1033,111 @@ final class AppModel: ObservableObject {
         return stop.id.hasPrefix("ANM:") ? String(stop.id.dropFirst(4)) : stop.id
     }
 
-    private func makeOverlay(for journey: TransitJourney) -> DirectionsOverlay {
-        var segments: [DirectionsOverlay.Segment] = []
-        for (index, leg) in journey.legs.enumerated() {
-            if leg.kind == .ride {
-                appendRideOverlay(for: leg, index: index, into: &segments)
-            } else {
-                guard leg.coordinates.count >= 2,
-                      let first = leg.coordinates.first,
-                      let last = leg.coordinates.last,
-                      distance(first, last) >= 20 else { continue }
-                segments.append(DirectionsOverlay.Segment(
-                    id: "\(index)-\(leg.id)",
-                    coordinates: leg.coordinates,
-                    style: .walking(approximate: true)
-                ))
+    /// Resolves real MapKit geometry for every access, transfer and egress
+    /// walk leg of a journey. Called for the default option after planning and
+    /// for every option the rider previews or that re-ranking selects.
+    private func refineWalkingRoutes(for journey: TransitJourney) {
+        let walkLegs = journey.legs.filter { legNeedsWalkingRoute($0) }
+        let token = UUID()
+        walkingRefinementToken = token
+
+        guard !walkLegs.isEmpty else {
+            isLoadingWalkingRoutes = false
+            unavailableWalkingLegIDs = []
+            let cached = walkingRouteCache[journey.id] ?? [:]
+            resolvedWalkingRoutes = cached
+            if directionsOverlay?.id == "journey-\(journey.id)" {
+                directionsOverlay = JourneyOverlayBuilder.makeOverlay(
+                    for: journey,
+                    walkingRoutes: cached,
+                    store: store
+                )
             }
+            return
         }
-        return DirectionsOverlay(id: "journey-\(journey.id)", segments: segments)
-    }
 
-    /// A ride produces two overlays in its line colour: the whole shape at 40%
-    /// and the rider's boarding-to-alighting segment at full strength. The
-    /// renderer adds a white casing under the second one.
-    private func appendRideOverlay(
-        for leg: TransitJourneyLeg,
-        index: Int,
-        into segments: inout [DirectionsOverlay.Segment]
-    ) {
-        guard let routeIndex = leg.routeIndex, let direction = leg.direction else { return }
-        let color = RouteColor.forRouteIndex(routeIndex, store: store) ?? RouteColor.palette[0]
-        let fullLine = store.directions(for: routeIndex)
-            .first { $0.direction == direction }?
-            .shape ?? []
+        let cached = walkingRouteCache[journey.id] ?? [:]
+        isLoadingWalkingRoutes = true
+        resolvedWalkingRoutes = [:]
 
-        if fullLine.count >= 2 {
-            segments.append(DirectionsOverlay.Segment(
-                id: "\(index)-full-\(leg.id)",
-                coordinates: fullLine,
-                style: .transit(color: color, role: .fullLine)
-            ))
+        if walkLegs.allSatisfy({ cached[$0.id] != nil }) {
+            completeWalkingRefinement(for: journey, routes: cached, token: token)
+            return
         }
-        if leg.coordinates.count >= 2 {
-            segments.append(DirectionsOverlay.Segment(
-                id: "\(index)-leg-\(leg.id)",
-                coordinates: leg.coordinates,
-                style: .transit(color: color, role: .userLeg)
-            ))
+
+        Task { [weak self] in
+            let routes = await Self.resolveWalkingRoutes(for: walkLegs, cached: cached)
+            await self?.completeWalkingRefinement(for: journey, routes: routes, token: token)
         }
     }
 
-    private func refineWalkingOverlay(for journey: TransitJourney) {
-        let overlayID = "journey-\(journey.id)"
-        let walkLegs = journey.legs.filter { leg in
-            guard leg.kind == .walk,
-                  let first = leg.coordinates.first,
-                  let last = leg.coordinates.last else { return false }
-            return distance(first, last) >= 20
-        }
-        guard !walkLegs.isEmpty else { return }
-
-        Task { @MainActor in
-            let routes = await withTaskGroup(
-                of: (String, WalkingRoute).self,
-                returning: [String: WalkingRoute].self
-            ) { group in
-                for leg in walkLegs {
-                    guard let start = leg.coordinates.first,
-                          let end = leg.coordinates.last else { continue }
+    private nonisolated static func resolveWalkingRoutes(
+        for walkLegs: [TransitJourneyLeg],
+        cached: [String: WalkingRoute]
+    ) async -> [String: WalkingRoute] {
+        await withTaskGroup(
+            of: (String, WalkingRoute).self,
+            returning: [String: WalkingRoute].self
+        ) { group in
+            for leg in walkLegs {
+                guard let start = leg.coordinates.first,
+                      let end = leg.coordinates.last else { continue }
+                if let route = cached[leg.id] {
+                    group.addTask { (leg.id, route) }
+                } else {
                     group.addTask {
                         let route = await WalkingRouter.shared.route(from: start, to: end)
                         return (leg.id, route)
                     }
                 }
-                var results: [String: WalkingRoute] = [:]
-                for await (id, route) in group {
-                    results[id] = route
-                }
-                return results
             }
-
-            guard self.directionsOverlay?.id == overlayID,
-                  self.selectedJourney?.id == journey.id else { return }
-
-            var segments: [DirectionsOverlay.Segment] = []
-            for (index, leg) in journey.legs.enumerated() {
-                if leg.kind == .ride {
-                    self.appendRideOverlay(for: leg, index: index, into: &segments)
-                    continue
-                }
-                guard let route = routes[leg.id], route.coordinates.count >= 2 else { continue }
-                segments.append(DirectionsOverlay.Segment(
-                    id: "\(index)-\(leg.id)",
-                    coordinates: route.coordinates,
-                    style: .walking(approximate: route.isApproximate)
-                ))
+            var results: [String: WalkingRoute] = [:]
+            for await (id, route) in group {
+                results[id] = route
             }
-            self.directionsOverlay = DirectionsOverlay(id: overlayID, segments: segments)
-
-            // Real walk durations can change the ranking. Replace the estimate
-            // with MapKit's value and re-price the visible offers before the
-            // rider picks one.
-            let refined = journey.updatingWalking(using: routes)
-            self.selectedJourney = refined
-            if let index = self.transitJourneys.firstIndex(where: { $0.id == refined.id }) {
-                self.transitJourneys[index] = refined
-            }
-            self.rerankAfterWalkingRefinement()
+            return results
         }
+    }
+
+    private func completeWalkingRefinement(
+        for journey: TransitJourney,
+        routes: [String: WalkingRoute],
+        token: UUID
+    ) {
+        guard walkingRefinementToken == token,
+              let current = selectedJourney,
+              current.id == journey.id else { return }
+
+        walkingRouteCache[journey.id] = routes
+        resolvedWalkingRoutes = routes
+        unavailableWalkingLegIDs = Set(
+            journey.legs
+                .filter { legNeedsWalkingRoute($0) && !(routes[$0.id]?.isDrawable ?? false) }
+                .map(\.id)
+        )
+        isLoadingWalkingRoutes = false
+
+        // Real walk durations can change the totals and the ranking. Every
+        // presentation (list, detail, Live Activity) reads this refined copy.
+        let refined = current.updatingWalking(using: routes)
+        selectedJourney = refined
+        if let index = transitJourneys.firstIndex(where: { $0.id == refined.id }) {
+            transitJourneys[index] = refined
+        }
+        if let index = scheduledTransitJourneys.firstIndex(where: { $0.id == refined.id }) {
+            // Keep the unshifted timetable base as the source of truth for
+            // later live re-pricing; only its walking durations change here.
+            let base = scheduledTransitJourneys[index]
+            scheduledTransitJourneys[index] = base.updatingWalking(using: routes)
+        }
+        if directionsOverlay?.id == "journey-\(refined.id)" {
+            directionsOverlay = JourneyOverlayBuilder.makeOverlay(
+                for: refined,
+                walkingRoutes: routes,
+                store: store
+            )
+        }
+        rerankAfterWalkingRefinement()
     }
 
     /// Re-scores the visible offers after MapKit walking times replace the
@@ -1128,6 +1189,7 @@ final class AppModel: ObservableObject {
         directionsOverlay = nil
         directionsError = nil
         journeyRouteIndex = nil
+        cancelWalkingRefinement(clearCache: true)
 
         selectedRouteIndex = routeIndex
         selectedDirectionID = directionID
@@ -1148,6 +1210,7 @@ final class AppModel: ObservableObject {
         focusedLegID = nil
         realtimeSnapshot = nil
         feedStatus = .none
+        cancelWalkingRefinement(clearCache: true)
         resetRideState()
         isShowingPicker = false
         isShowingPlanner = false
@@ -1800,7 +1863,11 @@ final class AppModel: ObservableObject {
             )
             if let first = transitJourneys.first {
                 selectedJourney = first
-                directionsOverlay = makeOverlay(for: first)
+                directionsOverlay = JourneyOverlayBuilder.makeOverlay(
+                    for: first,
+                    walkingRoutes: [:],
+                    store: store
+                )
 
                 // Align the simulated buses and the highlighted line with the
                 // bus the itinerary actually boards, so the preview is
