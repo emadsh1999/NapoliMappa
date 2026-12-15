@@ -164,6 +164,8 @@ actor WalkingRouter {
         from origin: CLLocationCoordinate2D,
         to destination: CLLocationCoordinate2D
     ) async -> WalkingRoute {
+        let interval = AppLog.walkingSignposter.beginInterval("Walking route")
+        defer { AppLog.walkingSignposter.endInterval("Walking route", interval) }
         let key = Key(from: origin, to: destination)
 
         if let entry = cache[key], Date().timeIntervalSince(entry.storedAt) < cacheLifetime {
@@ -276,7 +278,9 @@ actor WalkingRouter {
 
         approximateFallbacks += 1
         #if DEBUG
-        print("[WALK] approximate fallback #\(approximateFallbacks) for \(Int(straightLine)) m")
+        AppLog.walking.debug(
+            "Approximate fallback #\(self.approximateFallbacks, privacy: .public) for \(Int(straightLine), privacy: .public) m"
+        )
         #endif
         return .approximate(from: origin, to: destination)
     }

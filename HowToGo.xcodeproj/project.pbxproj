@@ -61,6 +61,7 @@
 		8F7016376C92F187104E2BBB /* LiveActivityWiringTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC0833CEF6EAA2EEC6F45C45 /* LiveActivityWiringTests.swift */; };
 		920DB12D45891178614615EC /* JourneyOverlayBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DDFDCDA7706DF9ACB6FE0F9 /* JourneyOverlayBuilder.swift */; };
 		92D4BCD5A1C68E1A8FC7DB69 /* TripPlannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 470CF5A55497385DB7B00030 /* TripPlannerView.swift */; };
+		95BC2A128B2EA03699A2EB20 /* AppLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5424B3371DE8BE2B831C36A4 /* AppLog.swift */; };
 		97D8039771F63853589A8128 /* PersonalisationPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B1F0A0094E69D8DB9FEAA62 /* PersonalisationPolicyTests.swift */; };
 		9D2CAE6F4A0F4196A173349E /* SavedPlacesStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E94716B4B7D0BD3680F7125 /* SavedPlacesStore.swift */; };
 		ABB6E7BDC9078BCA42FF8A34 /* GTFSParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 409538DE7E5DFBBAF057B496 /* GTFSParser.swift */; };
@@ -169,6 +170,7 @@
 		4DDFDCDA7706DF9ACB6FE0F9 /* JourneyOverlayBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JourneyOverlayBuilder.swift; sourceTree = "<group>"; };
 		511C9E822FB5B85AD0B876CA /* OnDevicePreferenceLearner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnDevicePreferenceLearner.swift; sourceTree = "<group>"; };
 		5137BA227FA1B3B5D97B8485 /* TransitModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransitModels.swift; sourceTree = "<group>"; };
+		5424B3371DE8BE2B831C36A4 /* AppLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLog.swift; sourceTree = "<group>"; };
 		549052F840E46D8CC8061089 /* SensibleRoutePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SensibleRoutePolicy.swift; sourceTree = "<group>"; };
 		58923AA62F63B0949FEF4E33 /* WalkingRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalkingRouter.swift; sourceTree = "<group>"; };
 		5B1F0A0094E69D8DB9FEAA62 /* PersonalisationPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalisationPolicyTests.swift; sourceTree = "<group>"; };
@@ -358,6 +360,7 @@
 		BB09ADE349807B0D3C433D8C /* App */ = {
 			isa = PBXGroup;
 			children = (
+				5424B3371DE8BE2B831C36A4 /* AppLog.swift */,
 				9C486497B02A64E1032FCB08 /* HowToGoApp.swift */,
 				60D6534E8B6D9228DB8D075C /* MapScreen.swift */,
 				6F53E884A4AF99CDFD2AF13E /* NotificationDelegate.swift */,
@@ -570,6 +573,7 @@
 			files = (
 				5F7EF573CD15DAF535A853C6 /* ANMRealtimeClient.swift in Sources */,
 				20C487347EC5CA55DF443BB8 /* Annotations.swift in Sources */,
+				95BC2A128B2EA03699A2EB20 /* AppLog.swift in Sources */,
 				BF034D2BD980AD6C84A7BC96 /* AppModel.swift in Sources */,
 				7A7834808264BF8A6A3B8FC7 /* DecisionLog.swift in Sources */,
 				0C79C8D5214BA393C37BDAB9 /* DestinationSearchView.swift in Sources */,
@@ -825,6 +829,7 @@
 				DEVELOPMENT_TEAM = CX3KTQP74T;
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu11;
 				GCC_NO_COMMON_BLOCKS = YES;
 				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
@@ -838,8 +843,9 @@
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
-				SWIFT_VERSION = 5.0;
+				SWIFT_VERSION = 6.0;
 				WATCHOS_DEPLOYMENT_TARGET = 10.0;
 			};
 			name = Release;
@@ -882,6 +888,7 @@
 				DEVELOPMENT_TEAM = CX3KTQP74T;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu11;
 				GCC_DYNAMIC_NO_PIC = NO;
 				GCC_NO_COMMON_BLOCKS = YES;
@@ -902,8 +909,9 @@
 				ONLY_ACTIVE_ARCH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
-				SWIFT_VERSION = 5.0;
+				SWIFT_VERSION = 6.0;
 				WATCHOS_DEPLOYMENT_TARGET = 10.0;
 			};
 			name = Debug;

@@ -1,4 +1,4 @@
-import WidgetKit
+@preconcurrency import WidgetKit
 import SwiftUI
 import MapKit
 import UIKit
@@ -31,15 +31,19 @@ struct HowToGoProvider: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (HowToGoEntry) -> Void) {
+        nonisolated(unsafe) let completion = completion
+        let family = context.family
         Task {
-            completion(await makeEntry(family: context.family))
+            completion(await makeEntry(family: family))
         }
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<HowToGoEntry>) -> Void) {
+        nonisolated(unsafe) let completion = completion
+        let family = context.family
         Task {
             let now = Date()
-            let entry = await makeEntry(family: context.family, now: now)
+            let entry = await makeEntry(family: family, now: now)
             // Inside the requested 15–30 minute window, and slow enough that
             // a widget does not hammer MapKit.
             let minutes = SharedLocationStore.timelineMinutes

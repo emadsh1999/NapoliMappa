@@ -1,5 +1,5 @@
 import Foundation
-import MapKit
+@preconcurrency import MapKit
 import CoreLocation
 
 struct PlaceSuggestion: Identifiable {
@@ -14,6 +14,7 @@ struct PlaceSuggestion: Identifiable {
 
 /// Combines the bundled Naples stop index with MapKit's local search so users
 /// can type a street address, a landmark or a stop name.
+@MainActor
 final class PlaceSearchModel: NSObject, ObservableObject, MKLocalSearchCompleterDelegate {
     @Published private(set) var suggestions: [PlaceSuggestion] = []
     @Published private(set) var isSearching = false
@@ -137,22 +138,21 @@ final class PlaceSearchModel: NSObject, ObservableObject, MKLocalSearchCompleter
 
     // MARK: - MKLocalSearchCompleterDelegate
 
-    func completerDidUpdateResults(_ completer: MKLocalSearchCompleter) {
-        let results = completer.results
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.poiCompletions = results
-            self.isSearching = false
-            self.publish()
+    nonisolated func completerDidUpdateResults(_ completer: MKLocalSearchCompleter) {
+        // MapKit delivers completer callbacks on the main queue; the isolation
+        // assertion makes that contract explicit instead of hopping again.
+        MainActor.assumeIsolated {
+            poiCompletions = completer.results
+            isSearching = false
+            publish()
         }
     }
 
-    func completer(_ completer: MKLocalSearchCompleter, didFailWithError error: Error) {
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.poiCompletions = []
-            self.isSearching = false
-            self.publish()
+    nonisolated func completer(_ completer: MKLocalSearchCompleter, didFailWithError error: Error) {
+        MainActor.assumeIsolated {
+            poiCompletions = []
+            isSearching = false
+            publish()
         }
     }
 }

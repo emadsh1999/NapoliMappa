@@ -1,4 +1,4 @@
-import ActivityKit
+@preconcurrency import ActivityKit
 import Foundation
 
 /// Thin wrapper around ActivityKit. The rest of the app only knows how to

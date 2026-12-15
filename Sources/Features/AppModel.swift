@@ -277,11 +277,6 @@ final class AppModel: ObservableObject {
         }
     }
 
-    deinit {
-        timer?.invalidate()
-        waitingTimer?.invalidate()
-    }
-
     // MARK: - Location
 
     var hasLocationFix: Bool {
@@ -697,14 +692,12 @@ final class AppModel: ObservableObject {
                     )
                 }.value
                 if ProcessInfo.processInfo.environment["DEBUG_PLAN"] == "1" {
-                    print(String(
-                        format: "[PLAN] %d journeys in %.0f ms → %@",
-                        journeys.count,
-                        Date().timeIntervalSince(started) * 1000,
-                        journeys.prefix(6).map {
-                            "\($0.rideLegs.first?.routeShortName ?? "?") \($0.totalMinutes)m"
-                        }.joined(separator: ", ")
-                    ))
+                    let preview = journeys.prefix(6).map {
+                        "\($0.rideLegs.first?.routeShortName ?? "?") \($0.totalMinutes)m"
+                    }.joined(separator: ", ")
+                    AppLog.planner.debug(
+                        "GUI plan: \(journeys.count, privacy: .public) journeys in \(Date().timeIntervalSince(started) * 1000, privacy: .public) ms; \(preview, privacy: .private)"
+                    )
                 }
                 guard self.directionsRequestID == requestID else { return }
 
@@ -1388,7 +1381,7 @@ final class AppModel: ObservableObject {
 
         Task { [weak self] in
             let routes = await Self.resolveWalkingRoutes(for: walkLegs, cached: cached)
-            await self?.completeWalkingRefinement(for: journey, routes: routes, token: token)
+            self?.completeWalkingRefinement(for: journey, routes: routes, token: token)
         }
     }
 
@@ -2470,14 +2463,9 @@ final class AppModel: ObservableObject {
                 let name = store.route(at: offer.routeIndex)?.shortName ?? "?"
                 return "\(name) \(String(format: "%.2f", offer.score))"
             }.joined(separator: ", ")
-            print(String(
-                format: "OFFERS → %@: %d total (Core ML: %@) in %.0f ms; top: %@",
-                destination.name,
-                offers.count,
-                scorer.isUsingCoreML ? "yes" : "no",
-                elapsed,
-                summary
-            ))
+            AppLog.personalisation.debug(
+                "Offers for \(destination.name, privacy: .private): \(offers.count, privacy: .public) total (Core ML: \(self.scorer.isUsingCoreML, privacy: .public)) in \(elapsed, privacy: .public) ms; top: \(summary, privacy: .private)"
+            )
         }
     }
 
@@ -2494,7 +2482,9 @@ final class AppModel: ObservableObject {
         guard trip.routeIndex == routeIndex, trip.direction == direction else { return nil }
         guard store.tripShapeMatches(trip, coordinate: vehicle.coordinate) else {
             #if DEBUG
-            print("[RT] shape mismatch: vehicle \(vehicle.id) is off trip \(trip.externalID)")
+            AppLog.realtime.debug(
+                "Shape mismatch: vehicle \(vehicle.id, privacy: .private) is off trip \(trip.externalID, privacy: .private)"
+            )
             #endif
             return nil
         }

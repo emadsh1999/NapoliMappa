@@ -1,9 +1,13 @@
 import Foundation
-import WatchConnectivity
+@preconcurrency import WatchConnectivity
 
 /// Phone side of the watch bridge. The watch is a display and a remote control
 /// for saved-place routing; every transit lookup stays in the app.
-final class PhoneWatchSession: NSObject {
+///
+/// `WCSessionDelegate` callbacks arrive on a background queue. Every mutation
+/// of `latestPlaces`/`latestTrip` and every `onRouteRequest` call is hopped to
+/// the main queue; the unchecked conformance documents that confinement.
+final class PhoneWatchSession: NSObject, @unchecked Sendable {
     /// Called on the main queue when the watch asks for directions. The reply
     /// reports whether the phone accepted the request.
     var onRouteRequest: ((WatchRouteRequest, @escaping (Bool) -> Void) -> Void)?
@@ -61,23 +65,15 @@ final class PhoneWatchSession: NSObject {
     }
 
     private func handleRouteRequest(
-        _ message: [String: Any],
+        _ request: WatchRouteRequest,
         reply: ((Bool) -> Void)?
     ) {
-        guard let data = message[WatchMessageKey.routeRequest] as? Data,
-              let request = WatchPayloadCodec.decode(WatchRouteRequest.self, from: data) else {
+        guard let onRouteRequest else {
             reply?(false)
             return
         }
-
-        DispatchQueue.main.async {
-            guard let onRouteRequest = self.onRouteRequest else {
-                reply?(false)
-                return
-            }
-            onRouteRequest(request) { accepted in
-                reply?(accepted)
-            }
+        onRouteRequest(request) { accepted in
+            reply?(accepted)
         }
     }
 }
@@ -89,10 +85,12 @@ extension PhoneWatchSession: WCSessionDelegate {
         error: Error?
     ) {
         guard activationState == .activated else { return }
-        // A newly paired or reinstalled watch has no context yet; do not let
-        // the deduplication signature suppress the first full sync.
-        lastSignature = nil
-        pushContext()
+        DispatchQueue.main.async {
+            // A newly paired or reinstalled watch has no context yet; do not
+            // let the deduplication signature suppress the first full sync.
+            self.lastSignature = nil
+            self.pushContext()
+        }
     }
 
     func sessionDidBecomeInactive(_ session: WCSession) {}
@@ -107,14 +105,29 @@ extension PhoneWatchSession: WCSessionDelegate {
         didReceiveMessage message: [String: Any],
         replyHandler: @escaping ([String: Any]) -> Void
     ) {
-        handleRouteRequest(message) { accepted in
-            replyHandler([WatchMessageKey.requestAccepted: accepted])
+        // The reply handler is invoked exactly once on the main queue below.
+        nonisolated(unsafe) let replyHandler = replyHandler
+        guard let data = message[WatchMessageKey.routeRequest] as? Data,
+              let request = WatchPayloadCodec.decode(WatchRouteRequest.self, from: data) else {
+            replyHandler([WatchMessageKey.requestAccepted: false])
+            return
+        }
+        DispatchQueue.main.async {
+            self.handleRouteRequest(request) { accepted in
+                replyHandler([WatchMessageKey.requestAccepted: accepted])
+            }
         }
     }
 
     func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
         // Queued while the phone app was not running; route silently.
-        handleRouteRequest(userInfo, reply: nil)
+        guard let data = userInfo[WatchMessageKey.routeRequest] as? Data,
+              let request = WatchPayloadCodec.decode(WatchRouteRequest.self, from: data) else {
+            return
+        }
+        DispatchQueue.main.async {
+            self.handleRouteRequest(request, reply: nil)
+        }
     }
 }
 

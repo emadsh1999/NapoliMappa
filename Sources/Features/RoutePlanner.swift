@@ -103,6 +103,8 @@ enum TransitJourneyPlanner {
         savedPlaces: [SavedPlace] = [],
         scorer: PreferenceScorer
     ) -> [TransitJourney] {
+        let interval = AppLog.plannerSignposter.beginInterval("Transit plan")
+        defer { AppLog.plannerSignposter.endInterval("Transit plan", interval) }
         let context = JourneyContext.make(
             now: now,
             origin: origin,
@@ -199,10 +201,15 @@ enum TransitJourneyPlanner {
         let pruned = pruned(deduped)
         let sensible = SensibleRoutePolicy.filter(pruned, store: store)
         if ProcessInfo.processInfo.environment["DEBUG_PLAN"] == "1" {
-            print("[PLAN] access origin \(originAccess.count) dest \(destinationAccess.count), raw \(journeys.count), deduped \(deduped.count), pruned \(pruned.count), sensible \(sensible.count)")
+            AppLog.planner.debug(
+                "Access origin \(originAccess.count, privacy: .public) dest \(destinationAccess.count, privacy: .public), raw \(journeys.count, privacy: .public), deduped \(deduped.count, privacy: .public), pruned \(pruned.count, privacy: .public), sensible \(sensible.count, privacy: .public)"
+            )
             for journey in sensible.prefix(8) {
                 let lines = journey.rideLegs.map { $0.routeShortName ?? "?" }.joined(separator: "+")
-                print("[PLAN]   \(lines) \(journey.totalMinutes)m wait \(journey.waitMinutes) walk \(journey.walkMinutes) legs \(journey.legs.map { "\($0.kind.rawValue):\($0.minutes)" }.joined(separator: ","))")
+                let legs = journey.legs.map { "\($0.kind.rawValue):\($0.minutes)" }.joined(separator: ",")
+                AppLog.planner.debug(
+                    "Journey \(lines, privacy: .private) \(journey.totalMinutes, privacy: .public) min, wait \(journey.waitMinutes, privacy: .public), walk \(journey.walkMinutes, privacy: .public), legs \(legs, privacy: .private)"
+                )
             }
         }
         return SensibleRoutePolicy.preferFewerTransfers(rank(

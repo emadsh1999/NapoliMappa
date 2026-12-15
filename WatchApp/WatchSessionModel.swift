@@ -1,5 +1,5 @@
 import Foundation
-import WatchConnectivity
+@preconcurrency import WatchConnectivity
 import WatchKit
 
 /// Watch side of the bridge. It only stores what the phone sends; there is no
@@ -74,11 +74,18 @@ final class WatchSessionModel: NSObject, ObservableObject {
     }
 
     private func apply(_ context: [String: Any]) {
-        if let data = context[WatchMessageKey.savedPlaces] as? Data,
+        apply(
+            savedPlacesData: context[WatchMessageKey.savedPlaces] as? Data,
+            tripData: context[WatchMessageKey.trip] as? Data
+        )
+    }
+
+    private func apply(savedPlacesData: Data?, tripData: Data?) {
+        if let data = savedPlacesData,
            let places = WatchPayloadCodec.decode([WatchSavedPlace].self, from: data) {
             savedPlaces = places
         }
-        if let data = context[WatchMessageKey.trip] as? Data,
+        if let data = tripData,
            let snapshot = WatchPayloadCodec.decode(WatchTripSnapshot.self, from: data) {
             trip = snapshot
         } else {
@@ -98,11 +105,13 @@ extension WatchSessionModel: WCSessionDelegate {
         error: Error?
     ) {
         let context = session.receivedApplicationContext
+        let savedPlacesData = context[WatchMessageKey.savedPlaces] as? Data
+        let tripData = context[WatchMessageKey.trip] as? Data
         let reachable = session.isReachable
         Task { @MainActor in
             self.isReachable = reachable
             guard activationState == .activated else { return }
-            self.apply(context)
+            self.apply(savedPlacesData: savedPlacesData, tripData: tripData)
         }
     }
 
@@ -110,8 +119,10 @@ extension WatchSessionModel: WCSessionDelegate {
         _ session: WCSession,
         didReceiveApplicationContext applicationContext: [String: Any]
     ) {
+        let savedPlacesData = applicationContext[WatchMessageKey.savedPlaces] as? Data
+        let tripData = applicationContext[WatchMessageKey.trip] as? Data
         Task { @MainActor in
-            self.apply(applicationContext)
+            self.apply(savedPlacesData: savedPlacesData, tripData: tripData)
         }
     }
 

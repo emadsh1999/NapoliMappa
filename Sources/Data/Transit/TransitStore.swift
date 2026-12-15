@@ -201,6 +201,8 @@ final class TransitStore: @unchecked Sendable {
     }
 
     init(contentsOf url: URL) throws {
+        let interval = AppLog.dataSignposter.beginInterval("Load transit store")
+        defer { AppLog.dataSignposter.endInterval("Load transit store", interval) }
         let started = Date()
         let data = try Data(contentsOf: url)
         let raw = try JSONDecoder().decode(RawFile.self, from: data)
@@ -298,13 +300,9 @@ final class TransitStore: @unchecked Sendable {
         directionsByRoute = directions
         stopGrid = grid
 
-        print(String(
-            format: "TransitStore: %d stops, %d routes, %d trips in %.0f ms",
-            stops.count,
-            routes.count,
-            trips.count,
-            Date().timeIntervalSince(started) * 1000
-        ))
+        AppLog.data.debug(
+            "TransitStore: \(self.stops.count, privacy: .public) stops, \(self.routes.count, privacy: .public) routes, \(self.trips.count, privacy: .public) trips in \(Date().timeIntervalSince(started) * 1000, privacy: .public) ms"
+        )
     }
 
     // MARK: Queries

@@ -36,7 +36,7 @@ struct ANMRealtimeSnapshot {
 ///
 /// BusOne is free for personal and non-profit use and asks clients to identify
 /// themselves. For a public App Store release, contact BusOne for permission.
-final class ANMRealtimeClient {
+final class ANMRealtimeClient: Sendable {
     /// BusOne asks clients to identify themselves. Edit this single constant
     /// when the contact address or repository changes.
     static let clientIdentifier = "HowToGo/0.4 (personal iOS app; github.com/emadsh1999/NapoliMappa)"
@@ -165,7 +165,7 @@ final class ANMRealtimeClient {
     static func logJoinStats(snapshot: ANMRealtimeSnapshot, store: TransitStore) {
         let vehicles = snapshot.vehicles
         guard !vehicles.isEmpty else {
-            print("[RT] join: 0 live vehicles in snapshot")
+            AppLog.realtime.debug("Join: 0 live vehicles in snapshot")
             return
         }
 
@@ -210,24 +210,12 @@ final class ANMRealtimeClient {
             ? 100 * Double(tripUpdateMatched) / Double(tripUpdateTotal)
             : 0
 
-        print(String(
-            format: "[RT] join: %d vehicles · trip_id matched %d (%.1f%%) · route_id only %d · unmatched %d · no trip_id %d",
-            vehicles.count,
-            tripMatched,
-            percent,
-            routeOnly,
-            unmatched,
-            withoutTripID
-        ))
-        print(String(
-            format: "[RT] join: joinable trip_id %.1f%% (%d/%d) · trip updates matched %.1f%% (%d/%d)",
-            joinablePercent,
-            tripMatched,
-            joinable,
-            updatePercent,
-            tripUpdateMatched,
-            tripUpdateTotal
-        ))
+        AppLog.realtime.debug(
+            "Join: \(vehicles.count, privacy: .public) vehicles · trip_id matched \(tripMatched, privacy: .public) (\(percent, privacy: .public)%) · route_id only \(routeOnly, privacy: .public) · unmatched \(unmatched, privacy: .public) · no trip_id \(withoutTripID, privacy: .public)"
+        )
+        AppLog.realtime.debug(
+            "Join: joinable trip_id \(joinablePercent, privacy: .public)% (\(tripMatched, privacy: .public)/\(joinable, privacy: .public)) · trip updates matched \(updatePercent, privacy: .public)% (\(tripUpdateMatched, privacy: .public)/\(tripUpdateTotal, privacy: .public))"
+        )
     }
     #endif
 }
