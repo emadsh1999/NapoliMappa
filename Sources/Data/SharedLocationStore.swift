@@ -15,7 +15,7 @@ struct SharedLocation: Codable, Equatable, Sendable {
 
 enum SharedLocationStore {
     static let appGroupID = SavedPlaceStorage.appGroupID
-    static let storageKey = "last_known_location_v1"
+    static let storageKey = StorageKey.lastKnownLocation
     /// A move this large refreshes the widget immediately instead of waiting
     /// for its 20-minute timeline.
     static let significantDistance: CLLocationDistance = 100

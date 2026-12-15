@@ -193,10 +193,10 @@ struct JourneyDecision: Codable, Identifiable, Hashable, Sendable {
 /// - "reset learned" only affects training after the reset instant while
 ///   "delete history" removes every row and the old key.
 final class DecisionLog: @unchecked Sendable {
-    static let legacyHistoryKey = "travel_history_v1"
-    static let migrationKey = "decision_log_v1_migrated"
-    static let enabledKey = "personalisation_enabled_v1"
-    static let resetAtKey = "personalisation_reset_at_v1"
+    static let legacyHistoryKey = StorageKey.travelHistory
+    static let migrationKey = StorageKey.decisionLogMigrated
+    static let enabledKey = StorageKey.personalisationEnabled
+    static let resetAtKey = StorageKey.personalisationResetAt
 
     private let lock = NSLock()
     private let fileURL: URL

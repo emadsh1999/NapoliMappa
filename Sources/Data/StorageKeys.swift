@@ -1,0 +1,17 @@
+import Foundation
+
+/// Typed keys for every value the app stores in `UserDefaults`. Keeping them in
+/// one place prevents the same string drifting between the app, widget and
+/// watch targets.
+enum StorageKey {
+    static let travelHistory = "travel_history_v1"
+    static let decisionLogMigrated = "decision_log_v1_migrated"
+    static let personalisationEnabled = "personalisation_enabled_v1"
+    static let personalisationResetAt = "personalisation_reset_at_v1"
+    static let savedPlaces = "saved_places_v1"
+    static let lastKnownLocation = "last_known_location_v1"
+}
+
+enum StorageGroup {
+    static let appGroupID = "group.com.emad.howtogo"
+}

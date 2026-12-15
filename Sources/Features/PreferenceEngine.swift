@@ -14,7 +14,7 @@ struct TravelEvent: Codable {
 }
 
 final class TravelHistory: @unchecked Sendable {
-    private let storageKey = "travel_history_v1"
+    private let storageKey = StorageKey.travelHistory
     private let defaults: UserDefaults
     private(set) var events: [TravelEvent] = []
     private let maxEvents = 500

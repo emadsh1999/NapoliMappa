@@ -224,7 +224,7 @@ struct HowToGoWidgetEntryView: View {
     }
 
     private var appURL: URL {
-        URL(string: "howtogo://route") ?? URL(string: "https://example.invalid")!
+        URL(string: "howtogo://route") ?? URL(fileURLWithPath: "/")
     }
 
     private var updatedText: String {

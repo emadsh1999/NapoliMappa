@@ -41,8 +41,8 @@ final class ANMRealtimeClient: Sendable {
     /// when the contact address or repository changes.
     static let clientIdentifier = "HowToGo/0.4 (personal iOS app; github.com/emadsh1999/NapoliMappa)"
 
-    private let vehiclesURL = URL(string: "https://proxy.busone.app/anm/gtfs-rt/vehicle-positions.json")!
-    private let tripsURL = URL(string: "https://proxy.busone.app/anm/gtfs-rt/trip-updates.json")!
+    private let vehiclesURL = URL(string: "https://proxy.busone.app/anm/gtfs-rt/vehicle-positions.json")
+    private let tripsURL = URL(string: "https://proxy.busone.app/anm/gtfs-rt/trip-updates.json")
 
     private let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
@@ -62,6 +62,7 @@ final class ANMRealtimeClient: Sendable {
         }
         #endif
 
+        guard let vehiclesURL, let tripsURL else { throw URLError(.badURL) }
         async let vehiclesFeed: Feed = get(vehiclesURL)
         async let tripsFeed: Feed = get(tripsURL)
 

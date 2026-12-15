@@ -63,6 +63,7 @@ targets:
       - path: WidgetExtension
       - path: Sources/Models/SavedPlace.swift
       - path: Sources/Models/SavedPlaceStorage.swift
+      - path: Sources/Data/StorageKeys.swift
       - path: Sources/Models/TripActivityAttributes.swift
       - path: Sources/Data/SharedLocationStore.swift
     info:

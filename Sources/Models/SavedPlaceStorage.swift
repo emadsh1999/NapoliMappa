@@ -2,8 +2,8 @@ import Foundation
 
 /// Shared on-disk locations for app data that widgets and the watch also read.
 enum SavedPlaceStorage {
-    static let appGroupID = "group.com.emad.howtogo"
-    static let storageKey = "saved_places_v1"
+    static let appGroupID = StorageGroup.appGroupID
+    static let storageKey = StorageKey.savedPlaces
 
     static var sharedDefaults: UserDefaults {
         UserDefaults(suiteName: appGroupID) ?? .standard

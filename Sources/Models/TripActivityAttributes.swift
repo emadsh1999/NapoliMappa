@@ -80,7 +80,8 @@ enum TripActivityLink {
     static let tripHost = "trip"
 
     static var url: URL {
-        URL(string: "\(scheme)://\(tripHost)")!
+        URL(string: "\(scheme)://\(tripHost)")
+            ?? URL(fileURLWithPath: "/")
     }
 
     static func isTrip(_ url: URL) -> Bool {
