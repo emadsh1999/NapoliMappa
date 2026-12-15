@@ -23,7 +23,7 @@ the step commit exists.
   retries fail; show a loading state; keep list, detail and Live Activity walk
   time consistent; add light walk-leg detail; put MapKit behind a stubbable
   protocol and add tests.
-- [ ] **Step 2 — Current-leg progress model.** Add a pure, testable
+- [x] **Step 2 — Current-leg progress model.** Add a pure, testable
   `TripProgress` model owned by the model layer with phases
   `walkingToStop`, `waitingAtStop`, `onBoard`, `transferWalk`, `arrived`; use
   start time, location, live ETA and schedule; thresholds ~40 m at the stop and
@@ -123,3 +123,77 @@ the step commit exists.
 - Step 1 full test run:
   `Executed 66 tests, with 0 failures (0 unexpected)` — `** TEST SUCCEEDED **`.
 - Commit: `Step 1: Use real MapKit walking geometry for every walk leg`.
+
+## Step 2 — Current-leg progress model
+
+### What changed
+
+- **Pure model-layer `TripProgress`.** Added
+  `Sources/Models/TripProgress.swift` with `TripProgressPhase`
+  (`walkingToStop`, `waitingAtStop`, `onBoard`, `transferWalk`, `arrived`) and a
+  deterministic `TripProgress.advance(previous:journey:store:now:location:liveETA:)`.
+  It owns no UI, network or ActivityKit state.
+  - Uses the start/departure/arrival schedule, access and transfer walk minutes,
+    GPS distance to the current boarding stop and alighting stop, and a live bus
+    ETA dictionary keyed by leg id.
+  - Boarding-stop radius is 40 m and alighting-stop radius is 80 m, each with a
+    1.6× hysteresis latch (`nearBoardingStop`, `nearAlightingStop`) so a small
+    GPS wobble around the threshold cannot flip the flag every tick.
+  - `rideIndex` and `phase` only move forward. Once `arrived`, the state is
+    terminal; old timestamps, jitter near previous stops and stale live updates
+    cannot move it backwards.
+  - A live ETA shifts both departure and arrival for that ride. The learned
+    delay (`rideDelay`) is carried after boarding so a feed gap when the bus
+    leaves the stop cannot make the rider “arrive” at the old scheduled time.
+  - Reaching the boarding stop early (within 40 m) starts `waitingAtStop` early;
+    alighting within 80 m after departure advances to the transfer walk before
+    a late scheduled arrival.
+- **AppModel integration.** `AppModel` now owns
+  `@Published private(set) var tripProgress`, advances it once per `refresh()`
+  and on follow start, and pushes automatic phase/leg changes into the focus
+  fields: `focusedLegID`, `selectedRouteIndex`, `selectedDirectionID`,
+  `selectedStopIndex`, `trackedDestinationIndex`, `journeyRouteIndex` and live
+  vehicle rebuilding.
+  - Auto-advance to leg 2 updates the highlighted route, line colour, route
+    overlay highlight, live vehicles, ETA, stops-away, and camera (`mapFocusToken`).
+  - `focusLeg(_:)` now accepts any ride leg. A manual tap sets
+    `manualFocusedLegID` and survives ticks while the progress key is unchanged;
+    the next automatic phase/leg change clears it so automatic changes win again.
+  - `liveArrival(forJourney:)` uses only the focused/current leg, so ETA and
+    stops-away never come from a later leg. While following, only the focused
+    leg's live buses are appended.
+  - `JourneyOverlayBuilder` now marks the focused leg as `.userLeg` (opaque,
+    white casing) and other ride legs as `.otherLeg` (receded). The overlay id
+    includes focus + a monotonic revision, fixing stale map overlays when walk
+    geometry or focus changes.
+- **Map/UI.**
+  - `TransitMapView` frames the focused ride leg (plus its followed vehicle)
+    instead of the whole journey, refits on automatic focus changes, and renders
+    `.otherLeg`/`.fullLine` more faintly than the focused `.userLeg`.
+  - The itinerary marks the focused ride leg with a `CURRENT` capsule and badge
+    outline and lets any ride row be tapped for focus. The map trip card
+    highlights the focused route badge and shows the current `TripProgress`
+    phase and leg number while following.
+
+### Evidence
+
+- `Tests/TripProgressTests.swift`:
+  - two-ride journey ticks every 15 s through all seven phase/leg transitions
+    (`walkingToStop` → `waitingAtStop` → `onBoard` → `transferWalk` →
+    `waitingAtStop` → `onBoard` → `arrived`) and asserts `rideIndex` advances
+    from 0 to 1 at the transfer;
+  - GPS jitter test: 30 m latches at-stop/waiting early, 55 m stays latched
+    (hysteresis), 70 m clears the latch without moving the phase backwards,
+    old-stop and old-timestamp jitter cannot move past `onBoard`/`transferWalk`
+    or undo `arrived`;
+  - 80 m alighting test: 95 m stays on board, 75 m after departure advances to
+    `transferWalk` on leg 2;
+  - hysteresis latch tests for 40/64 m and 80/128 m boundaries;
+  - late bus test: 10 min late live ETA keeps the rider in `waitingAtStop` past
+    the scheduled departure, boards at the live ETA, carries the delay after the
+    live feed drops, and leaves leg 1 only at the delayed arrival.
+- `Tests/JourneyOverlayTests.swift`: focused leg is `.userLeg`, the other ride
+  leg is `.otherLeg`, and overlay id includes focus/revision.
+- Step 2 full test run:
+  `Executed 72 tests, with 0 failures (0 unexpected)` — `** TEST SUCCEEDED **`.
+- Commit: `Step 2: Add current-leg TripProgress model and leg focus`.

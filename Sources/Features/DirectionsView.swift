@@ -413,6 +413,14 @@ struct TransitItinerary: View {
                             .font(.caption.weight(.medium))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
+                        if model.focusedLegID == leg.id {
+                            Text("CURRENT")
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(.green)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 2)
+                                .background(Color.green.opacity(0.13), in: Capsule())
+                        }
                     }
                     if let boarding = stopName(leg.boardingStopIndex) {
                         Text("Board at \(boarding)\(timeSuffix(leg.departure))")
@@ -505,6 +513,7 @@ struct TransitItinerary: View {
 
     private func routeBadge(_ leg: TransitJourneyLeg) -> some View {
         let color = routeColor(for: leg.routeIndex)
+        let isFocused = model.focusedLegID == leg.id
         return Text(leg.routeShortName ?? "?")
             .font(.caption.weight(.bold))
             .lineLimit(1)
@@ -513,6 +522,10 @@ struct TransitItinerary: View {
             .padding(.vertical, 3)
             .foregroundStyle(color)
             .background(color.opacity(0.16), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(color.opacity(isFocused ? 0.9 : 0), lineWidth: 1.5)
+            )
     }
 
     private func stopName(_ index: Int?) -> String? {

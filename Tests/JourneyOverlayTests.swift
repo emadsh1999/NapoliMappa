@@ -91,6 +91,29 @@ final class JourneyOverlayTests: XCTestCase {
         XCTAssertTrue(longWalks.isEmpty, "a long straight line must never be drawn")
     }
 
+    func testFocusedLegIsHighlightedAndOtherLegRecedes() throws {
+        let journey = try twoRideJourney()
+        let overlay = JourneyOverlayBuilder.makeOverlay(
+            for: journey,
+            walkingRoutes: [:],
+            store: store,
+            focusedLegID: "ride-2",
+            revision: 7
+        )
+
+        let rideRoles = overlay.segments.compactMap { segment -> (String, TransitOverlayRole)? in
+            if case let .transit(_, role) = segment.style,
+               role == .userLeg || role == .otherLeg {
+                return (segment.id, role)
+            }
+            return nil
+        }
+        XCTAssertEqual(rideRoles.count, 2)
+        XCTAssertEqual(rideRoles.first { $0.0.hasSuffix("-ride-2") }?.1, .userLeg)
+        XCTAssertEqual(rideRoles.first { $0.0.hasSuffix("-ride-1") }?.1, .otherLeg)
+        XCTAssertEqual(overlay.id, "journey-overlay-two-ride-focus-ride-2-r7")
+    }
+
     func testEmptyRouteHasNoWalkSegment() throws {
         let journey = try twoRideJourney()
         let overlay = JourneyOverlayBuilder.makeOverlay(

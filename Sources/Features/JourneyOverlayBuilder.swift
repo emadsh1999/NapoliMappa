@@ -7,15 +7,34 @@ import CoreLocation
 /// walk segment at all. Short dashed connectors are accepted only when
 /// `WalkingRouter` produced an approximate fallback after retries failed.
 enum JourneyOverlayBuilder {
+    /// Stable prefix used by `AppModel` to tell whether the current overlay
+    /// belongs to a journey. The focus and revision suffix make the map redraw
+    /// when the focused leg, walk geometry or refinement state changes.
+    static func overlayPrefix(journeyID: String) -> String {
+        "journey-\(journeyID)-focus-"
+    }
+
     static func makeOverlay(
         for journey: TransitJourney,
         walkingRoutes: [String: WalkingRoute],
-        store: TransitStore
+        store: TransitStore,
+        focusedLegID: String? = nil,
+        revision: Int = 0
     ) -> DirectionsOverlay {
+        let focusID = focusedLegID.flatMap { id in
+            journey.rideLegs.contains { $0.id == id } ? id : nil
+        } ?? journey.rideLegs.first?.id
+
         var segments: [DirectionsOverlay.Segment] = []
         for (index, leg) in journey.legs.enumerated() {
             if leg.kind == .ride {
-                appendRideOverlay(for: leg, index: index, store: store, into: &segments)
+                appendRideOverlay(
+                    for: leg,
+                    index: index,
+                    store: store,
+                    role: leg.id == focusID ? .userLeg : .otherLeg,
+                    into: &segments
+                )
             } else {
                 guard let route = walkingRoutes[leg.id], route.isDrawable else { continue }
                 segments.append(DirectionsOverlay.Segment(
@@ -25,16 +44,21 @@ enum JourneyOverlayBuilder {
                 ))
             }
         }
-        return DirectionsOverlay(id: "journey-\(journey.id)", segments: segments)
+        return DirectionsOverlay(
+            id: "\(overlayPrefix(journeyID: journey.id))\(focusID ?? "all")-r\(revision)",
+            segments: segments
+        )
     }
 
     /// A ride produces two overlays in its line colour: the whole shape at 40%
-    /// and the rider's boarding-to-alighting segment at full strength. The
-    /// renderer adds a white casing under the second one.
+    /// and the rider's boarding-to-alighting segment. The focused leg is
+    /// drawn strongest with a white casing; other ride legs stay coloured but
+    /// recede so the highlighted line follows the current leg.
     private static func appendRideOverlay(
         for leg: TransitJourneyLeg,
         index: Int,
         store: TransitStore,
+        role: TransitOverlayRole,
         into segments: inout [DirectionsOverlay.Segment]
     ) {
         guard let routeIndex = leg.routeIndex, let direction = leg.direction else { return }
@@ -54,7 +78,7 @@ enum JourneyOverlayBuilder {
             segments.append(DirectionsOverlay.Segment(
                 id: "\(index)-leg-\(leg.id)",
                 coordinates: leg.coordinates,
-                style: .transit(color: color, role: .userLeg)
+                style: .transit(color: color, role: role)
             ))
         }
     }

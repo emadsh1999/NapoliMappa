@@ -382,8 +382,10 @@ struct TransitJourney: Identifiable, Sendable {
 enum TransitOverlayRole: Equatable {
     /// The whole line, drawn faintly behind the rider's segment.
     case fullLine
-    /// The part the rider actually travels, drawn opaque with a white casing.
+    /// The rider's segment on the current focused leg: opaque with a white casing.
     case userLeg
+    /// A ride leg that is part of the journey but not currently focused.
+    case otherLeg
 }
 
 enum OverlayStyle: Equatable {

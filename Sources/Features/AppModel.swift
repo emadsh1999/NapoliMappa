@@ -88,9 +88,13 @@ final class AppModel: ObservableObject {
     @Published var routePlans: [RoutePlan] = []
     @Published var selectedJourney: TransitJourney?
     @Published var selectedRoutePlan: RoutePlan?
-    /// The bus leg the rider last tapped, used to choose which live ETA and
-    /// vehicle the follow screen talks about when an itinerary has two buses.
+    /// The ride leg currently in focus: driven automatically by `tripProgress`
+    /// while a trip is followed, or by a manual tap until the next automatic
+    /// phase/leg change wins again.
     @Published var focusedLegID: String?
+    /// Current-leg progress for the followed journey. Pure model; updated from
+    /// schedule, GPS proximity and live bus ETA.
+    @Published private(set) var tripProgress: TripProgress?
     @Published var directionsOverlay: DirectionsOverlay?
     @Published var isPlanningDirections = false
     @Published var directionsError: String?
@@ -112,6 +116,14 @@ final class AppModel: ObservableObject {
     /// leg id. Re-ranking and re-previewing reuse these instead of falling back
     /// to the planner's straight-line estimates.
     private var walkingRouteCache: [String: [String: WalkingRoute]] = [:]
+    /// Manual tap focus. Cleared as soon as `TripProgress` changes phase or leg
+    /// so automatic changes win again.
+    private var manualFocusedLegID: String?
+    /// Last automatic progress key whose leg was pushed to the focus fields.
+    private var lastAutomaticProgressKey: String?
+    /// Monotonic revision embedded in `DirectionsOverlay.id` so the map redraws
+    /// when walk geometry or the focused leg changes.
+    private var overlayRevision = 0
 
     private let locationProvider = LocationProvider()
     private let realtimeClient = ANMRealtimeClient()
@@ -345,12 +357,15 @@ final class AppModel: ObservableObject {
         selectedRoutePlan ?? routePlans.first
     }
 
-    /// Ride mode only makes sense when the itinerary has a road bus and that
-    /// bus is actually reporting a live position.
+    /// Ride mode only makes sense when the focused leg of the itinerary is a
+    /// road bus that is actually reporting a live position.
     var canFollowLiveBus: Bool {
         if let journey = selectedJourney {
-            return LiveCapability.supports(journey, store: store)
-                && vehicles.contains { $0.isRealtime }
+            guard LiveCapability.supports(journey, store: store),
+                  let leg = resolvedFocusedLeg(in: journey),
+                  LiveCapability.supports(leg, store: store),
+                  let routeIndex = leg.routeIndex else { return false }
+            return vehicles.contains { $0.isRealtime && $0.routeIndex == routeIndex }
         }
         return !vehicles.isEmpty
     }
@@ -567,6 +582,9 @@ final class AppModel: ObservableObject {
         isPlanningDirections = false
         transitPlanGeneratedAt = nil
         journeyRouteIndex = nil
+        tripProgress = nil
+        manualFocusedLegID = nil
+        lastAutomaticProgressKey = nil
         cancelWalkingRefinement(clearCache: true)
     }
 
@@ -695,35 +713,28 @@ final class AppModel: ObservableObject {
 
     /// Draws a journey on the map without closing the directions sheet.
     /// Every preview — including the default option after planning and any
-    /// re-ranked option — resolves its own real MapKit walking geometry.
+    /// re-ranked option — resolves its own real MapKit walking geometry and
+    /// starts focused on its first ride leg.
     func previewJourney(_ journey: TransitJourney) {
         selectedJourney = journey
         selectedRoutePlan = nil
-        focusedLegID = journey.rideLegs.first { LiveCapability.supports($0, store: store) }?.id
         routePlans = []
-        // Until MapKit returns, draw only the ride segments. The planner's
-        // straight-line walk estimates never reach the map.
-        directionsOverlay = JourneyOverlayBuilder.makeOverlay(
-            for: journey,
-            walkingRoutes: [:],
-            store: store
-        )
+        manualFocusedLegID = nil
+        focusedLegID = journey.rideLegs.first?.id
         resolvedWalkingRoutes = [:]
         unavailableWalkingLegIDs = []
         isLoadingWalkingRoutes = false
-
-        if let ride = liveBusRide(for: journey) ?? journey.primaryRide,
-           let routeIndex = ride.routeIndex,
-           let direction = ride.direction {
-            selectedRouteIndex = routeIndex
-            selectedDirectionID = "\(routeIndex)-\(direction)"
-            selectedStopIndex = ride.boardingStopIndex
-            trackedDestinationIndex = ride.alightingStopIndex
-            journeyRouteIndex = routeIndex
-            lastRealtimeAttempt = nil
-            refresh()
+        // Following a newly chosen option restarts progress at its first leg.
+        if isRiding {
+            tripProgress = nil
+            lastAutomaticProgressKey = nil
         }
+        // Until MapKit returns, draw only the ride segments. The planner's
+        // straight-line walk estimates never reach the map.
+        directionsOverlay = buildDirectionsOverlay(for: journey)
+        applyFocusRouteFields(to: journey.rideLegs.first)
 
+        refresh()
         mapFocusToken += 1
         refineWalkingRoutes(for: journey)
     }
@@ -792,22 +803,129 @@ final class AppModel: ObservableObject {
         mapFocusToken += 1
     }
 
-    /// Highlights a particular bus leg of the selected journey (useful when a
-    /// trip uses two lines).
+    /// Highlights a particular ride leg of the selected journey (useful when a
+    /// trip uses two lines). Manual focus is preserved across ticks until the
+    /// next automatic `TripProgress` phase or leg change wins again.
     func focusLeg(_ leg: TransitJourneyLeg) {
         guard leg.kind == .ride,
-              LiveCapability.supports(leg, store: store),
+              let journey = selectedJourney,
+              journey.rideLegs.contains(where: { $0.id == leg.id }) else { return }
+        manualFocusedLegID = leg.id
+        applyFocus(to: leg, moveCamera: true, refreshNow: true)
+    }
+
+    /// The ride leg the map, highlighted line, live ETA and stops-away follow.
+    var focusedLeg: TransitJourneyLeg? {
+        guard let journey = selectedJourney else { return nil }
+        return resolvedFocusedLeg(in: journey)
+    }
+
+    private func resolvedFocusedLeg(in journey: TransitJourney) -> TransitJourneyLeg? {
+        if let focusedLegID,
+           let leg = journey.rideLegs.first(where: { $0.id == focusedLegID }) {
+            return leg
+        }
+        return journey.rideLegs.first
+    }
+
+    /// Copies a ride leg's route/stop fields into the selection state used by
+    /// vehicle rebuilding, highlighted line colour, ETA, stops-away and camera.
+    private func applyFocusRouteFields(to leg: TransitJourneyLeg?) {
+        guard let leg,
               let routeIndex = leg.routeIndex,
               let direction = leg.direction else { return }
-        focusedLegID = leg.id
         selectedRouteIndex = routeIndex
         selectedDirectionID = "\(routeIndex)-\(direction)"
         selectedStopIndex = leg.boardingStopIndex
         trackedDestinationIndex = leg.alightingStopIndex
         journeyRouteIndex = routeIndex
         lastRealtimeAttempt = nil
-        refresh()
-        mapFocusToken += 1
+    }
+
+    private func applyFocus(
+        to leg: TransitJourneyLeg,
+        moveCamera: Bool,
+        refreshNow: Bool
+    ) {
+        focusedLegID = leg.id
+        applyFocusRouteFields(to: leg)
+        if refreshNow { refresh() }
+        if let journey = selectedJourney, directionsOverlay != nil {
+            directionsOverlay = buildDirectionsOverlay(for: journey)
+        }
+        if moveCamera { mapFocusToken += 1 }
+    }
+
+    // MARK: - Current-leg progress
+
+    /// Advances `tripProgress` for the followed journey and pushes automatic
+    /// phase/leg changes into the focus fields. A manual tap survives while the
+    /// progress key is unchanged; the next automatic change clears it.
+    private func advanceTripProgress(at current: Date) {
+        guard isRiding, let journey = selectedJourney else {
+            if tripProgress != nil { tripProgress = nil }
+            return
+        }
+
+        var etas: [String: LiveBusArrival] = [:]
+        for leg in journey.rideLegs {
+            if let live = liveArrival(
+                for: leg,
+                notBefore: earliestCatch(for: leg, in: journey),
+                walkMinutesBefore: walkMinutesBefore(leg, in: journey)
+            ) {
+                etas[leg.id] = live
+            }
+        }
+
+        let progress = TripProgress.advance(
+            previous: tripProgress,
+            journey: journey,
+            store: store,
+            now: current,
+            location: userCoordinate,
+            liveETA: etas
+        )
+        tripProgress = progress
+        guard let progress,
+              journey.rideLegs.indices.contains(progress.rideIndex) else { return }
+        let leg = journey.rideLegs[progress.rideIndex]
+        let automaticKey = "\(progress.rideIndex)-\(progress.phase.rawValue)"
+
+        let automaticChanged = lastAutomaticProgressKey != automaticKey
+        if automaticChanged {
+            // Automatic phase/leg changes beat manual tap focus.
+            lastAutomaticProgressKey = automaticKey
+            manualFocusedLegID = nil
+            focusedLegID = leg.id
+            applyFocusRouteFields(to: leg)
+            if let journey = selectedJourney, directionsOverlay != nil {
+                directionsOverlay = buildDirectionsOverlay(for: journey)
+            }
+            mapFocusToken += 1
+        } else if manualFocusedLegID == nil, focusedLegID != leg.id {
+            // e.g. journey was replaced/refined with the same progress key.
+            applyFocus(to: leg, moveCamera: true, refreshNow: false)
+        }
+    }
+
+    /// Builds the overlay for a journey using only resolved walking routes, with
+    /// the focused leg highlighted and a fresh revision so the map redraws.
+    private func buildDirectionsOverlay(for journey: TransitJourney) -> DirectionsOverlay {
+        overlayRevision += 1
+        return JourneyOverlayBuilder.makeOverlay(
+            for: journey,
+            walkingRoutes: resolvedWalkingRoutes,
+            store: store,
+            focusedLegID: focusedLegID,
+            revision: overlayRevision
+        )
+    }
+
+    private func isShowingOverlay(for journey: TransitJourney) -> Bool {
+        directionsOverlay?.id.hasPrefix(
+            JourneyOverlayBuilder.overlayPrefix(journeyID: journey.id)
+        ) == true
     }
 
     // MARK: - Live bus arrival at a journey leg
@@ -840,16 +958,15 @@ final class AppModel: ObservableObject {
     /// Tries every road leg, so a live second bus is still reported when the
     /// first bus has no vehicle in the feed.
     func liveArrival(forJourney journey: TransitJourney) -> LiveBusArrival? {
-        for leg in orderedRoadLegs(in: journey) {
-            if let live = liveArrival(
-                for: leg,
-                notBefore: earliestCatch(for: leg, in: journey),
-                walkMinutesBefore: walkMinutesBefore(leg, in: journey)
-            ) {
-                return live
-            }
-        }
-        return nil
+        // ETA and stops-away belong to the focused/current leg only. If the
+        // current leg is metro or rail there is no live bus ETA to borrow from
+        // a later leg; once the trip auto-advances to a bus leg its ETA shows.
+        guard let leg = resolvedFocusedLeg(in: journey) else { return nil }
+        return liveArrival(
+            for: leg,
+            notBefore: earliestCatch(for: leg, in: journey),
+            walkMinutesBefore: walkMinutesBefore(leg, in: journey)
+        )
     }
 
     /// Walking minutes between leaving home and reaching this leg's stop.
@@ -1046,12 +1163,8 @@ final class AppModel: ObservableObject {
             unavailableWalkingLegIDs = []
             let cached = walkingRouteCache[journey.id] ?? [:]
             resolvedWalkingRoutes = cached
-            if directionsOverlay?.id == "journey-\(journey.id)" {
-                directionsOverlay = JourneyOverlayBuilder.makeOverlay(
-                    for: journey,
-                    walkingRoutes: cached,
-                    store: store
-                )
+            if isShowingOverlay(for: journey) {
+                directionsOverlay = buildDirectionsOverlay(for: journey)
             }
             return
         }
@@ -1130,12 +1243,8 @@ final class AppModel: ObservableObject {
             let base = scheduledTransitJourneys[index]
             scheduledTransitJourneys[index] = base.updatingWalking(using: routes)
         }
-        if directionsOverlay?.id == "journey-\(refined.id)" {
-            directionsOverlay = JourneyOverlayBuilder.makeOverlay(
-                for: refined,
-                walkingRoutes: routes,
-                store: store
-            )
+        if isShowingOverlay(for: refined) {
+            directionsOverlay = buildDirectionsOverlay(for: refined)
         }
         rerankAfterWalkingRefinement()
     }
@@ -1342,14 +1451,22 @@ final class AppModel: ObservableObject {
         if let journey = selectedJourney, !LiveCapability.supports(journey, store: store) {
             return
         }
-        // When a journey is previewed, follow the bus named in its live ETA;
-        // "nearest" could be a different bus on the same line.
-        let matched = selectedJourney
-            .flatMap { liveArrival(forJourney: $0) }
-            .flatMap { live in vehicles.first { $0.id == live.id } ?? vehicles.first { $0.id == live.vehicleID } }
-
-        guard let target = matched ?? nearestVehicle() else { return }
-        focusVehicleID = target.id
+        // When a journey is previewed, follow the live vehicle named in the
+        // focused leg's ETA. A journey whose current leg has no live vehicle
+        // still follows its schedule; "nearest" is only for line tracking.
+        let journey = selectedJourney
+        let matched: LiveVehicle? = journey.flatMap { journey -> LiveVehicle? in
+            guard let live = liveArrival(forJourney: journey) else { return nil }
+            return vehicles.first { $0.id == live.id } ?? vehicles.first { $0.id == live.vehicleID }
+        }
+        let target: LiveVehicle?
+        if journey != nil {
+            target = matched
+        } else {
+            target = nearestVehicle()
+            guard target != nil else { return }
+        }
+        focusVehicleID = target?.id
         lastFocusVehicle = target
         focusMissingSince = nil
         isRiding = true
@@ -1357,6 +1474,13 @@ final class AppModel: ObservableObject {
         avatarTired = false
         waitingTimer?.invalidate()
         waitingTimer = nil
+
+        // Start (or restart) current-leg progress at this moment and push the
+        // automatic current leg into focus before building the activity.
+        manualFocusedLegID = nil
+        tripProgress = nil
+        lastAutomaticProgressKey = nil
+        advanceTripProgress(at: currentDate())
 
         // Permission is requested only when the rider actually starts
         // following a bus, not at launch.
@@ -1373,6 +1497,9 @@ final class AppModel: ObservableObject {
     }
 
     private func stopRideTracking() {
+        tripProgress = nil
+        lastAutomaticProgressKey = nil
+        manualFocusedLegID = nil
         liveActivity.end()
         watchSession.publish(trip: nil)
         locationProvider.endTripTracking()
@@ -1524,6 +1651,9 @@ final class AppModel: ObservableObject {
 
         let current = currentDate()
         now = current
+        // Update the current leg before choosing the highlighted route,
+        // vehicles and camera frame for this tick.
+        advanceTripProgress(at: current)
         defer { refreshLiveActivity(at: current) }
 
         guard let routeIndex = selectedRouteIndex,
@@ -1668,7 +1798,16 @@ final class AppModel: ObservableObject {
         var seen = Set(vehicles.map(\.id))
         let now = Date()
 
-        for leg in journey.rideLegs where LiveCapability.supports(leg, store: store) {
+        // While following a trip, live vehicles follow the focused/current leg;
+        // other legs' buses stay off the map until the trip advances.
+        let legs: [TransitJourneyLeg]
+        if isRiding, let focused = resolvedFocusedLeg(in: journey) {
+            legs = [focused]
+        } else {
+            legs = journey.rideLegs
+        }
+
+        for leg in legs where LiveCapability.supports(leg, store: store) {
             guard let routeIndex = leg.routeIndex,
                   let direction = leg.direction,
                   let route = store.route(at: routeIndex),

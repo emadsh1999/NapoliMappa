@@ -66,19 +66,21 @@ struct TransitMapView: UIViewRepresentable {
             updateStop(model.selectedStop)
             updateDestination(place: model.pinnedPlace, trackedStop: model.trackedDestination)
             updateRoute(direction: model.selectedDirection, autoFit: model.directionsOverlay == nil)
+            let previousOverlayID = drawnOverlayID
             updateDirectionsOverlay(model.directionsOverlay)
+            let overlayDidChange = previousOverlayID != model.directionsOverlay?.id
             syncVehicles(model: model)
 
             if model.mapFocusToken != lastFocusToken {
                 lastFocusToken = model.mapFocusToken
-                if let overlay = model.directionsOverlay {
-                    var coordinates = overlay.allCoordinates
-                    if model.selectedJourney != nil {
-                        coordinates.append(contentsOf: model.vehicles.map(\.coordinate))
-                    }
-                    fit(coordinates)
-                } else if let place = model.pinnedPlace {
-                    fit([place.coordinate])
+                fitFocus(model)
+            } else if overlayDidChange, !model.isRiding {
+                // Initial overlay, or late walking geometry: frame the current
+                // leg (or the whole overlay when there is no focused leg).
+                if model.selectedJourney != nil, model.focusedLeg != nil {
+                    fitFocus(model)
+                } else if let overlay = model.directionsOverlay {
+                    fit(overlay.allCoordinates)
                 }
             }
 
@@ -231,7 +233,6 @@ struct TransitMapView: UIViewRepresentable {
             clearDirectionsOverlay()
             drawnOverlayID = overlay.id
 
-            var allCoordinates: [CLLocationCoordinate2D] = []
             for segment in overlay.segments {
                 guard segment.coordinates.count >= 2 else { continue }
                 var coordinates = segment.coordinates
@@ -239,10 +240,27 @@ struct TransitMapView: UIViewRepresentable {
                 overlayStyles[ObjectIdentifier(polyline)] = segment.style
                 directionsPolylines.append(polyline)
                 mapView.addOverlay(polyline)
-                allCoordinates.append(contentsOf: coordinates)
             }
+        }
 
-            fit(allCoordinates)
+        /// Frames the currently focused ride leg (and its followed vehicle),
+        /// not the whole journey, so the camera advances to leg 2 with the
+        /// focus instead of staying on the first leg.
+        private func fitFocus(_ model: AppModel) {
+            if model.selectedJourney != nil,
+               let leg = model.focusedLeg,
+               !leg.coordinates.isEmpty {
+                var coordinates = leg.coordinates
+                if let focusVehicleID = model.focusVehicleID,
+                   let vehicle = model.vehicles.first(where: { $0.id == focusVehicleID }) {
+                    coordinates.append(vehicle.coordinate)
+                }
+                fit(coordinates)
+            } else if let overlay = model.directionsOverlay {
+                fit(overlay.allCoordinates)
+            } else if let place = model.pinnedPlace {
+                fit([place.coordinate])
+            }
         }
 
         private func clearDirectionsOverlay() {
@@ -394,10 +412,17 @@ struct TransitMapView: UIViewRepresentable {
                     case let .transit(color, role):
                         let transitRenderer = TransitPolylineRenderer(polyline: polyline)
                         transitRenderer.role = role
-                        transitRenderer.strokeColor = role == .userLeg
-                            ? color.uiColor
-                            : color.uiColor.withAlphaComponent(0.4)
-                        transitRenderer.lineWidth = role == .userLeg ? 7 : 4
+                        switch role {
+                        case .userLeg:
+                            transitRenderer.strokeColor = color.uiColor
+                            transitRenderer.lineWidth = 7
+                        case .otherLeg:
+                            transitRenderer.strokeColor = color.uiColor.withAlphaComponent(0.55)
+                            transitRenderer.lineWidth = 5
+                        case .fullLine:
+                            transitRenderer.strokeColor = color.uiColor.withAlphaComponent(0.3)
+                            transitRenderer.lineWidth = 4
+                        }
                         transitRenderer.lineCap = .round
                         transitRenderer.lineJoin = .round
                         return transitRenderer

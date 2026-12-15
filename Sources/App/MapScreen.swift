@@ -362,7 +362,7 @@ struct MapScreen: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.regular)
 
-                if model.canFollowLiveBus {
+                if model.canFollowLiveBus || model.isRiding {
                     Button {
                         model.toggleRiding()
                     } label: {
@@ -412,11 +412,16 @@ struct MapScreen: View {
 
             HStack(spacing: 6) {
                 ForEach(journey.rideLegs) { leg in
+                    let isFocused = model.focusedLegID == leg.id
                     Text("\(leg.mode?.emoji ?? "🚌") \(leg.routeShortName ?? "?")")
                         .font(.caption.weight(.semibold))
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3)
-                        .background(routeColor(for: leg).opacity(0.16), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .background(routeColor(for: leg).opacity(isFocused ? 0.24 : 0.12), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .strokeBorder(routeColor(for: leg).opacity(isFocused ? 0.9 : 0), lineWidth: 1.5)
+                        )
                     if leg.id != journey.rideLegs.last?.id {
                         Image(systemName: "arrow.right")
                             .font(.caption2)
@@ -426,6 +431,18 @@ struct MapScreen: View {
                 Text("· \(journey.walkMinutes) min walk")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            }
+
+            if model.isRiding,
+               let progress = model.tripProgress,
+               model.selectedJourney?.id == journey.id {
+                HStack(spacing: 6) {
+                    Image(systemName: progress.phase.symbol)
+                    Text(progress.phase.title)
+                    Text("· leg \(progress.rideIndex + 1) of \(journey.rideLegs.count)")
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.green)
             }
 
             if let live = model.liveArrival(forJourney: journey) {
