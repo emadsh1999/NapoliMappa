@@ -51,6 +51,7 @@
 		7C9EBC3F2CD9E6E01E72241D /* JourneyOverlayTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2ED176FD9FB53B097847C22 /* JourneyOverlayTests.swift */; };
 		810489E1A405AB7147156D73 /* LocationProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1179A2C0B6C67E6F7AA74381 /* LocationProvider.swift */; };
 		8EF5EF9B9424E1B83602D212 /* HowToGoWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 916E0D76B54B0C8B4CBC263A /* HowToGoWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		8F7016376C92F187104E2BBB /* LiveActivityWiringTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC0833CEF6EAA2EEC6F45C45 /* LiveActivityWiringTests.swift */; };
 		920DB12D45891178614615EC /* JourneyOverlayBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DDFDCDA7706DF9ACB6FE0F9 /* JourneyOverlayBuilder.swift */; };
 		92D4BCD5A1C68E1A8FC7DB69 /* TripPlannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 470CF5A55497385DB7B00030 /* TripPlannerView.swift */; };
 		9D2CAE6F4A0F4196A173349E /* SavedPlacesStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E94716B4B7D0BD3680F7125 /* SavedPlacesStore.swift */; };
@@ -177,6 +178,7 @@
 		A9FAEE968E715E25684A5A54 /* SharedLocationStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedLocationStore.swift; sourceTree = "<group>"; };
 		AB85EEDF28113A2C757B90A9 /* RaptorPlanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RaptorPlanner.swift; sourceTree = "<group>"; };
 		B4F52AAA1690620B2194F4FB /* TripActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripActivityAttributes.swift; sourceTree = "<group>"; };
+		BC0833CEF6EAA2EEC6F45C45 /* LiveActivityWiringTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveActivityWiringTests.swift; sourceTree = "<group>"; };
 		BDEFB6CAC5768698EBA6E823 /* PreferenceModel.mlmodel */ = {isa = PBXFileReference; lastKnownFileType = file.mlmodel; path = PreferenceModel.mlmodel; sourceTree = "<group>"; };
 		C2ED176FD9FB53B097847C22 /* JourneyOverlayTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JourneyOverlayTests.swift; sourceTree = "<group>"; };
 		C66EE73042B1FE58996B3D03 /* SavedPlaceStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedPlaceStorage.swift; sourceTree = "<group>"; };
@@ -275,6 +277,7 @@
 			children = (
 				C2ED176FD9FB53B097847C22 /* JourneyOverlayTests.swift */,
 				FE3201695A3A02069A528B38 /* Line2AcceptanceTests.swift */,
+				BC0833CEF6EAA2EEC6F45C45 /* LiveActivityWiringTests.swift */,
 				F2EB0B808DACE4C402A7D5C0 /* LiveCapabilityTests.swift */,
 				0EC7848C083B24218A12E932 /* SavedPlacesTests.swift */,
 				F3787B1678DF81A218023953 /* SensibleRoutePolicyTests.swift */,
@@ -595,6 +598,7 @@
 			files = (
 				7C9EBC3F2CD9E6E01E72241D /* JourneyOverlayTests.swift in Sources */,
 				C245486FA34639B01154A6BB /* Line2AcceptanceTests.swift in Sources */,
+				8F7016376C92F187104E2BBB /* LiveActivityWiringTests.swift in Sources */,
 				739CAD4811C5565C9F7546AC /* LiveCapabilityTests.swift in Sources */,
 				4686DBE11AC536622389BE22 /* SavedPlacesTests.swift in Sources */,
 				1AC6429EE6FC6078FA092B98 /* SensibleRoutePolicyTests.swift in Sources */,

@@ -45,7 +45,7 @@ the step commit exists.
   Watch companion and widget deep link to show current-leg content; add one
   local notification per upcoming leg and ensure foreground banners/sounds via
   `willPresent`.
-- [ ] **Step 4 — Live Activity wiring audit.** Verify the Live Activity target
+- [x] **Step 4 — Live Activity wiring audit.** Verify the Live Activity target
   wiring (`WidgetBundle`, shared attributes, Info.plist keys,
   `NSSupportsLiveActivitiesFrequentUpdates = false`, entitlements/App Group/
   bundle ids), fix anything missing, and document exact simulator/device testing
@@ -306,3 +306,105 @@ was scraped.
   `Executed 86 tests, with 0 failures (0 unexpected)` — `** TEST SUCCEEDED **`.
 - `HowToGoWatch` scheme build: `** BUILD SUCCEEDED **`.
 - Commit: `Step 3: Add scheduled-trip Live Activities, per-leg reminders and watch content`.
+
+## Step 4 — Live Activity wiring audit
+
+### Audit result
+
+| Item | Checked value | Result |
+| --- | --- | --- |
+| Widget bundle | `WidgetExtension/HowToGoWidgets.swift` `@main WidgetBundle` contains `HowToGoWidget()` and `TripLiveActivityWidget()` | present |
+| Shared attributes | `Sources/Models/TripActivityAttributes.swift` compiled into both the app (via `Sources`) and the widget extension (explicit source in `project.yml`) | present |
+| App Info.plist | `NSSupportsLiveActivities = true`, `NSSupportsLiveActivitiesFrequentUpdates = false`, `CFBundleURLSchemes = [howtogo]` | present |
+| Built app Info.plist | `CFBundleIdentifier = com.EmadShakerTamrin.HowToGo`, same two Live Activity keys, `true` / `false` | verified in `build/Build/Products/Debug-iphonesimulator/HowToGo.app/Info.plist` |
+| Widget Info.plist | `NSExtensionPointIdentifier = com.apple.widgetkit-extension`, `CFBundleIdentifier = com.EmadShakerTamrin.HowToGo.widgets` | verified in the built `.appex` |
+| App Group | `group.com.emad.howtogo` in `Support/HowToGo.entitlements` and `Support/HowToGoWidgets.entitlements` | present |
+| Bundle ids | app `com.EmadShakerTamrin.HowToGo`, widget `.widgets`, watch `.watchkitapp`, tests `.tests`; team `CX3KTQP74T` in `project.yml` | unchanged |
+| Watch wiring | `WKCompanionAppBundleIdentifier = com.EmadShakerTamrin.HowToGo`, `WKApplication = true` | present |
+| Activity updates | `Activity.request(..., pushType: nil)`; no APNs token or backend call | intentional |
+
+Nothing was missing, so no wiring fix was required. A new
+`Tests/LiveActivityWiringTests.swift` audits these files and the built-product
+keys so a future plist/project edit cannot silently drop them.
+
+### Simulator test steps
+
+1. Build and install the app:
+   `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -project HowToGo.xcodeproj -scheme HowToGo -destination 'platform=iOS Simulator,id=D2500FA1-EF95-4868-9585-82FC12DAC0E3' -derivedDataPath build CODE_SIGNING_ALLOWED=NO test`
+   then run `HowToGo` from Xcode on the same iPhone simulator.
+2. Set a location with **Features → Location → Custom Location** (for example
+   Piazza Dante, 40.8467, 14.2545) or keep `SKIP_LOCATION=1` for the demo
+   location. The trip button appears on the map card.
+3. Plan a **metro / Line 2** or other scheduled journey and tap **Follow trip**.
+   The label is **Follow bus** only when the current leg is a live ANM bus.
+4. Lock the simulator with **Device → Lock** (⌘L). The lock screen shows the
+   Live Activity with the current leg, line-colour badge, stops, phase message,
+   **SCHEDULED** badge and **Updated HH:MM**. For a live ANM bus leg it shows
+   **LIVE** instead, with stops-away.
+5. On a Dynamic Island device/simulator (iPhone 14 Pro or newer), background the
+   app: the compact presentation shows the line badge and phase symbol. Long-press
+   the island for the expanded presentation (leg number, message, boarding →
+   alighting stops, status, updated time). The minimal presentation is used when
+   another Live Activity is also active.
+6. Tap the activity, or run
+   `xcrun simctl openurl booted "howtogo://trip"`; the app opens on the current
+   leg. If the app was terminated and has no journey state, the link returns
+   `false` instead of inventing a destination.
+7. Start a two-ride journey and let the schedule pass the transfer. The same
+   activity updates to **Leg 2 of M**; it is not replaced by a second card.
+8. Notifications: allow notifications, follow the trip, then lock the device.
+   Each upcoming ride leg has its own reminder
+   (`howtogo.leg.<legID>`); a scheduled leg says “scheduled”, a live ANM leg uses
+   the measured ETA. With the app in the foreground, the same reminder shows a
+   banner and plays a sound because `NotificationDelegate.willPresent` returns
+   `[.banner, .sound, .list]`.
+9. Watch: pair the watch simulator
+   (`3662207C-D05E-4615-85F8-9505F99075F0`), run the `HowToGoWatch` scheme, and
+   follow a trip on the phone. The watch shows the same phase, leg number/count,
+   line, stops and **LIVE/SCHEDULED** flag.
+10. Widget: add the HowToGo widget to the Home or Lock Screen. The saved-place
+    widget still opens `howtogo://route?saved=<id>`; the Live Activity card opens
+    `howtogo://trip`.
+
+### Device test steps
+
+1. Select team `CX3KTQP74T` and the four bundle ids above; confirm both App Group
+   entitlements resolve to `group.com.emad.howtogo` in the provisioning
+   profiles. Live Activities themselves need no separate entitlement; Push-to-start
+   would require APNs, which this project deliberately does not use.
+2. Install on an iPhone 14 Pro or newer for Dynamic Island coverage, allow
+   notifications and location “While Using”, and repeat steps 3–9 above.
+3. Lock the phone and confirm the activity remains after the screen turns off.
+   Background the app for several minutes: the card keeps its last state and
+   eventually shows **STALE** after the two-minute stale date (or at the next
+   arrival+10 minute bound) if iOS suspends the app.
+4. Disable notifications or Live Activities in Settings and confirm the app
+   still follows the trip on the map; the activity simply does not appear.
+
+### Backend and APNs limits
+
+- There is **no backend and no APNs**. Activities are requested with
+  `pushType: nil` and updated only when the app runs (foreground refresh or the
+  `location` background mode while a trip is followed). There is no remote
+  start, remote update, or push-to-start.
+- `NSSupportsLiveActivitiesFrequentUpdates = false`, so the project does not
+  request the frequent-update budget. A suspended app cannot refresh the card;
+  `staleDate` prevents it from looking live forever.
+- Local per-leg reminders are ordinary `UNTimeIntervalNotificationTrigger`
+  requests, replaced whenever the plan changes and cancelled on stop/arrival.
+  iOS limits pending local notifications (64), which is far above the number of
+  ride legs this planner produces.
+- Background location tracking can be paused by iOS or revoked by the user;
+  following a trip never depends on a server being reachable.
+- These limits are intrinsic to the no-backend requirement and are not worked
+  around by scraping a private operator backend.
+
+### Evidence
+
+- `Tests/LiveActivityWiringTests.swift`: 6 tests covering the app/widget plists,
+  App Group entitlements, project bundle ids/team, shared attributes source,
+  widget bundle membership, and the lock-screen/Dynamic Island deep-link and
+  status parity.
+- Step 4 full test run:
+  `Executed 92 tests, with 0 failures (0 unexpected)` — `** TEST SUCCEEDED **`.
+- Commit: `Step 4: Audit and test Live Activity target wiring`.
