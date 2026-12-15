@@ -266,15 +266,12 @@ final class WalkingRouterTests: XCTestCase {
         XCTAssertEqual(updated.legs.first?.isApproximateWalk, false)
         XCTAssertEqual(updated.legs.first?.coordinates.count, 2)
 
-        // The same refined journey prices the walking phase of the Live Activity.
+        // The same refined journey prices the walk shown by the Live Activity.
+        XCTAssertEqual(TripActivityBuilder.walkMinutesBefore(ride, in: updated), 7)
         let base = Date(timeIntervalSince1970: 1_000)
-        XCTAssertEqual(
-            TripActivityBuilder.phase(for: updated, at: base.addingTimeInterval(5 * 60)),
-            .walking
-        )
-        XCTAssertEqual(
-            TripActivityBuilder.phase(for: updated, at: base.addingTimeInterval(8 * 60)),
-            .waiting
+        XCTAssertGreaterThanOrEqual(
+            TripActivityBuilder.staleDate(for: updated, now: base),
+            updated.arrival
         )
 
         // A dashed fallback must not pretend to be a measured walk.

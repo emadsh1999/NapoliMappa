@@ -32,7 +32,7 @@ the step commit exists.
   highlighted line colours, map camera, live vehicles, ETA and stops-away follow
   the current leg; auto-advance to leg 2; preserve manual tap focus but let
   automatic phase changes win again.
-- [ ] **Step 3 — All-mode Live Activity, capabilities, Watch, widgets,
+- [x] **Step 3 — All-mode Live Activity, capabilities, Watch, widgets,
   notifications, GTFS-RT check.** Document a read-only check for public GTFS-RT
   feeds from EAV/Trenitalia with licence; use only if clearly public and
   licensed, otherwise scheduled data only for trains/metro/Cumana/funicular/tram
@@ -197,3 +197,112 @@ the step commit exists.
 - Step 2 full test run:
   `Executed 72 tests, with 0 failures (0 unexpected)` — `** TEST SUCCEEDED **`.
 - Commit: `Step 2: Add current-leg TripProgress model and leg focus`.
+
+## Step 3 — All-mode Live Activity, capabilities, Watch, widgets, notifications
+
+### Read-only GTFS-RT check (EAV and Trenitalia)
+
+Checked the public data pages only; no private endpoints were probed and nothing
+was scraped.
+
+- **EAV.** <https://www.eavsrl.it/open-data/> publishes its GTFS under the
+  **Italia Open Data Licence 2.0** (`https://www.dati.gov.it/iodl/2.0/`). The
+  page describes static GTFS text files (`agency`, `calendar_dates`,
+  `frequencies`, `routes`, `shapes`, `stops`, `trips`, `stop_times`) updated
+  monthly, plus the `google-transit.zip` static download on wimob. It lists
+  **no GTFS-Realtime / vehicle-position feed** and no realtime endpoint or
+  licence for one. EAV rail, Cumana, Circumflegrea and Faito therefore remain
+  scheduled.
+- **Trenitalia.** The only clearly licensed GTFS-RT feed found is
+  **Trenitalia France** on `transport.data.gouv.fr` (a French open-data portal
+  with its own licence and feed). That feed does not cover Trenitalia services
+  in Campania and is not a Napoli regional feed. No clearly public,
+  GTFS-RT-licensed feed for Trenitalia Italy / Campania regional trains was
+  found. Trenitalia, metro Line 2 and the other rail modes therefore remain
+  scheduled.
+- **Consequence applied in code.** No new realtime client was added. The map's
+  moving-vehicle dots remain ANM surface buses/trolleybuses only. The Live
+  Activity and Watch cards for metro/rail/tram/funicular/EAV/Trenitalia carry a
+  visible **SCHEDULED** badge and no live-vehicle dot; scheduled times and
+  countdowns still work.
+
+### What changed
+
+- **One capability split, no invented live data.**
+  `Sources/Features/LiveCapability.swift` keeps the old bus-only
+  `supports(route/leg/journey)` rule for map vehicles and live ETAs. New
+  `supportsTripActivity(leg/journey)` accepts every `ride` leg (bus, trolleybus,
+  metro, rail, tram, funicular, EAV, Trenitalia). A trip activity is not a live
+  claim: the payload carries `isRealtime` separately, and only ANM surface buses
+  can set it.
+- **Shared Live Activity payload.** `Sources/Models/TripActivityAttributes.swift`
+  now mirrors the five `TripProgressPhase` values and adds `legIndex`,
+  `legCount`, `isRealtime`, `isScheduled`, `updatedAt` and the line colour. It
+  also defines the `howtogo://trip` deep link.
+- **Builder from the current leg.** `Sources/Features/TripActivityBuilder.swift`
+  selects `journey.rideLegs[progress.rideIndex]`, uses the live ETA only for that
+  ride, shifts departure/arrival by the learned `rideDelay`, writes phase-specific
+  copy (walk/transfer walk, waiting, on board with stops remaining, arrived) and
+  labels scheduled vs live. `staleDate` is still at least two minutes ahead and
+  never before arrival.
+- **Same activity across legs and relaunches.**
+  `Sources/Features/TripLiveActivityController.swift` adopts an existing
+  ActivityKit activity with the same `journeyID` and updates it in place, so
+  auto-advancing from leg 1 to leg 2 (or reopening the app) does not flash a
+  second lock-screen card. Activities for other journeys are ended.
+- **Follow any planned trip.** `AppModel.canFollowTrip` and `toggleRiding()` now
+  accept scheduled journeys. The map button says **Follow bus** when the current
+  leg is a live ANM bus and **Follow trip** otherwise. While riding a scheduled
+  leg, `TripProgress` still drives phase/leg changes. When the trip advances to a
+  new ride, the previous focus vehicle is cleared and `syncFocusVehicleWithCurrentLeg`
+  re-adopts the new leg's live bus before the stale-feed fallback can end the
+  trip.
+- **One local notification per upcoming leg.**
+  `Sources/Features/TripNotificationPlanner.swift` is a pure planner that emits
+  one `TripNotificationPlan` per not-yet-boarded ride leg, using identifier
+  `howtogo.leg.<legID>`. A live ANM bus leg uses its measured ETA; every
+  scheduled leg says “scheduled” and its timetable time. `AppModel` replaces
+  pending per-leg requests whenever following starts, progress advances,
+  permission is granted or the realtime feed refreshes, and cancels them on stop
+  or arrival. Foreground notifications still use
+  `NotificationDelegate.willPresent` with `[.banner, .sound, .list]`.
+- **Lock screen + Dynamic Island parity.**
+  `WidgetExtension/TripLiveActivityWidget.swift` renders, in the lock screen,
+  expanded, compact and minimal presentations: the line-colour badge, phase
+  title/symbol, “Leg N of M”, boarding → alighting stops, the phase message,
+  stops remaining while on board, a **LIVE**, **SCHEDULED** or **STALE** badge,
+  and “Updated hh:mm”. The whole activity is a `widgetURL(TripActivityLink.url)`
+  deep link; `AppModel.handleDeepLink` opens the current leg on
+  `howtogo://trip` and keeps the existing saved-place links.
+- **Watch current-leg content.**
+  `Sources/Watch/WatchPayloads.swift`, `PhoneWatchSession.swift` and
+  `WatchApp/WatchRootView.swift` mirror all five phases and the leg number/count,
+  and show `LIVE`/`SCHEDULED` plus the same phase message and stops. The watch
+  still has no BusOne/network client.
+
+### Evidence
+
+- `Tests/TripActivityTests.swift`:
+  - activity attributes exist for bus, metro, rail, tram and funicular rides and
+    are nil for a walk-only journey;
+  - the second leg of a two-ride journey reports `legIndex 2`, `legCount 2`,
+    the leg-2 route/stops, scheduled state and no live stops-away;
+  - walking and transfer-walk copy uses the refined minutes before that ride;
+  - a live ANM bus leg sets `isRealtime`, measured departure and stops-away;
+  - arrived copy, all five phase titles/symbols, stale date, foreground policy
+    and the `howtogo://trip` deep link are covered.
+- `Tests/TripNotificationPlannerTests.swift`: one reminder per upcoming leg,
+  identifiers under `howtogo.leg.`, scheduled wording, no reminder for a boarded
+  leg, no reminders after arrival, waiting-at-stop immediate reminder and live
+  bus measured-ETA wording.
+- `Tests/LiveCapabilityTests.swift`: every ride mode supports a trip activity;
+  a walk-only journey does not; bundled Line 2 supports an activity but remains
+  not live for map vehicles.
+- `Tests/WatchSyncTests.swift`: five watch phases, leg index/count and
+  scheduled flag round-trip through the watch payload.
+- `Tests/WalkingRouterTests.swift`: refined walk minutes still feed the shared
+  activity builder.
+- Step 3 full test run:
+  `Executed 86 tests, with 0 failures (0 unexpected)` — `** TEST SUCCEEDED **`.
+- `HowToGoWatch` scheme build: `** BUILD SUCCEEDED **`.
+- Commit: `Step 3: Add scheduled-trip Live Activities, per-leg reminders and watch content`.

@@ -36,7 +36,9 @@ final class WatchSyncTests: XCTestCase {
             stopsAway: nil,
             stopsRemaining: 3,
             isRealtime: true,
-            message: "Get off in 3 stops"
+            message: "Get off in 3 stops",
+            legIndex: 2,
+            legCount: 3
         )
         let snapshot = WatchTripSnapshot(journeyID: "journey-1", state: state)
 
@@ -48,12 +50,17 @@ final class WatchSyncTests: XCTestCase {
         XCTAssertEqual(decoded.phase, .onBoard)
         XCTAssertEqual(decoded.lineColorHex, "FF0000")
         XCTAssertEqual(decoded.stopsRemaining, 3)
+        XCTAssertEqual(decoded.legIndex, 2)
+        XCTAssertEqual(decoded.legCount, 3)
         XCTAssertTrue(decoded.isRealtime)
+        XCTAssertFalse(decoded.isScheduled)
         XCTAssertFalse(decoded.isFinished)
     }
 
     func testEveryTripPhaseHasAWatchTitleAndSymbol() {
-        let phases: [TripPhase] = [.walking, .waiting, .onBoard, .arrived]
+        let phases: [TripPhase] = [
+            .walkingToStop, .waitingAtStop, .onBoard, .transferWalk, .arrived,
+        ]
         for phase in phases {
             let state = TripActivityAttributes.ContentState(
                 phase: phase,
@@ -69,7 +76,9 @@ final class WatchSyncTests: XCTestCase {
                 stopsAway: nil,
                 stopsRemaining: nil,
                 isRealtime: false,
-                message: "Test"
+                message: "Test",
+                legIndex: 1,
+                legCount: 1
             )
             let snapshot = WatchTripSnapshot(journeyID: "j", state: state)
             XCTAssertEqual(snapshot.phase.rawValue, phase.rawValue)
@@ -91,7 +100,9 @@ final class WatchSyncTests: XCTestCase {
             stopsRemaining: 0,
             stopsAway: nil,
             message: "You have arrived",
-            isRealtime: false
+            isRealtime: false,
+            legIndex: 1,
+            legCount: 1
         ).isFinished)
     }
 

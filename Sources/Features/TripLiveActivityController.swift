@@ -20,9 +20,23 @@ final class TripLiveActivityController {
             return
         }
 
-        // A previous app process may have left an activity behind. Replace it
-        // instead of stacking a second lock-screen card for the same trip.
-        for old in Activity<TripActivityAttributes>.activities {
+        // A previous app process may have left an activity behind. Adopt the
+        // one for this same journey and update it in place, so advancing from
+        // leg 1 to leg 2 never flashes a second lock-screen card. Activities
+        // for other journeys are replaced.
+        let existing = Activity<TripActivityAttributes>.activities
+        if let matching = existing.first(where: {
+            $0.attributes.journeyID == attributes.journeyID
+        }) {
+            activity = matching
+            update(state: state, staleDate: staleDate)
+            for other in existing where other.id != matching.id {
+                Task { await other.end(nil, dismissalPolicy: .immediate) }
+            }
+            return
+        }
+
+        for old in existing {
             Task { await old.end(nil, dismissalPolicy: .immediate) }
         }
 

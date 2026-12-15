@@ -124,7 +124,7 @@ extension WatchTripSnapshot {
     init(journeyID: String, state: TripActivityAttributes.ContentState) {
         self.init(
             journeyID: journeyID,
-            phase: WatchTripPhase(rawValue: state.phase.rawValue) ?? .waiting,
+            phase: WatchTripPhase(rawValue: state.phase.rawValue) ?? .waitingAtStop,
             routeShortName: state.routeShortName,
             headsign: state.headsign,
             lineColorHex: state.lineColorHex,
@@ -137,7 +137,9 @@ extension WatchTripSnapshot {
             stopsRemaining: state.stopsRemaining,
             stopsAway: state.stopsAway,
             message: state.message,
-            isRealtime: state.isRealtime
+            isRealtime: state.isRealtime,
+            legIndex: state.legIndex,
+            legCount: state.legCount
         )
     }
 }

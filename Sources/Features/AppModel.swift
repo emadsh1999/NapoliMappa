@@ -143,6 +143,8 @@ final class AppModel: ObservableObject {
     private let notificationCenter = UNUserNotificationCenter.current()
     private var notificationsAuthorized = false
     private static let leaveNotificationID = "howtogo.leave"
+    private var scheduledNotificationIDs: [String] = []
+    private var lastNotificationSignature: String?
 
     private var demoBaseDate: Date?
     private var demoBaseWall: Date?
@@ -370,6 +372,15 @@ final class AppModel: ObservableObject {
         return !vehicles.isEmpty
     }
 
+    /// Any planned journey with a ride leg can be followed, even when its
+    /// current leg is a scheduled metro, train, tram, funicular or EAV service.
+    var canFollowTrip: Bool {
+        if let journey = selectedJourney {
+            return LiveCapability.supportsTripActivity(journey)
+        }
+        return !vehicles.isEmpty
+    }
+
     /// Countdown to the alighting stop while following a journey bus.
     var rideProgress: RideProgress? {
         guard isRiding,
@@ -380,9 +391,16 @@ final class AppModel: ObservableObject {
               sequence >= 1,
               sequence <= trip.stops.count else { return nil }
 
-        let alightStopIndex = selectedJourney?
-            .rideLegs.first(where: { $0.id == focusedLegID })?
-            .alightingStopIndex ?? trackedDestinationIndex
+        let alightStopIndex: Int?
+        if let progress = tripProgress,
+           let journey = selectedJourney,
+           journey.rideLegs.indices.contains(progress.rideIndex) {
+            alightStopIndex = journey.rideLegs[progress.rideIndex].alightingStopIndex
+        } else {
+            alightStopIndex = selectedJourney?
+                .rideLegs.first(where: { $0.id == focusedLegID })?
+                .alightingStopIndex ?? trackedDestinationIndex
+        }
         guard let alightStopIndex,
               let alightPosition = trip.stops.firstIndex(where: {
                   $0.stopIndex == alightStopIndex
@@ -559,6 +577,9 @@ final class AppModel: ObservableObject {
 
     @discardableResult
     func handleDeepLink(_ url: URL) -> Bool {
+        if TripActivityLink.isTrip(url) {
+            return openFollowedTrip()
+        }
         guard let id = SavedPlaceLink.savedPlaceID(from: url) else { return false }
         guard let saved = savedPlaces.first(where: { $0.id == id }) else {
             // Keep the link useful after a place was deleted: show the list
@@ -567,6 +588,29 @@ final class AppModel: ObservableObject {
             return true
         }
         route(to: saved)
+        return true
+    }
+
+    /// Opens the map on the current leg after a tap on the Live Activity or a
+    /// trip widget. The activity only exists while the app knows the journey,
+    /// so a cold launch without state returns false rather than inventing one.
+    @discardableResult
+    private func openFollowedTrip() -> Bool {
+        guard let journey = selectedJourney else { return false }
+        isShowingSearch = false
+        isShowingPlanner = false
+        isShowingPicker = false
+        isShowingSavedPlaces = false
+        isShowingDirections = false
+
+        if let progress = tripProgress,
+           journey.rideLegs.indices.contains(progress.rideIndex) {
+            let leg = journey.rideLegs[progress.rideIndex]
+            focusedLegID = leg.id
+            applyFocusRouteFields(to: leg)
+        }
+        refresh()
+        mapFocusToken += 1
         return true
     }
 
@@ -878,6 +922,7 @@ final class AppModel: ObservableObject {
             }
         }
 
+        let previousRideIndex = tripProgress?.rideIndex
         let progress = TripProgress.advance(
             previous: tripProgress,
             journey: journey,
@@ -898,11 +943,20 @@ final class AppModel: ObservableObject {
             lastAutomaticProgressKey = automaticKey
             manualFocusedLegID = nil
             focusedLegID = leg.id
+            if previousRideIndex != progress.rideIndex {
+                // A followed vehicle from the previous leg is no longer the
+                // rider's bus; do not let its disappearance stop the trip.
+                focusVehicleID = nil
+                lastFocusVehicle = nil
+                focusMissingSince = nil
+            }
             applyFocusRouteFields(to: leg)
             if let journey = selectedJourney, directionsOverlay != nil {
                 directionsOverlay = buildDirectionsOverlay(for: journey)
             }
             mapFocusToken += 1
+            // The set of upcoming legs changed: replace the per-leg reminders.
+            scheduleLeaveNotificationIfNeeded()
         } else if manualFocusedLegID == nil, focusedLegID != leg.id {
             // e.g. journey was replaced/refined with the same progress key.
             applyFocus(to: leg, moveCamera: true, refreshNow: false)
@@ -1448,7 +1502,7 @@ final class AppModel: ObservableObject {
             stopRideTracking()
             return
         }
-        if let journey = selectedJourney, !LiveCapability.supports(journey, store: store) {
+        if let journey = selectedJourney, !LiveCapability.supportsTripActivity(journey) {
             return
         }
         // When a journey is previewed, follow the live vehicle named in the
@@ -1500,14 +1554,15 @@ final class AppModel: ObservableObject {
         tripProgress = nil
         lastAutomaticProgressKey = nil
         manualFocusedLegID = nil
+        cancelLeaveNotification()
         liveActivity.end()
         watchSession.publish(trip: nil)
         locationProvider.endTripTracking()
     }
 
-    /// Called after every refresh and when riding starts. The activity exists
-    /// only while a live ANM bus leg is being followed; a metro, funicular, EAV
-    /// or Trenitalia trip can never reach ActivityKit through the builder.
+    /// Called after every refresh and when riding starts. The activity follows
+    /// the `TripProgress` current leg for every mode; scheduled rail/metro/tram/
+    /// funicular/EAV services get a “scheduled” card instead of live data.
     private func refreshLiveActivity(at current: Date) {
         guard let trip = tripActivity(at: current) else {
             liveActivity.end()
@@ -1534,29 +1589,40 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Builds the one payload both the Live Activity and the watch render.
-    /// Returns nil unless the rider is following a live ANM bus leg.
+    /// Builds the one payload both the Live Activity and the watch render from
+    /// the current `TripProgress` leg. Any ride mode is allowed; only a current
+    /// ANM surface bus can supply live ETA/stops-away data.
     private func tripActivity(
         at current: Date
     ) -> (attributes: TripActivityAttributes, state: TripActivityAttributes.ContentState, staleDate: Date)? {
         guard isRiding,
               let journey = selectedJourney,
-              let ride = liveBusRide(for: journey) else { return nil }
+              let progress = tripProgress,
+              let ride = TripActivityBuilder.currentRide(for: journey, progress: progress) else {
+            return nil
+        }
+        let lastAlightingName = journey.rideLegs.last?
+            .alightingStopIndex
+            .flatMap { store.stop(at: $0)?.name }
         let destinationName = destinationPlace?.name
-            ?? ride.alightingStopIndex.flatMap { store.stop(at: $0)?.name }
+            ?? lastAlightingName
             ?? "your destination"
+        let live = liveArrival(
+            for: ride,
+            notBefore: earliestCatch(for: ride, in: journey),
+            walkMinutesBefore: walkMinutesBefore(ride, in: journey)
+        )
         guard let attributes = TripActivityBuilder.attributes(
             for: journey,
-            ride: ride,
             store: store,
             originName: "Your location",
             destinationName: destinationName
         ),
         let state = TripActivityBuilder.state(
             for: journey,
-            ride: ride,
+            progress: progress,
             store: store,
-            live: liveArrival(forJourney: journey),
+            live: live,
             stopsRemaining: rideProgress?.stopsRemaining,
             destinationName: destinationName,
             at: current
@@ -1582,40 +1648,114 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Replaces the single pending "leave now / bus arriving" reminder with the
-    /// latest live ETA. Called after every successful realtime poll.
+    /// One reminder for every upcoming ride leg. A live ANM bus leg can use
+    /// its measured ETA; scheduled metro/rail/tram/funicular/EAV legs say so.
+    /// Called when following starts, when progress advances, when permission is
+    /// granted and after every realtime poll. The signature check avoids
+    /// re-registering identical requests every second.
     private func scheduleLeaveNotificationIfNeeded() {
-        guard isRiding, notificationsAuthorized,
-              let journey = selectedJourney,
-              LiveCapability.supports(journey, store: store),
-              let live = liveArrival(forJourney: journey) else { return }
-        notificationCenter.removePendingNotificationRequests(withIdentifiers: [Self.leaveNotificationID])
-
-        let leaveIn = live.leaveInMinutes ?? live.minutes
-        let content = UNMutableNotificationContent()
-        content.sound = .default
-        if leaveIn <= 0 {
-            content.title = "Bus arriving"
-            content.body = "\(live.routeShortName) reaches \(live.boardingStopName) in \(max(0, live.minutes)) min."
-        } else {
-            content.title = "Time to leave"
-            content.body = "Walk to \(live.boardingStopName); \(live.routeShortName) arrives in \(live.minutes) min."
+        let current = currentDate()
+        guard isRiding, notificationsAuthorized, let journey = selectedJourney else {
+            cancelLeaveNotification()
+            return
         }
 
-        let delay: TimeInterval = leaveIn <= 0
-            ? 5
-            : TimeInterval(min(leaveIn, 60) * 60)
-        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: delay, repeats: false)
-        notificationCenter.add(UNNotificationRequest(
-            identifier: Self.leaveNotificationID,
-            content: content,
-            trigger: trigger
-        ))
+        var etas: [String: LiveBusArrival] = [:]
+        for leg in journey.rideLegs {
+            if let live = liveArrival(
+                for: leg,
+                notBefore: earliestCatch(for: leg, in: journey),
+                walkMinutesBefore: walkMinutesBefore(leg, in: journey)
+            ) {
+                etas[leg.id] = live
+            }
+        }
+
+        let plans = TripNotificationPlanner.plans(
+            for: journey,
+            progress: tripProgress,
+            store: store,
+            liveETA: etas,
+            now: current
+        )
+        let signature = plans.map { plan -> String in
+            let fire = plan.fireDate.timeIntervalSince(current) > 60
+                ? "\(Int(plan.fireDate.timeIntervalSince1970 / 60))"
+                : "now"
+            return "\(plan.identifier)|\(plan.title)|\(plan.body)|\(fire)"
+        }.joined(separator: "\n")
+        guard signature != lastNotificationSignature else { return }
+        lastNotificationSignature = signature
+
+        let oldIDs = scheduledNotificationIDs + [Self.leaveNotificationID]
+        notificationCenter.removePendingNotificationRequests(withIdentifiers: oldIDs)
+        notificationCenter.removeDeliveredNotifications(withIdentifiers: oldIDs)
+        scheduledNotificationIDs = plans.map(\.identifier)
+
+        for plan in plans {
+            let content = UNMutableNotificationContent()
+            content.title = plan.title
+            content.body = plan.body
+            content.sound = .default
+            let delay = max(1, plan.fireDate.timeIntervalSince(current))
+            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: delay, repeats: false)
+            notificationCenter.add(UNNotificationRequest(
+                identifier: plan.identifier,
+                content: content,
+                trigger: trigger
+            ))
+        }
     }
 
     private func cancelLeaveNotification() {
-        notificationCenter.removePendingNotificationRequests(withIdentifiers: [Self.leaveNotificationID])
-        notificationCenter.removeDeliveredNotifications(withIdentifiers: [Self.leaveNotificationID])
+        let ids = scheduledNotificationIDs + [Self.leaveNotificationID]
+        notificationCenter.removePendingNotificationRequests(withIdentifiers: ids)
+        notificationCenter.removeDeliveredNotifications(withIdentifiers: ids)
+        scheduledNotificationIDs = []
+        lastNotificationSignature = nil
+    }
+
+    /// Keeps the followed vehicle in step with `TripProgress`. When the trip
+    /// advances to a scheduled leg, there is no vehicle to keep; when it
+    /// advances to another live bus, the new leg's arrival is adopted before
+    /// the stale-feed fallback can stop the trip.
+    private func syncFocusVehicleWithCurrentLeg() {
+        guard isRiding,
+              let journey = selectedJourney,
+              let progress = tripProgress,
+              journey.rideLegs.indices.contains(progress.rideIndex) else { return }
+        let ride = journey.rideLegs[progress.rideIndex]
+        guard let live = liveArrival(
+            for: ride,
+            notBefore: earliestCatch(for: ride, in: journey),
+            walkMinutesBefore: walkMinutesBefore(ride, in: journey)
+        ) else {
+            // While on board, the live ETA for the boarding stop is gone but
+            // the same vehicle may still be on the line: keep it so get-off
+            // progress survives. A scheduled leg has no matching live vehicle.
+            if let focusVehicleID,
+               let current = vehicles.first(where: { $0.id == focusVehicleID }),
+               current.routeIndex == ride.routeIndex,
+               current.isRealtime {
+                lastFocusVehicle = current
+                focusMissingSince = nil
+                return
+            }
+            focusVehicleID = nil
+            lastFocusVehicle = nil
+            focusMissingSince = nil
+            return
+        }
+        guard let vehicle = vehicles.first(where: { $0.id == live.id })
+                ?? vehicles.first(where: { $0.id == live.vehicleID }) else {
+            focusVehicleID = nil
+            lastFocusVehicle = nil
+            focusMissingSince = nil
+            return
+        }
+        focusVehicleID = vehicle.id
+        lastFocusVehicle = vehicle
+        focusMissingSince = nil
     }
 
     private func nearestVehicle() -> LiveVehicle? {
@@ -1671,6 +1811,7 @@ final class AppModel: ObservableObject {
 
         rebuildVehicles(route: route, routeIndex: routeIndex, direction: direction, current: current)
         appendJourneyVehicles()
+        syncFocusVehicleWithCurrentLeg()
         updateNextArrival(routeIndex: routeIndex, direction: direction, current: current)
 
         if ProcessInfo.processInfo.environment["DEMO_BOARD"] == "1",

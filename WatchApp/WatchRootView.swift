@@ -34,16 +34,18 @@ private struct WatchTripView: View {
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(.secondary)
                             Spacer(minLength: 0)
-                            if trip.isRealtime {
-                                Text("LIVE")
-                                    .font(.caption2.weight(.bold))
-                                    .foregroundStyle(.green)
-                            }
+                            Text(trip.isRealtime ? "LIVE" : "SCHEDULED")
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(trip.isRealtime ? Color.green : Color.gray)
                         }
 
                         Text(trip.message)
                             .font(.headline)
                             .fixedSize(horizontal: false, vertical: true)
+
+                        Text("Leg \(trip.legIndex) of \(trip.legCount)")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
 
                         VStack(alignment: .leading, spacing: 3) {
                             Label(trip.boardingStopName, systemImage: "arrow.up.circle.fill")

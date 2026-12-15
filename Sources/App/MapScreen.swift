@@ -362,12 +362,16 @@ struct MapScreen: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.regular)
 
-                if model.canFollowLiveBus || model.isRiding {
+                if model.canFollowTrip || model.isRiding {
                     Button {
                         model.toggleRiding()
                     } label: {
-                        Label(model.isRiding ? "Stop following" : "Follow bus",
-                              systemImage: model.isRiding ? "stop.fill" : "location.fill")
+                        Label(
+                            model.isRiding
+                                ? "Stop following"
+                                : (model.canFollowLiveBus ? "Follow bus" : "Follow trip"),
+                            systemImage: model.isRiding ? "stop.fill" : "location.fill"
+                        )
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.regular)

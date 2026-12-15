@@ -1,26 +1,32 @@
 import Foundation
 
-/// Builds the Live Activity payload from a planned journey. Pure and
-/// testable; the ActivityKit wrapper only starts/updates/ends the activity.
+/// Builds the Live Activity payload from the followed journey's *current* leg.
+/// Pure and testable; the ActivityKit wrapper only starts/updates/ends the
+/// activity. Every mode can start an activity: the state says whether the
+/// current leg has live data or is running on its scheduled timetable.
 enum TripActivityBuilder {
-    static func focusedRide(
+    /// The ride leg selected by `TripProgress`. Falls back to the first ride
+    /// when progress is unavailable or the journey was replaced.
+    static func currentRide(
         for journey: TransitJourney,
-        store: TransitStore
+        progress: TripProgress?
     ) -> TransitJourneyLeg? {
-        journey.rideLegs.first { LiveCapability.supports($0, store: store) }
+        let rides = journey.rideLegs
+        guard !rides.isEmpty else { return nil }
+        let index = min(max(progress?.rideIndex ?? 0, 0), rides.count - 1)
+        return rides[index]
     }
 
-    /// Returns nil for a journey without a live ANM bus leg, so a metro,
-    /// funicular, EAV or Trenitalia trip can never start a Live Activity.
+    /// Returns nil only for a journey without a ride leg. A metro, rail, tram,
+    /// funicular, EAV or Trenitalia trip is allowed and is marked scheduled
+    /// unless its current leg has a live ETA.
     static func attributes(
         for journey: TransitJourney,
-        ride: TransitJourneyLeg? = nil,
         store: TransitStore,
         originName: String,
         destinationName: String
     ) -> TripActivityAttributes? {
-        let ride = ride ?? focusedRide(for: journey, store: store)
-        guard let ride, LiveCapability.supports(ride, store: store) else { return nil }
+        guard LiveCapability.supportsTripActivity(journey) else { return nil }
         return TripActivityAttributes(
             journeyID: journey.id,
             originName: originName,
@@ -30,36 +36,45 @@ enum TripActivityBuilder {
 
     static func state(
         for journey: TransitJourney,
-        ride: TransitJourneyLeg,
+        progress: TripProgress,
         store: TransitStore,
         live: LiveBusArrival?,
         stopsRemaining: Int?,
         destinationName: String,
         at now: Date
     ) -> TripActivityAttributes.ContentState? {
-        guard let routeIndex = ride.routeIndex,
+        guard let ride = currentRide(for: journey, progress: progress),
+              let routeIndex = ride.routeIndex,
               let route = store.route(at: routeIndex) else { return nil }
 
-        let phase = phase(for: journey, at: now)
-        let departure = ride.departure ?? journey.departure
-        let arrival = ride.arrival ?? journey.arrival
+        let phase = TripPhase(progress.phase)
+        let scheduledDeparture = ride.departure ?? journey.departure
+        let scheduledArrival = ride.arrival ?? journey.arrival
+        let departure = scheduledDeparture.addingTimeInterval(progress.rideDelay)
+        let arrival = scheduledArrival.addingTimeInterval(progress.rideDelay)
         let boardingStop = ride.boardingStopIndex.flatMap { store.stop(at: $0)?.name } ?? "the stop"
         let alightingStop = ride.alightingStopIndex.flatMap { store.stop(at: $0)?.name } ?? "your stop"
-        let minutes = max(0, Int(ceil(departure.timeIntervalSince(now) / 60)))
-        let message: String
+        let walkMinutes = walkMinutesBefore(ride, in: journey)
+        let isRealtime = live?.isRealtime == true
+        let minutesToDeparture = phase == .onBoard || phase == .arrived
+            ? 0
+            : max(0, Int(ceil(departure.timeIntervalSince(now) / 60)))
 
+        let message: String
         switch phase {
-        case .walking:
-            if let rideArrival = ride.arrival, now >= rideArrival {
-                message = "Walk to \(destinationName)"
-            } else {
-                message = "Walk to \(boardingStop)"
-            }
-        case .waiting:
-            if let live {
+        case .walkingToStop:
+            message = walkMinutes > 0
+                ? "Walk \(walkMinutes) min to \(boardingStop)"
+                : "Head to \(boardingStop)"
+        case .transferWalk:
+            message = walkMinutes > 0
+                ? "Transfer: walk \(walkMinutes) min to \(boardingStop)"
+                : "Transfer to \(boardingStop)"
+        case .waitingAtStop:
+            if let live, live.isRealtime {
                 message = "\(live.routeShortName) in \(max(0, live.minutes)) min at \(boardingStop)"
             } else {
-                message = "\(route.shortName) at \(boardingStop) in \(minutes) min"
+                message = "\(route.shortName) at \(boardingStop) · \(timeText(departure)) scheduled"
             }
         case .onBoard:
             if let stopsRemaining {
@@ -75,7 +90,7 @@ enum TripActivityBuilder {
 
         return TripActivityAttributes.ContentState(
             phase: phase,
-            routeShortName: route.shortName,
+            routeShortName: ride.routeShortName ?? route.shortName,
             headsign: ride.headsign ?? route.longName,
             lineColorHex: route.colorHex,
             boardingStopName: boardingStop,
@@ -83,30 +98,14 @@ enum TripActivityBuilder {
             departure: departure,
             arrival: arrival,
             updatedAt: now,
-            minutesToDeparture: minutes,
-            stopsAway: live?.stopsAway,
+            minutesToDeparture: minutesToDeparture,
+            stopsAway: isRealtime ? live?.stopsAway : nil,
             stopsRemaining: stopsRemaining,
-            isRealtime: live?.isRealtime ?? false,
-            message: message
+            isRealtime: isRealtime,
+            message: message,
+            legIndex: min(max(progress.rideIndex, 0), journey.rideLegs.count - 1) + 1,
+            legCount: journey.rideLegs.count
         )
-    }
-
-    static func phase(for journey: TransitJourney, at now: Date) -> TripPhase {
-        guard let rideIndex = journey.legs.firstIndex(where: { $0.kind == .ride }),
-              let ride = journey.legs[safe: rideIndex] else { return .walking }
-
-        if now >= journey.arrival { return .arrived }
-        if let rideArrival = ride.arrival, now >= rideArrival {
-            let hasWalkAfter = journey.legs[(rideIndex + 1)...].contains { $0.kind == .walk }
-            return hasWalkAfter ? .walking : .arrived
-        }
-        if let departure = ride.departure, now >= departure { return .onBoard }
-
-        let walkBefore = journey.legs[..<rideIndex]
-            .filter { $0.kind == .walk }
-            .reduce(0) { $0 + $1.minutes }
-        let walkingUntil = journey.departure.addingTimeInterval(TimeInterval(walkBefore * 60))
-        return now < walkingUntil ? .walking : .waiting
     }
 
     /// Gives the system a timestamp after which the activity is visibly old,
@@ -114,10 +113,47 @@ enum TripActivityBuilder {
     static func staleDate(for journey: TransitJourney, now: Date) -> Date {
         max(now.addingTimeInterval(120), journey.arrival.addingTimeInterval(600))
     }
+
+    /// Walking minutes immediately before this ride: the access walk for the
+    /// first leg and the transfer walk for a later one.
+    static func walkMinutesBefore(
+        _ leg: TransitJourneyLeg,
+        in journey: TransitJourney
+    ) -> Int {
+        guard let index = journey.legs.firstIndex(where: { $0.id == leg.id }) else {
+            return 0
+        }
+        var cursor = index
+        var minutes = 0
+        while cursor > 0 {
+            cursor -= 1
+            let previous = journey.legs[cursor]
+            guard previous.kind == .walk else { break }
+            minutes += previous.minutes
+        }
+        return minutes
+    }
+
+    private static func timeText(_ date: Date) -> String {
+        timeFormatter.string(from: date)
+    }
+
+    private static let timeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "HH:mm"
+        return formatter
+    }()
 }
 
-private extension Array {
-    subscript(safe index: Int) -> Element? {
-        indices.contains(index) ? self[index] : nil
+private extension TripPhase {
+    init(_ phase: TripProgressPhase) {
+        switch phase {
+        case .walkingToStop: self = .walkingToStop
+        case .waitingAtStop: self = .waitingAtStop
+        case .onBoard: self = .onBoard
+        case .transferWalk: self = .transferWalk
+        case .arrived: self = .arrived
+        }
     }
 }

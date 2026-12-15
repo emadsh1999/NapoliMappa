@@ -10,30 +10,41 @@ enum WatchMessageKey {
     static let requestAccepted = "requestAccepted"
 }
 
-/// The four states shown on the watch, mirrored from the phone's
-/// `TripPhase` without importing ActivityKit on watchOS.
+/// The five states shown on the watch, mirrored from the phone's `TripPhase`
+/// without importing ActivityKit on watchOS.
 enum WatchTripPhase: String, Codable, Hashable, Sendable {
-    case walking
-    case waiting
+    case walkingToStop
+    case waitingAtStop
     case onBoard
+    case transferWalk
     case arrived
 
     var title: String {
         switch self {
-        case .walking: return "Walk"
-        case .waiting: return "Waiting"
+        case .walkingToStop: return "Walk"
+        case .waitingAtStop: return "Waiting"
         case .onBoard: return "On board"
+        case .transferWalk: return "Transfer walk"
         case .arrived: return "Arrived"
         }
     }
 
     var symbol: String {
         switch self {
-        case .walking: return "figure.walk"
-        case .waiting: return "clock.fill"
+        case .walkingToStop: return "figure.walk"
+        case .waitingAtStop: return "clock.fill"
         case .onBoard: return "bus.fill"
+        case .transferWalk: return "figure.walk.circle"
         case .arrived: return "checkmark.circle.fill"
         }
+    }
+
+    var isWalking: Bool {
+        self == .walkingToStop || self == .transferWalk
+    }
+
+    var isWaiting: Bool {
+        self == .waitingAtStop
     }
 }
 
@@ -89,8 +100,11 @@ struct WatchTripSnapshot: Codable, Hashable, Sendable {
     let stopsAway: Int?
     let message: String
     let isRealtime: Bool
+    let legIndex: Int
+    let legCount: Int
 
     var isFinished: Bool { phase == .arrived }
+    var isScheduled: Bool { !isRealtime }
 }
 
 /// A request from the watch for the phone to show directions to a saved place.

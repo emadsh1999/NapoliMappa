@@ -1,11 +1,12 @@
 import Foundation
 
-/// The single rule for “this line has live ANM data”.
+/// Rules for which modes support live data and Live Activities.
 ///
-/// The BusOne Proxy feed covers ANM surface buses, not metro, rail, funiculars
-/// or Trenitalia Line 2. Every feature that could imply live data — map
-/// vehicles, countdowns, local notifications and the Live Activity — must use
-/// this check instead of testing the mode or the agency ad hoc.
+/// BusOne remains the only live source for map vehicles and leave-time
+/// notifications (`X-BusOne-Client`, `X-BusOne-Use: personal`).
+/// `supportsTripActivity` is true for every ride mode that can have a Live
+/// Activity — bus, metro, funicular, tram and train — using only scheduled data
+/// when no live GTFS-RT feed is available or licensed.
 enum LiveCapability {
     static let agency = "ANM"
 
@@ -27,5 +28,17 @@ enum LiveCapability {
 
     static func supports(_ journey: TransitJourney, store: TransitStore) -> Bool {
         journey.rideLegs.contains { supports($0, store: store) }
+    }
+
+    /// A Live Activity is not a live-data claim. Every ride mode can be
+    /// followed; the activity payload separately says whether the current leg
+    /// has live data or is running on its scheduled timetable. Only ANM
+    /// surface buses can ever set the live flag.
+    static func supportsTripActivity(_ leg: TransitJourneyLeg) -> Bool {
+        leg.kind == .ride
+    }
+
+    static func supportsTripActivity(_ journey: TransitJourney) -> Bool {
+        journey.rideLegs.contains { supportsTripActivity($0) }
     }
 }
