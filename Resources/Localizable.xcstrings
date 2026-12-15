@@ -1,0 +1,111 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Best for you" : {
+      "localizations" : {
+        "it" : { "stringUnit" : { "state" : "translated", "value" : "Migliore per te" } }
+      }
+    },
+    "Cancel" : {
+      "localizations" : {
+        "it" : { "stringUnit" : { "state" : "translated", "value" : "Annulla" } }
+      }
+    },
+    "Center on my location" : {
+      "localizations" : {
+        "it" : { "stringUnit" : { "state" : "translated", "value" : "Centra sulla mia posizione" } }
+      }
+    },
+    "Delete my history" : {
+      "localizations" : {
+        "it" : { "stringUnit" : { "state" : "translated", "value" : "Elimina la mia cronologia" } }
+      }
+    },
+    "Directions" : {
+      "localizations" : {
+        "it" : { "stringUnit" : { "state" : "translated", "value" : "Indicazioni" } }
+      }
+    },
+    "Fastest" : {
+      "localizations" : {
+        "it" : { "stringUnit" : { "state" : "translated", "value" : "Più veloce" } }
+      }
+    },
+    "Follow trip" : {
+      "localizations" : {
+        "it" : { "stringUnit" : { "state" : "translated", "value" : "Segui il viaggio" } }
+      }
+    },
+    "Learning your preferences" : {
+      "localizations" : {
+        "it" : { "stringUnit" : { "state" : "translated", "value" : "Sto imparando le tue preferenze" } }
+      }
+    },
+    "Map of Naples" : {
+      "localizations" : {
+        "it" : { "stringUnit" : { "state" : "translated", "value" : "Mappa di Napoli" } }
+      }
+    },
+    "No route found" : {
+      "localizations" : {
+        "it" : { "stringUnit" : { "state" : "translated", "value" : "Nessun percorso trovato" } }
+      }
+    },
+    "Off: the app uses the sensible/fastest ranking only." : {
+      "localizations" : {
+        "it" : { "stringUnit" : { "state" : "translated", "value" : "Disattivato: l'app usa solo l'ordine sensato/più veloce." } }
+      }
+    },
+    "Personalisation" : {
+      "localizations" : {
+        "it" : { "stringUnit" : { "state" : "translated", "value" : "Personalizzazione" } }
+      }
+    },
+    "Reset what the app learned" : {
+      "localizations" : {
+        "it" : { "stringUnit" : { "state" : "translated", "value" : "Reimposta ciò che l'app ha imparato" } }
+      }
+    },
+    "Saved places" : {
+      "localizations" : {
+        "it" : { "stringUnit" : { "state" : "translated", "value" : "Luoghi salvati" } }
+      }
+    },
+    "Search destination" : {
+      "localizations" : {
+        "it" : { "stringUnit" : { "state" : "translated", "value" : "Cerca destinazione" } }
+      }
+    },
+    "Settings" : {
+      "localizations" : {
+        "it" : { "stringUnit" : { "state" : "translated", "value" : "Impostazioni" } }
+      }
+    },
+    "Settings and personalisation" : {
+      "localizations" : {
+        "it" : { "stringUnit" : { "state" : "translated", "value" : "Impostazioni e personalizzazione" } }
+      }
+    },
+    "Show on map" : {
+      "localizations" : {
+        "it" : { "stringUnit" : { "state" : "translated", "value" : "Mostra sulla mappa" } }
+      }
+    },
+    "Start trip" : {
+      "localizations" : {
+        "it" : { "stringUnit" : { "state" : "translated", "value" : "Inizia il viaggio" } }
+      }
+    },
+    "Try another destination." : {
+      "localizations" : {
+        "it" : { "stringUnit" : { "state" : "translated", "value" : "Prova un'altra destinazione." } }
+      }
+    },
+    "Where to?" : {
+      "localizations" : {
+        "it" : { "stringUnit" : { "state" : "translated", "value" : "Dove andare?" } }
+      }
+    }
+  },
+  "version" : "1.0"
+}

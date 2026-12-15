@@ -13,6 +13,8 @@ struct MapScreen: View {
     var body: some View {
         TransitMapView(model: model)
             .ignoresSafeArea()
+            .accessibilityLabel("Map of Naples")
+            .accessibilityIdentifier("map")
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 10) {
                     header
@@ -88,7 +90,7 @@ struct MapScreen: View {
             } label: {
                 Image(systemName: "bookmark.fill")
                     .font(.caption.weight(.semibold))
-                    .frame(width: 38, height: 38)
+                    .frame(width: 44, height: 44)
                     .background(.regularMaterial, in: Circle())
             }
             .buttonStyle(.plain)
@@ -99,7 +101,7 @@ struct MapScreen: View {
             } label: {
                 Image(systemName: model.hasLocationFix ? "location.fill" : "location")
                     .font(.caption.weight(.semibold))
-                    .frame(width: 38, height: 38)
+                    .frame(width: 44, height: 44)
                     .background(.regularMaterial, in: Circle())
             }
             .buttonStyle(.plain)
@@ -111,7 +113,7 @@ struct MapScreen: View {
             } label: {
                 Image(systemName: "gearshape.fill")
                     .font(.caption.weight(.semibold))
-                    .frame(width: 38, height: 38)
+                    .frame(width: 44, height: 44)
                     .background(.regularMaterial, in: Circle())
             }
             .buttonStyle(.plain)

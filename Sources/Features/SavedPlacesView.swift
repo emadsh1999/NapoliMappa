@@ -155,3 +155,7 @@ struct SavedPlacesView: View {
         .padding(.vertical, 2)
     }
 }
+
+#Preview("Saved places") {
+    SavedPlacesView(model: AppModel(preview: true))
+}

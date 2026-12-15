@@ -99,3 +99,7 @@ struct SettingsView: View {
         }
     }
 }
+
+#Preview("Settings") {
+    SettingsView(model: AppModel(preview: true))
+}
