@@ -677,56 +677,65 @@ enum TransitJourneyPlanner {
     ) -> [TransitJourney] {
         guard !journeys.isEmpty else { return [] }
 
-        let fastestID = journeys.min { $0.totalMinutes < $1.totalMinutes }?.id
+        // Learning may only reorder options a rider would already consider.
+        let reasonable = PersonalisationPolicy.reasonableSet(journeys, store: store)
+        guard let fastest = reasonable.min(by: { $0.totalMinutes < $1.totalMinutes }) else {
+            return []
+        }
 
-        var scored: [TransitJourney] = journeys.map { journey in
+        let scored = reasonable.map { journey -> TransitJourney in
             let features = JourneyFeatures.make(
                 for: journey,
-                in: journeys,
+                in: reasonable,
                 context: context,
                 store: store,
                 decisions: decisions
             )
-            return journey.ranking(
+            var copy = journey
+            copy = copy.ranking(
                 score: scorer.priorScore(features),
                 isFastest: false,
                 isRecommended: false
             )
+            return copy
         }
+        let scores = Dictionary(uniqueKeysWithValues: scored.map { ($0.id, $0.score) })
+        let suggestion = PersonalisationPolicy.suggest(
+            scored,
+            scores: scores,
+            context: context,
+            decisions: decisions?.allDecisions ?? [],
+            enabled: decisions?.isEnabled ?? false
+        )
+        let ordered = suggestion?.ordered ?? scored.sorted {
+            if $0.totalMinutes != $1.totalMinutes { return $0.totalMinutes < $1.totalMinutes }
+            return $0.transferCount < $1.transferCount
+        }
+        let suggestedID = suggestion?.suggestedID
+        let exploring = suggestion?.isExploration ?? false
 
-        let recommendedID = scored.max { lhs, rhs in
-            if abs(lhs.score - rhs.score) > 0.0001 { return lhs.score < rhs.score }
-            return lhs.totalMinutes > rhs.totalMinutes
-        }?.id
-
-        scored = scored.map { journey in
+        let withBadges = ordered.map { journey in
             journey.ranking(
                 score: journey.score,
-                isFastest: journey.id == fastestID,
-                isRecommended: journey.id == recommendedID
+                isFastest: journey.id == fastest.id,
+                isRecommended: journey.id == suggestedID,
+                isExploration: exploring && journey.id == suggestedID
             )
         }
 
-        // The shortest travel time is always the first offer. The remaining
-        // options are personalised by the Core ML preference model.
-        let fastest = scored.filter { $0.id == fastestID }
-        var rest = scored.filter { $0.id != fastestID }
-        rest.sort { lhs, rhs in
-            if abs(lhs.score - rhs.score) > 0.0001 { return lhs.score > rhs.score }
-            return lhs.totalMinutes < rhs.totalMinutes
-        }
-
         // Google-style list: a couple of departure variants per line sequence,
-        // then other lines, rather than eight copies of the same ride.
+        // then other lines, rather than eight copies of the same ride. The
+        // fastest and suggested options are never dropped by this cap.
         var result: [TransitJourney] = []
         var perSequence: [String: Int] = [:]
-        for journey in fastest + rest {
+        for journey in withBadges {
             let sequence = journey.rideLegs
                 .map { "\($0.routeIndex ?? -1)-\($0.direction ?? -1)" }
                 .joined(separator: "|")
             let seen = perSequence[sequence, default: 0]
-            if seen >= 2 { continue }
-            perSequence[sequence] = seen + 1
+            let protected = journey.id == fastest.id || journey.id == suggestedID
+            if seen >= 2 && !protected { continue }
+            if seen < 2 { perSequence[sequence] = seen + 1 }
             result.append(journey)
             if result.count == 6 { break }
         }

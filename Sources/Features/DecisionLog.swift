@@ -135,6 +135,9 @@ struct JourneyDecision: Codable, Identifiable, Hashable, Sendable {
     /// Migrated `TravelEvent` rows have no negatives and are only used for
     /// location/time affinity, never for learned weight training.
     let isLegacy: Bool
+    /// True when the first suggestion deliberately showed a different mode to
+    /// stop a habit becoming a self-fulfilling loop.
+    let wasExploration: Bool?
 
     init(
         id: UUID = UUID(),
@@ -146,6 +149,7 @@ struct JourneyDecision: Codable, Identifiable, Hashable, Sendable {
         systemFirstOptionID: String?,
         suggestedOptionID: String? = nil,
         wasOverride: Bool,
+        wasExploration: Bool = false,
         source: DecisionSource,
         isLegacy: Bool = false
     ) {
@@ -158,6 +162,7 @@ struct JourneyDecision: Codable, Identifiable, Hashable, Sendable {
         self.systemFirstOptionID = systemFirstOptionID
         self.suggestedOptionID = suggestedOptionID
         self.wasOverride = wasOverride
+        self.wasExploration = wasExploration
         self.source = source
         self.isLegacy = isLegacy
     }
@@ -168,6 +173,15 @@ struct JourneyDecision: Codable, Identifiable, Hashable, Sendable {
 
     var chosenMode: String? { chosenOption?.firstLegMode ?? chosenOption?.modes.first }
     var chosenLines: [String] { chosenOption?.lines ?? [] }
+
+    var suggestedOption: JourneyOptionSnapshot? {
+        guard let suggestedOptionID else { return nil }
+        return options.first { $0.id == suggestedOptionID }
+    }
+
+    var suggestedMode: String? {
+        suggestedOption?.firstLegMode ?? suggestedOption?.modes.first
+    }
 }
 
 // MARK: - Local decision log
@@ -402,6 +416,7 @@ final class DecisionLog: @unchecked Sendable {
         chosenOptionID: String,
         systemFirstOptionID: String?,
         suggestedOptionID: String? = nil,
+        wasExploration: Bool = false,
         source: DecisionSource
     ) -> JourneyDecision? {
         guard let chosen = options.first(where: { $0.id == chosenOptionID }) else {
@@ -417,6 +432,7 @@ final class DecisionLog: @unchecked Sendable {
             systemFirstOptionID: systemFirstOptionID,
             suggestedOptionID: effectiveSuggested,
             wasOverride: chosen.id != effectiveSuggested,
+            wasExploration: wasExploration,
             source: source
         )
         record(decision)

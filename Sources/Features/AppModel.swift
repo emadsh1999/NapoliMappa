@@ -895,6 +895,7 @@ final class AppModel: ObservableObject {
             chosenOptionID: journey.id,
             systemFirstOptionID: firstID,
             suggestedOptionID: firstID,
+            wasExploration: transitJourneys.first?.isExploration == true,
             source: source
         )
         lastLoggedJourneyID = journey.id

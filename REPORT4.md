@@ -20,7 +20,7 @@ the step commit exists.
   location, walk access, relative option features, mode one-hots and
   location/time-conditioned affinity. No global mode-popularity feature. Test
   the same journey at two origins produces different location features.
-- [ ] **Step 3 — Logical rule layer.** `PersonalisationPolicy` owns every
+- [x] **Step 3 — Logical rule layer.** `PersonalisationPolicy` owns every
   threshold; compute the reasonable set before learning; keep the fastest option
   visible; allow only reordering within that set; add the strong-habit rule and
   bounded exploration. Tests cover bus-lover/metro-nearby, no-metro and
@@ -84,6 +84,36 @@ the step commit exists.
   stopping training, delete removing the file/legacy key/reset marker, toggle
   persistence, and coarse-cell rounding.
 - Full suite: `Executed 103 tests, with 0 failures (0 unexpected)`.
+
+## Step 3 — Logical rule layer
+
+### What changed
+
+- `PersonalisationPolicy` now owns the reasonable-set limits (regret
+  `max(10 min, 25%)`, first/total walking limits, transfers ≤ fewest + 1), the
+  strong-habit thresholds (8 min and 30%, or a long habitual first walk), the
+  exploration streak/window and every future learner constant.
+- `RoutePlanner.rank` filters to the reasonable set before scoring. The fastest
+  option is always kept and cannot be dropped by the six-item display cap.
+  Personalisation may move a different reasonable option to the top, but it can
+  never promote an option outside the set.
+- A strong habit is corrected only when another option is decisively better;
+  then only that option and options within 3 minutes remain. Otherwise scores
+  order the reasonable set.
+- Exploration starts only after the habitual mode has led four times in a row,
+  only when an alternative is within 3 minutes, and only about once per ten
+  logged decisions. `JourneyDecision.wasExploration` records it.
+- With personalisation off, or fewer than three real decisions, the fastest
+  option leads exactly like the sensible/fastest list.
+
+### Evidence
+
+- `Tests/PersonalisationPolicyTests.swift`: large-regret/long-walk/extra-change
+  options are outside the reasonable set; fastest survives soft failures;
+  bus-lover with a decisively better metro gets metro first; no metro nearby
+  keeps the bus; a 15-minute slower habit is never promoted; cold start and off
+  keep the fastest first; exploration fires only inside the 3-minute window.
+- Full suite: `Executed 112 tests, with 0 failures (0 unexpected)`.
 
 ## Step 2 — Shared context and features
 

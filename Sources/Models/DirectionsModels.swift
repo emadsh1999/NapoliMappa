@@ -297,6 +297,9 @@ struct TransitJourney: Identifiable, Sendable {
     private(set) var score: Double = 0
     private(set) var isFastest: Bool = false
     private(set) var isRecommended: Bool = false
+    /// True only when the first suggestion is a deliberate exploration of
+    /// another mode inside the reasonable set.
+    private(set) var isExploration: Bool = false
 
     var rideLegs: [TransitJourneyLeg] {
         legs.filter { $0.kind == .ride }
@@ -343,15 +346,22 @@ struct TransitJourney: Identifiable, Sendable {
             transfers: transfers,
             score: score,
             isFastest: isFastest,
-            isRecommended: isRecommended
+            isRecommended: isRecommended,
+            isExploration: isExploration
         )
     }
 
-    func ranking(score: Double, isFastest: Bool, isRecommended: Bool) -> TransitJourney {
+    func ranking(
+        score: Double,
+        isFastest: Bool,
+        isRecommended: Bool,
+        isExploration: Bool = false
+    ) -> TransitJourney {
         var copy = self
         copy.score = score
         copy.isFastest = isFastest
         copy.isRecommended = isRecommended
+        copy.isExploration = isExploration
         return copy
     }
 
@@ -372,7 +382,8 @@ struct TransitJourney: Identifiable, Sendable {
             transfers: transfers,
             score: score,
             isFastest: isFastest,
-            isRecommended: isRecommended
+            isRecommended: isRecommended,
+            isExploration: isExploration
         )
     }
 }
