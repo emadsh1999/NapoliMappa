@@ -61,6 +61,9 @@ struct PersonalisationPolicy {
     static let explorationQualityWindowMinutes = 3
     /// A mode must have been chosen at least this often to count as a habit.
     static let minimumHabitChoices = 3
+    /// An override is a strong negative for the suggestion, not just one of the
+    /// ordinary unchosen options.
+    static let overrideNegativeMultiplier = 1.5
 
     // MARK: - Reasonable set
 
@@ -219,6 +222,10 @@ struct PersonalisationPolicy {
 
         var rest = allowed.filter { $0.id != suggested.id }
         rest.sort { lhs, rhs in
+            if !canReorder {
+                if lhs.totalMinutes != rhs.totalMinutes { return lhs.totalMinutes < rhs.totalMinutes }
+                return lhs.transferCount < rhs.transferCount
+            }
             let lhsScore = scores[lhs.id] ?? 0
             let rhsScore = scores[rhs.id] ?? 0
             if abs(lhsScore - rhsScore) > 0.0001 { return lhsScore > rhsScore }
@@ -250,5 +257,63 @@ struct PersonalisationPolicy {
             : 0
         return habitualFirstWalk >= habitualLongWalkMinutes
             && betterFirstWalk + 4 <= habitualFirstWalk
+    }
+
+    // MARK: - Explanation
+
+    /// Picks the feature that contributed most to putting `suggested` ahead of
+    /// the fastest option. The labels are deliberately short and concrete; they
+    /// explain the ranking, not a black box.
+    static func reason(
+        suggested: TransitJourney,
+        suggestedFeatures: JourneyFeatures,
+        fastest: TransitJourney,
+        fastestFeatures: JourneyFeatures,
+        weights: [Double]
+    ) -> String {
+        if suggested.id == fastest.id { return "Fastest" }
+
+        let suggestedVector = suggestedFeatures.vector
+        let fastestVector = fastestFeatures.vector
+        let labels: [Int: String] = [
+            13: "Fastest",
+            14: "Shorter wait",
+            15: "Less time on board",
+            16: "Shorter walk",
+            17: "Fewer changes",
+            18: "Fastest",
+            19: "Shorter walk",
+            20: "Fewer changes",
+            21: "Bus is faster from here",
+            22: "Metro is faster from here",
+            23: "Train is faster from here",
+            24: "Tram is faster from here",
+            25: "Funicular is faster from here",
+            26: "Filobus is faster from here",
+            27: "Metro or train is faster from here",
+            29: "You usually take this here",
+            30: "You usually take this here",
+            31: "You usually take this line here",
+            32: "You usually take this line here",
+            33: "You usually take this here",
+            34: "You took this recently",
+        ]
+
+        var best: (index: Int, contribution: Double)?
+        for index in weights.indices where index < suggestedVector.count
+            && index < fastestVector.count {
+            let delta = suggestedVector[index] - fastestVector[index]
+            let contribution = delta * weights[index]
+            if contribution > (best?.contribution ?? 0.0001) {
+                best = (index, contribution)
+            }
+        }
+        if let best, let label = labels[best.index] {
+            return label
+        }
+        if suggested.totalMinutes <= fastest.totalMinutes + nearEqualMinutes {
+            return "Almost as fast"
+        }
+        return "Best for you"
     }
 }

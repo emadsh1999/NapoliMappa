@@ -684,6 +684,7 @@ enum TransitJourneyPlanner {
         }
 
         let trainingCount = decisions?.trainingDecisions.count ?? 0
+        var featuresByID: [String: JourneyFeatures] = [:]
         let scored = reasonable.map { journey -> TransitJourney in
             let features = JourneyFeatures.make(
                 for: journey,
@@ -692,6 +693,7 @@ enum TransitJourneyPlanner {
                 store: store,
                 decisions: decisions
             )
+            featuresByID[journey.id] = features
             return journey.ranking(
                 score: scorer.score(features, trainingCount: trainingCount),
                 isFastest: false,
@@ -710,15 +712,30 @@ enum TransitJourneyPlanner {
             if $0.totalMinutes != $1.totalMinutes { return $0.totalMinutes < $1.totalMinutes }
             return $0.transferCount < $1.transferCount
         }
-        let suggestedID = suggestion?.suggestedID
-        let exploring = suggestion?.isExploration ?? false
+        let personalisationOn = decisions?.isEnabled ?? false
+        let suggestedID = personalisationOn ? suggestion?.suggestedID : nil
+        let exploring = personalisationOn && (suggestion?.isExploration ?? false)
+        let reason: String? = {
+            guard let suggestedID,
+                  let suggestedJourney = ordered.first(where: { $0.id == suggestedID }),
+                  let suggestedFeatures = featuresByID[suggestedID],
+                  let fastestFeatures = featuresByID[fastest.id] else { return nil }
+            return PersonalisationPolicy.reason(
+                suggested: suggestedJourney,
+                suggestedFeatures: suggestedFeatures,
+                fastest: fastest,
+                fastestFeatures: fastestFeatures,
+                weights: scorer.learner.explanationWeights
+            )
+        }()
 
         let withBadges = ordered.map { journey in
             journey.ranking(
                 score: journey.score,
                 isFastest: journey.id == fastest.id,
                 isRecommended: journey.id == suggestedID,
-                isExploration: exploring && journey.id == suggestedID
+                isExploration: exploring && journey.id == suggestedID,
+                personalisationReason: journey.id == suggestedID ? reason : nil
             )
         }
 

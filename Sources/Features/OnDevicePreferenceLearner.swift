@@ -50,6 +50,13 @@ final class OnDevicePreferenceLearner: @unchecked Sendable {
 
     var isEnabled: Bool { model?.validationPassed == true }
 
+    /// Weights used to explain a suggestion. Only a validated model is allowed
+    /// to explain itself; otherwise the hand prior is the honest answer.
+    var explanationWeights: [Double] {
+        if let model, model.validationPassed { return model.weights }
+        return PreferenceScorer.priorWeights
+    }
+
     func needsRetraining(decisionCount: Int) -> Bool {
         guard decisionCount >= PersonalisationPolicy.minimumTrainingDecisions else {
             return false
@@ -121,7 +128,13 @@ final class OnDevicePreferenceLearner: @unchecked Sendable {
 
                 for (index, vector) in vectors.enumerated() {
                     let target = index == chosenIndex ? 1.0 : 0.0
-                    let gradient = probabilities[index] - target
+                    var gradient = probabilities[index] - target
+                    // An override is a strong negative for the suggestion, not
+                    // just another unchosen option.
+                    if decision.wasOverride,
+                       decision.suggestedOptionID == decision.options[index].id {
+                        gradient *= PersonalisationPolicy.overrideNegativeMultiplier
+                    }
                     for featureIndex in weights.indices {
                         let regularizer = l2Penalty * weights[featureIndex] / Double(vectors.count)
                         weights[featureIndex] -= learningRate

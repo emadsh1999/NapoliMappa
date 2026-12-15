@@ -145,9 +145,13 @@ struct DirectionsView: View {
                 } else {
                     HStack(spacing: 6) {
                         Image(systemName: "sparkles")
-                        Text("Sensible routes, with fewer changes preferred.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        Text(
+                            model.personalisationEnabled && model.isLearningPreferences
+                                ? "Learning your preferences: \(model.personalisationTrainingCount) trips"
+                                : "Sensible routes, with fewer changes preferred."
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 4)
@@ -216,11 +220,16 @@ struct TransitJourneyRow: View {
                 Spacer(minLength: 4)
 
                 HStack(spacing: 4) {
+                    if journey.isRecommended {
+                        badge("Best for you", color: .accentColor)
+                    }
+                    if let reason = journey.personalisationReason,
+                       reason != "Fastest",
+                       journey.isRecommended {
+                        badge(reason, color: .blue)
+                    }
                     if journey.isFastest {
                         badge("Fastest", color: .green)
-                    }
-                    if journey.isRecommended {
-                        badge("For you", color: .accentColor)
                     }
                 }
             }

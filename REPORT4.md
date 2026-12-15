@@ -31,7 +31,7 @@ the step commit exists.
   `w = min(0.7, decisions / 60)`, validate on a holdout and keep the prior if the
   learner does not win. Deterministic tests cover a morning-metro/evening-bus
   user, no drift to a much slower bus, and reset.
-- [ ] **Step 5 — Explainable UI.** The first item stays “best for you” with a
+- [x] **Step 5 — Explainable UI.** The first item stays “best for you” with a
   reason badge from the largest contributing features; show “Learning your
   preferences: N trips” until about 20 decisions; Settings toggle/reset; off
   means sensible/fastest ranking; overrides are recorded as strong negatives for
@@ -84,6 +84,31 @@ the step commit exists.
   stopping training, delete removing the file/legacy key/reset marker, toggle
   persistence, and coarse-cell rounding.
 - Full suite: `Executed 103 tests, with 0 failures (0 unexpected)`.
+
+## Step 5 — Explainable UI and overrides
+
+### What changed
+
+- The first reasonable option is marked “Best for you”. `DirectionsView` and
+  the map trip card also show a short reason taken from the largest positive
+  feature contribution versus the fastest option: “Fastest”, “Shorter walk”,
+  “Fewer changes”, “Metro is faster from here”, “You usually take this here”,
+  “You usually take this line here”, etc. A validated learned model’s weights
+  are used for the explanation; otherwise the hand prior is used.
+- The journey list shows “Learning your preferences: N trips” while
+  personalisation is on and fewer than 20 real decisions exist.
+- Settings already provides on/off, reset and delete. Turning personalisation
+  off removes the personalised first badge and returns the fastest/sensible
+  order.
+- Overrides are folded into training with a stronger negative gradient for the
+  suggested option; the chosen option remains the positive example.
+
+### Evidence
+
+- `Tests/PersonalisationPolicyTests.swift` checks the reason selector chooses
+  the largest contributing feature and never invents a habit reason from zero
+  affinity.
+- Full suite: `Executed 119 tests, with 0 failures (0 unexpected)`.
 
 ## Step 4 — On-device learner
 

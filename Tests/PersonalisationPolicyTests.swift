@@ -175,6 +175,78 @@ final class PersonalisationPolicyTests: XCTestCase {
         XCTAssertFalse(suggestion?.isExploration ?? true)
     }
 
+    // MARK: Explanation
+
+    func testReasonUsesTheLargestContributingFeature() {
+        let bus = journey(id: "bus", total: 20, walk: 5, transfers: 0, mode: .bus, route: 0)
+        let metro = journey(id: "metro", total: 22, walk: 4, transfers: 0, mode: .metro, route: 2)
+        let context = context(metroNearby: true)
+        let busFeatures = JourneyFeatures.make(
+            for: bus, in: [bus, metro], context: context, store: store
+        )
+        let metroFeatures = JourneyFeatures.make(
+            for: metro, in: [bus, metro], context: context, store: store
+        )
+
+        var metroWeight = [Double](repeating: 0, count: JourneyFeatures.names.count)
+        metroWeight[22] = 1.0
+        XCTAssertEqual(
+            PersonalisationPolicy.reason(
+                suggested: metro,
+                suggestedFeatures: metroFeatures,
+                fastest: bus,
+                fastestFeatures: busFeatures,
+                weights: metroWeight
+            ),
+            "Metro is faster from here"
+        )
+
+        var walkWeight = [Double](repeating: 0, count: JourneyFeatures.names.count)
+        walkWeight[16] = -1.0
+        XCTAssertEqual(
+            PersonalisationPolicy.reason(
+                suggested: metro,
+                suggestedFeatures: metroFeatures,
+                fastest: bus,
+                fastestFeatures: busFeatures,
+                weights: walkWeight
+            ),
+            "Shorter walk"
+        )
+
+        var affinityWeight = [Double](repeating: 0, count: JourneyFeatures.names.count)
+        affinityWeight[29] = 1.0
+        XCTAssertEqual(
+            PersonalisationPolicy.reason(
+                suggested: metro,
+                suggestedFeatures: metroFeatures,
+                fastest: bus,
+                fastestFeatures: busFeatures,
+                weights: affinityWeight
+            ),
+            "Almost as fast",
+            "zero affinity in both options must not invent a habit reason"
+        )
+    }
+
+    func testFastestSuggestionIsLabelledFastest() {
+        let bus = journey(id: "bus", total: 20, walk: 5, transfers: 0, mode: .bus, route: 0)
+        let context = context(metroNearby: true)
+        let features = JourneyFeatures.make(
+            for: bus, in: [bus], context: context, store: store
+        )
+        XCTAssertEqual(
+            PersonalisationPolicy.reason(
+                suggested: bus,
+                suggestedFeatures: features,
+                fastest: bus,
+                fastestFeatures: features,
+                weights: PreferenceScorer.priorWeights
+            ),
+            "Fastest"
+        )
+    }
+
     // MARK: Helpers
 
     private func context(metroNearby: Bool) -> JourneyContext {

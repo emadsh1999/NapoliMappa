@@ -300,6 +300,8 @@ struct TransitJourney: Identifiable, Sendable {
     /// True only when the first suggestion is a deliberate exploration of
     /// another mode inside the reasonable set.
     private(set) var isExploration: Bool = false
+    /// Short, concrete explanation for the first suggestion.
+    private(set) var personalisationReason: String?
 
     var rideLegs: [TransitJourneyLeg] {
         legs.filter { $0.kind == .ride }
@@ -347,7 +349,8 @@ struct TransitJourney: Identifiable, Sendable {
             score: score,
             isFastest: isFastest,
             isRecommended: isRecommended,
-            isExploration: isExploration
+            isExploration: isExploration,
+            personalisationReason: personalisationReason
         )
     }
 
@@ -355,13 +358,15 @@ struct TransitJourney: Identifiable, Sendable {
         score: Double,
         isFastest: Bool,
         isRecommended: Bool,
-        isExploration: Bool = false
+        isExploration: Bool = false,
+        personalisationReason: String? = nil
     ) -> TransitJourney {
         var copy = self
         copy.score = score
         copy.isFastest = isFastest
         copy.isRecommended = isRecommended
         copy.isExploration = isExploration
+        copy.personalisationReason = personalisationReason
         return copy
     }
 
@@ -383,7 +388,8 @@ struct TransitJourney: Identifiable, Sendable {
             score: score,
             isFastest: isFastest,
             isRecommended: isRecommended,
-            isExploration: isExploration
+            isExploration: isExploration,
+            personalisationReason: personalisationReason
         )
     }
 }
