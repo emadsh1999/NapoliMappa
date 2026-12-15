@@ -144,6 +144,14 @@ final class PreferenceScorer: @unchecked Sendable {
 
     var isUsingCoreML: Bool { model != nil }
 
+    /// Clears any on-device learned weights. With the round-4 learner this
+    /// returns the scorer to the bundled prior; the old bundled model itself is
+    /// never overwritten.
+    func resetLearnedModel() {
+        // Filled in by the on-device learner in Step 4. Keeping the method here
+        // lets Settings reset personalisation from Step 1 onward.
+    }
+
     func score(_ features: PreferenceFeatures) -> Double {
         let vector = features.vector
 

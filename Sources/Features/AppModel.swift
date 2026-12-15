@@ -46,9 +46,14 @@ final class AppModel: ObservableObject {
     let store: TransitStore
     let history = TravelHistory()
     let scorer = PreferenceScorer()
+    let decisions = DecisionLog()
     let savedPlacesStore: SavedPlacesStore
     @Published private(set) var savedPlaces: [SavedPlace] = []
     @Published var isShowingSavedPlaces = false
+    @Published var isShowingSettings = false
+    /// Bumped whenever the decision log or personalisation settings change so
+    /// SwiftUI redraws counts and the learning state.
+    @Published private(set) var personalisationRevision = 0
 
     var dataFreshness: TransitFreshness {
         TransitFreshness(generated: store.generated, serviceEnd: store.serviceEnd)
@@ -149,6 +154,8 @@ final class AppModel: ObservableObject {
     private var demoBaseDate: Date?
     private var demoBaseWall: Date?
     private var didAutoBoard = false
+    /// Prevents one tap + follow gesture from being logged twice.
+    private var lastLoggedJourneyID: String?
 
     private let tiredAfter: TimeInterval = 8
     private let realtimeInterval: TimeInterval = 15
@@ -704,6 +711,7 @@ final class AppModel: ObservableObject {
                 self.transitJourneys = journeys
                 self.routePlans = []
                 self.selectedRoutePlan = nil
+                self.lastLoggedJourneyID = nil
                 self.rerankTransitJourneys()
                 self.isPlanningDirections = false
 
@@ -813,9 +821,101 @@ final class AppModel: ObservableObject {
 
     func selectJourney(_ journey: TransitJourney) {
         previewJourney(journey)
+        logDecisionIfNeeded(for: journey, source: .selected)
         // Keep the directions sheet open: the selected option expands into a
         // step-by-step itinerary, exactly like a normal map app. The itinerary
         // has a "Show on map" action when the rider wants the full map.
+    }
+
+    // MARK: - Personalisation settings
+
+    var personalisationEnabled: Bool { decisions.isEnabled }
+
+    var personalisationDecisionCount: Int { decisions.count }
+
+    var personalisationTrainingCount: Int { decisions.trainingDecisions.count }
+
+    var isLearningPreferences: Bool {
+        personalisationEnabled && personalisationTrainingCount < PersonalisationPolicy.learningDisplayThreshold
+    }
+
+    func openSettings() { isShowingSettings = true }
+
+    func setPersonalisationEnabled(_ enabled: Bool) {
+        decisions.isEnabled = enabled
+        personalisationRevision += 1
+        rerankTransitJourneys()
+    }
+
+    func resetPersonalisationLearning() {
+        decisions.resetLearned()
+        scorer.resetLearnedModel()
+        lastLoggedJourneyID = nil
+        personalisationRevision += 1
+        rerankTransitJourneys()
+    }
+
+    func deletePersonalisationHistory() {
+        decisions.deleteHistory()
+        scorer.resetLearnedModel()
+        lastLoggedJourneyID = nil
+        personalisationRevision += 1
+        rerankTransitJourneys()
+    }
+
+    /// Logs the whole shown list once per user pick. Auto-previewing the first
+    /// offer is not a decision; tapping an offer or following it is.
+    private func logDecisionIfNeeded(
+        for journey: TransitJourney,
+        source: DecisionSource
+    ) {
+        guard decisions.isEnabled,
+              directionsMode == .transit,
+              !transitJourneys.isEmpty,
+              journey.rideLegs.isEmpty == false,
+              lastLoggedJourneyID != journey.id,
+              let destination = destinationPlace else { return }
+
+        let options = transitJourneys.map(decisionSnapshot(for:))
+        guard options.contains(where: { $0.id == journey.id }) else { return }
+
+        let firstID = transitJourneys.first?.id
+        let originCell = userCoordinate.map(JourneyCell.init) ?? .unknown
+        let destinationCell = JourneyCell(coordinate: destination.coordinate)
+        decisions.record(
+            date: now,
+            origin: originCell,
+            destination: destinationCell,
+            options: options,
+            chosenOptionID: journey.id,
+            systemFirstOptionID: firstID,
+            suggestedOptionID: firstID,
+            source: source
+        )
+        lastLoggedJourneyID = journey.id
+        personalisationRevision += 1
+    }
+
+    private func decisionSnapshot(for journey: TransitJourney) -> JourneyOptionSnapshot {
+        let rides = journey.rideLegs
+        let modes = rides.compactMap { $0.mode?.rawValue }
+        let lines = rides.compactMap(\.routeShortName)
+        let firstWalk = journey.legs.first(where: { $0.kind == .walk })?.minutes
+        return JourneyOptionSnapshot(
+            id: journey.id,
+            totalMinutes: journey.totalMinutes,
+            waitMinutes: journey.waitMinutes,
+            rideMinutes: rides.reduce(0) { $0 + $1.minutes },
+            walkMinutes: journey.walkMinutes,
+            transfers: journey.transferCount,
+            modes: modes,
+            lines: lines,
+            firstLegMode: rides.first?.mode?.rawValue,
+            departure: journey.departure,
+            walkToFirstStopMinutes: firstWalk,
+            crowding: nil,
+            featureVector: nil
+        )
     }
 
     func selectRoutePlan(_ plan: RoutePlan, closeSheet: Bool = true) {
@@ -1504,6 +1604,9 @@ final class AppModel: ObservableObject {
         }
         if let journey = selectedJourney, !LiveCapability.supportsTripActivity(journey) {
             return
+        }
+        if let journey = selectedJourney {
+            logDecisionIfNeeded(for: journey, source: .followed)
         }
         // When a journey is previewed, follow the live vehicle named in the
         // focused leg's ETA. A journey whose current leg has no live vehicle

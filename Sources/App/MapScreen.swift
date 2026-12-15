@@ -42,6 +42,9 @@ struct MapScreen: View {
             .sheet(isPresented: $model.isShowingSavedPlaces) {
                 SavedPlacesView(model: model)
             }
+            .sheet(isPresented: $model.isShowingSettings) {
+                SettingsView(model: model)
+            }
             .onOpenURL { url in
                 model.handleDeepLink(url)
             }
@@ -102,6 +105,17 @@ struct MapScreen: View {
             .buttonStyle(.plain)
             .disabled(model.userCoordinate == nil)
             .accessibilityLabel("Center on my location")
+
+            Button {
+                model.openSettings()
+            } label: {
+                Image(systemName: "gearshape.fill")
+                    .font(.caption.weight(.semibold))
+                    .frame(width: 38, height: 38)
+                    .background(.regularMaterial, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Settings and personalisation")
         }
     }
 
