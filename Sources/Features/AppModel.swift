@@ -1,5 +1,5 @@
 import Foundation
-import Combine
+import Observation
 import CoreLocation
 import UserNotifications
 import WidgetKit
@@ -42,120 +42,121 @@ struct LiveVehicle: Identifiable {
 }
 
 @MainActor
-final class AppModel: ObservableObject {
+@Observable
+final class AppModel {
     let store: TransitStore
     let history = TravelHistory()
     let scorer = PreferenceScorer()
     let decisions = DecisionLog()
     let savedPlacesStore: SavedPlacesStore
-    @Published private(set) var savedPlaces: [SavedPlace] = []
-    @Published var isShowingSavedPlaces = false
-    @Published var isShowingSettings = false
+    private(set) var savedPlaces: [SavedPlace] = []
+    var isShowingSavedPlaces = false
+    var isShowingSettings = false
     /// Bumped whenever the decision log or personalisation settings change so
     /// SwiftUI redraws counts and the learning state.
-    @Published private(set) var personalisationRevision = 0
+    private(set) var personalisationRevision = 0
 
     var dataFreshness: TransitFreshness {
         TransitFreshness(generated: store.generated, serviceEnd: store.serviceEnd)
     }
 
-    @Published var userCoordinate: CLLocationCoordinate2D?
-    @Published var locationState: LocationState = .idle
-    @Published var recenterToken = 0
+    var userCoordinate: CLLocationCoordinate2D?
+    var locationState: LocationState = .idle
+    var recenterToken = 0
 
-    @Published var selectedRouteIndex: Int?
-    @Published var selectedDirectionID: String?
-    @Published var selectedStopIndex: Int?
-    @Published var trackedDestinationIndex: Int?
-    @Published var vehicles: [LiveVehicle] = []
-    @Published var feedStatus: FeedStatus = .none
-    @Published var lastFeedUpdate: Date?
-    @Published var nextArrivalDate: Date?
-    @Published var isWaiting = false
-    @Published var avatarTired = false
-    @Published var isRiding = false
-    @Published var focusVehicleID: String?
-    @Published var isShowingPicker = false
-    @Published var isShowingPlanner = false
-    @Published var debugDestinationIndex: Int?
-    @Published var now = Date()
+    var selectedRouteIndex: Int?
+    var selectedDirectionID: String?
+    var selectedStopIndex: Int?
+    var trackedDestinationIndex: Int?
+    var vehicles: [LiveVehicle] = []
+    var feedStatus: FeedStatus = .none
+    var lastFeedUpdate: Date?
+    var nextArrivalDate: Date?
+    var isWaiting = false
+    var avatarTired = false
+    var isRiding = false
+    var focusVehicleID: String?
+    var isShowingPicker = false
+    var isShowingPlanner = false
+    var debugDestinationIndex: Int?
+    var now = Date()
 
     // MARK: Directions
     /// A place the user picked from search. It is pinned on the map and shown
     /// as a place card until they ask for directions.
-    @Published var searchedPlace: RoutePlace?
+    var searchedPlace: RoutePlace?
     /// The place directions are currently computed for.
-    @Published var destinationPlace: RoutePlace?
-    @Published var directionsMode: TravelMode = .transit
-    @Published var isShowingSearch = false
-    @Published var isShowingDirections = false
-    @Published var transitJourneys: [TransitJourney] = []
-    @Published var routePlans: [RoutePlan] = []
-    @Published var selectedJourney: TransitJourney?
-    @Published var selectedRoutePlan: RoutePlan?
+    var destinationPlace: RoutePlace?
+    var directionsMode: TravelMode = .transit
+    var isShowingSearch = false
+    var isShowingDirections = false
+    var transitJourneys: [TransitJourney] = []
+    var routePlans: [RoutePlan] = []
+    var selectedJourney: TransitJourney?
+    var selectedRoutePlan: RoutePlan?
     /// The ride leg currently in focus: driven automatically by `tripProgress`
     /// while a trip is followed, or by a manual tap until the next automatic
     /// phase/leg change wins again.
-    @Published var focusedLegID: String?
+    var focusedLegID: String?
     /// Current-leg progress for the followed journey. Pure model; updated from
     /// schedule, GPS proximity and live bus ETA.
-    @Published private(set) var tripProgress: TripProgress?
-    @Published var directionsOverlay: DirectionsOverlay?
-    @Published var isPlanningDirections = false
-    @Published var directionsError: String?
-    @Published var mapFocusToken = 0
-    @Published var lastRouteLoadID: String?
+    private(set) var tripProgress: TripProgress?
+    var directionsOverlay: DirectionsOverlay?
+    var isPlanningDirections = false
+    var directionsError: String?
+    var mapFocusToken = 0
+    var lastRouteLoadID: String?
     /// True while MapKit walking geometry for the selected journey is being
     /// resolved. The overlay shows the ride segments and the UI shows a small
     /// progress state instead of a straight-line placeholder.
-    @Published private(set) var isLoadingWalkingRoutes = false
-    @Published private(set) var unavailableWalkingLegIDs: Set<String> = []
-    @Published private(set) var resolvedWalkingRoutes: [String: WalkingRoute] = [:]
-    private var journeyRouteIndex: Int?
-    private var scheduledTransitJourneys: [TransitJourney] = []
-    private var transitPlanGeneratedAt: Date?
-    private var pendingDemoJourneyRoute: String?
-    private var directionsRequestID = UUID()
-    private var walkingRefinementToken = UUID()
+    private(set) var isLoadingWalkingRoutes = false
+    private(set) var unavailableWalkingLegIDs: Set<String> = []
+    private(set) var resolvedWalkingRoutes: [String: WalkingRoute] = [:]
+    @ObservationIgnored private var journeyRouteIndex: Int?
+    @ObservationIgnored private var scheduledTransitJourneys: [TransitJourney] = []
+    @ObservationIgnored private var transitPlanGeneratedAt: Date?
+    @ObservationIgnored private var pendingDemoJourneyRoute: String?
+    @ObservationIgnored private var directionsRequestID = UUID()
+    @ObservationIgnored private var walkingRefinementToken = UUID()
     /// Real MapKit routes already resolved per journey, keyed by journey id and
     /// leg id. Re-ranking and re-previewing reuse these instead of falling back
     /// to the planner's straight-line estimates.
-    private var walkingRouteCache: [String: [String: WalkingRoute]] = [:]
+    @ObservationIgnored private var walkingRouteCache: [String: [String: WalkingRoute]] = [:]
     /// Manual tap focus. Cleared as soon as `TripProgress` changes phase or leg
     /// so automatic changes win again.
-    private var manualFocusedLegID: String?
+    @ObservationIgnored private var manualFocusedLegID: String?
     /// Last automatic progress key whose leg was pushed to the focus fields.
-    private var lastAutomaticProgressKey: String?
+    @ObservationIgnored private var lastAutomaticProgressKey: String?
     /// Monotonic revision embedded in `DirectionsOverlay.id` so the map redraws
     /// when walk geometry or the focused leg changes.
-    private var overlayRevision = 0
+    @ObservationIgnored private var overlayRevision = 0
 
     private let locationProvider = LocationProvider()
     private let realtimeClient = ANMRealtimeClient()
     private let liveActivity = TripLiveActivityController()
     private let watchSession = PhoneWatchSession()
-    private var realtimeSnapshot: ANMRealtimeSnapshot?
-    private var realtimeError = false
-    private var isFetchingRealtime = false
-    private var lastRealtimeAttempt: Date?
-    private var lastFocusVehicle: LiveVehicle?
-    private var focusMissingSince: Date?
+    @ObservationIgnored private var realtimeSnapshot: ANMRealtimeSnapshot?
+    @ObservationIgnored private var realtimeError = false
+    @ObservationIgnored private var isFetchingRealtime = false
+    @ObservationIgnored private var lastRealtimeAttempt: Date?
+    @ObservationIgnored private var lastFocusVehicle: LiveVehicle?
+    @ObservationIgnored private var focusMissingSince: Date?
 
-    private var timer: Timer?
-    private var waitingTimer: Timer?
-    private var locationRequestedAt: Date?
+    @ObservationIgnored private var timer: Timer?
+    @ObservationIgnored private var waitingTimer: Timer?
+    @ObservationIgnored private var locationRequestedAt: Date?
 
     private let notificationCenter = UNUserNotificationCenter.current()
-    private var notificationsAuthorized = false
+    @ObservationIgnored private var notificationsAuthorized = false
     private static let leaveNotificationID = "howtogo.leave"
-    private var scheduledNotificationIDs: [String] = []
-    private var lastNotificationSignature: String?
+    @ObservationIgnored private var scheduledNotificationIDs: [String] = []
+    @ObservationIgnored private var lastNotificationSignature: String?
 
-    private var demoBaseDate: Date?
-    private var demoBaseWall: Date?
-    private var didAutoBoard = false
+    @ObservationIgnored private var demoBaseDate: Date?
+    @ObservationIgnored private var demoBaseWall: Date?
+    @ObservationIgnored private var didAutoBoard = false
     /// Prevents one tap + follow gesture from being logged twice.
-    private var lastLoggedJourneyID: String?
+    @ObservationIgnored private var lastLoggedJourneyID: String?
 
     private let tiredAfter: TimeInterval = 8
     private let realtimeInterval: TimeInterval = 15

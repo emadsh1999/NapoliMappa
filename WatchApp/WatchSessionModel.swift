@@ -1,16 +1,18 @@
 import Foundation
+import Observation
 @preconcurrency import WatchConnectivity
 import WatchKit
 
 /// Watch side of the bridge. It only stores what the phone sends; there is no
 /// live-data client, GTFS bundle or network call in the watch target.
 @MainActor
-final class WatchSessionModel: NSObject, ObservableObject {
-    @Published private(set) var savedPlaces: [WatchSavedPlace] = []
-    @Published private(set) var trip: WatchTripSnapshot?
-    @Published private(set) var isReachable = false
-    @Published private(set) var routeStatus: String?
-    @Published private(set) var isSending = false
+@Observable
+final class WatchSessionModel: NSObject {
+    private(set) var savedPlaces: [WatchSavedPlace] = []
+    private(set) var trip: WatchTripSnapshot?
+    private(set) var isReachable = false
+    private(set) var routeStatus: String?
+    private(set) var isSending = false
 
     private var session: WCSession? {
         WCSession.isSupported() ? WCSession.default : nil

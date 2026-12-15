@@ -3,7 +3,7 @@ import MapKit
 import CoreLocation
 
 struct TransitMapView: UIViewRepresentable {
-    @ObservedObject var model: AppModel
+    @Bindable var model: AppModel
 
     func makeCoordinator() -> Coordinator {
         Coordinator()

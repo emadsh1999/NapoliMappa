@@ -2,7 +2,7 @@ import SwiftUI
 import CoreLocation
 
 struct TripPlannerView: View {
-    @ObservedObject var model: AppModel
+    @Bindable var model: AppModel
     @State private var query = ""
 
     var body: some View {
@@ -126,7 +126,7 @@ struct TripPlannerView: View {
 }
 
 struct OffersView: View {
-    @ObservedObject var model: AppModel
+    @Bindable var model: AppModel
     let destinationStopIndex: Int
 
     @State private var offers: [JourneyOffer] = []

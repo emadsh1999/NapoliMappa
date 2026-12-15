@@ -3,7 +3,7 @@ import SwiftUI
 /// Settings > Personalisation. All learning is local; the copy says so
 /// explicitly and the destructive actions are confirmed.
 struct SettingsView: View {
-    @ObservedObject var model: AppModel
+    @Bindable var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var showReset = false
     @State private var showDelete = false

@@ -2,12 +2,12 @@ import SwiftUI
 import UIKit
 
 struct MapScreen: View {
-    @StateObject private var model: AppModel
+    @State private var model: AppModel
     @State private var showDebugOffers = ProcessInfo.processInfo.environment["DEMO_OFFERS"] == "1"
     @Environment(\.openURL) private var openURL
 
     init(model: AppModel? = nil) {
-        _model = StateObject(wrappedValue: model ?? AppModel())
+        _model = State(initialValue: model ?? AppModel())
     }
 
     var body: some View {

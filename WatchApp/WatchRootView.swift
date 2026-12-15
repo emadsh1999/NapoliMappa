@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct WatchRootView: View {
-    @StateObject private var session = WatchSessionModel()
+    @State private var session = WatchSessionModel()
 
     var body: some View {
         TabView {
@@ -18,7 +18,7 @@ struct WatchRootView: View {
 }
 
 private struct WatchTripView: View {
-    @ObservedObject var session: WatchSessionModel
+    let session: WatchSessionModel
 
     var body: some View {
         NavigationStack {
@@ -99,7 +99,7 @@ private struct WatchTripView: View {
 }
 
 private struct WatchSavedPlacesView: View {
-    @ObservedObject var session: WatchSessionModel
+    let session: WatchSessionModel
 
     var body: some View {
         NavigationStack {

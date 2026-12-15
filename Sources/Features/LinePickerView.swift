@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct LinePickerView: View {
-    @ObservedObject var model: AppModel
+    @Bindable var model: AppModel
     let store: TransitStore
 
     @State private var query = ""
@@ -90,7 +90,7 @@ struct LinePickerView: View {
 }
 
 struct RouteDetailView: View {
-    @ObservedObject var model: AppModel
+    @Bindable var model: AppModel
     let store: TransitStore
     let routeIndex: Int
 
@@ -98,7 +98,7 @@ struct RouteDetailView: View {
     @State private var selectedStopIndex: Int?
 
     init(model: AppModel, store: TransitStore, routeIndex: Int) {
-        _model = ObservedObject(wrappedValue: model)
+        _model = Bindable(wrappedValue: model)
         self.store = store
         self.routeIndex = routeIndex
         let directions = store.directions(for: routeIndex)

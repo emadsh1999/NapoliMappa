@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 @preconcurrency import MapKit
 import CoreLocation
 
@@ -15,9 +16,10 @@ struct PlaceSuggestion: Identifiable {
 /// Combines the bundled Naples stop index with MapKit's local search so users
 /// can type a street address, a landmark or a stop name.
 @MainActor
-final class PlaceSearchModel: NSObject, ObservableObject, MKLocalSearchCompleterDelegate {
-    @Published private(set) var suggestions: [PlaceSuggestion] = []
-    @Published private(set) var isSearching = false
+@Observable
+final class PlaceSearchModel: NSObject, MKLocalSearchCompleterDelegate {
+    private(set) var suggestions: [PlaceSuggestion] = []
+    private(set) var isSearching = false
 
     private let store: TransitStore
     private let completer = MKLocalSearchCompleter()

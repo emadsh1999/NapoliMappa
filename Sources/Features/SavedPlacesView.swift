@@ -3,7 +3,7 @@ import SwiftUI
 /// Compact shortcuts to the saved places, shown on the empty map card and in
 /// the search screen.
 struct SavedPlaceChips: View {
-    @ObservedObject var model: AppModel
+    @Bindable var model: AppModel
 
     var body: some View {
         if !model.savedPlaces.isEmpty {
@@ -35,7 +35,7 @@ struct SavedPlaceChips: View {
 
 /// Full saved-place management: route, rename, reorder and delete.
 struct SavedPlacesView: View {
-    @ObservedObject var model: AppModel
+    @Bindable var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var renaming: SavedPlace?
     @State private var renameText = ""

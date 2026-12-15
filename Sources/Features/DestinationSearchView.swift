@@ -3,8 +3,8 @@ import SwiftUI
 /// A plain map-style destination search. The user types a place or address,
 /// picks a result, and lands on a place card with a single "Directions" button.
 struct DestinationSearchView: View {
-    @ObservedObject var model: AppModel
-    @StateObject private var search: PlaceSearchModel
+    @Bindable var model: AppModel
+    @State private var search: PlaceSearchModel
     @State private var query = ""
     @State private var isResolving = false
     @State private var resolveFailed = false
@@ -12,7 +12,7 @@ struct DestinationSearchView: View {
 
     init(model: AppModel) {
         self.model = model
-        _search = StateObject(wrappedValue: PlaceSearchModel(store: model.store))
+        _search = State(initialValue: PlaceSearchModel(store: model.store))
         _query = State(initialValue: ProcessInfo.processInfo.environment["DEMO_QUERY"] ?? "")
     }
 

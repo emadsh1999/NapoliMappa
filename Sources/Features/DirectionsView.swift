@@ -40,7 +40,7 @@ struct TravelModePicker: View {
 // MARK: - Directions sheet
 
 struct DirectionsView: View {
-    @ObservedObject var model: AppModel
+    @Bindable var model: AppModel
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -197,7 +197,7 @@ struct DirectionsView: View {
 // MARK: - Transit journey row
 
 struct TransitJourneyRow: View {
-    @ObservedObject var model: AppModel
+    @Bindable var model: AppModel
     let journey: TransitJourney
     let isSelected: Bool
     let onSelect: () -> Void
@@ -373,7 +373,7 @@ struct TransitJourneyRow: View {
 /// Door-to-door breakdown of a selected option: the walk to the stop, each
 /// line with its boarding and alighting stop, any change, and the final walk.
 struct TransitItinerary: View {
-    @ObservedObject var model: AppModel
+    @Bindable var model: AppModel
     let journey: TransitJourney
 
     var body: some View {
