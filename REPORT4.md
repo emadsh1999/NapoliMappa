@@ -25,7 +25,7 @@ the step commit exists.
   visible; allow only reordering within that set; add the strong-habit rule and
   bounded exploration. Tests cover bus-lover/metro-nearby, no-metro and
   never-promote-a-15-minute-slower-habit.
-- [ ] **Step 4 — On-device learner.** Build the updatable Core ML model script
+- [x] **Step 4 — On-device learner.** Build the updatable Core ML model script
   or the Swift online learner fallback behind `PreferenceScorer`, retrain in the
   background after a small batch, blend prior and learned scores with
   `w = min(0.7, decisions / 60)`, validate on a holdout and keep the prior if the
@@ -84,6 +84,44 @@ the step commit exists.
   stopping training, delete removing the file/legacy key/reset marker, toggle
   persistence, and coarse-cell rounding.
 - Full suite: `Executed 103 tests, with 0 failures (0 unexpected)`.
+
+## Step 4 — On-device learner
+
+### What changed
+
+- `OnDevicePreferenceLearner` is a small softmax logistic model over the same
+  `JourneyFeatures` vector. The chosen option is the positive example and every
+  other shown option is a negative. It uses SGD with a small learning rate and
+  L2, trains for 60 deterministic epochs and never shuffles.
+- **Why the Swift learner instead of `MLUpdateTask`:** Create ML is
+  macOS-only and is not linked into the app. The existing bundled Core ML model
+  is a fixed hand-weighted logistic layer, not an updatable model with training
+  inputs. Producing and validating an updatable Core ML model would require a
+  Core ML tools pipeline plus an on-device update loop that cannot be exercised
+  by this project's simulator tests. The round explicitly allows the online
+  logistic fallback, so the app uses it behind the same `PreferenceScorer`
+  interface and documents the limit.
+- The learner starts from the hand weights, retrains in a detached background
+  task after `PersonalisationPolicy.retrainEveryDecisions` (5) new decisions and
+  persists to the app's private Documents directory. A bundled model is still
+  preferred for the prior; the learned file is an additive component.
+- Final score is `(1 - w) * prior + w * learned`, with
+  `w = min(0.7, trainingDecisions / 60)`. The last 20% of decisions is held out;
+  the learned component is only enabled when it beats the prior on that
+  holdout. Otherwise `blendedScore` returns the prior unchanged.
+- Reset deletes the learned file and restores the prior. Personalisation off
+  ignores the learner entirely.
+
+### Evidence
+
+- `Tests/OnDevicePreferenceLearnerTests.swift`: a deterministic 40-decision
+  morning-metro/evening-bus user is learned and validates above the prior; the
+  blend is bounded by 0.7; contradictory choices leave the prior in place;
+  reset removes weights and returns the prior; persistence reloads the model and
+  waits for the next five-decision batch.
+- `Tests/PersonalisationPolicyTests.swift` keeps a 15-minute slower bus outside
+  the reasonable set even when the learned score would like it.
+- Full suite: `Executed 117 tests, with 0 failures (0 unexpected)`.
 
 ## Step 3 — Logical rule layer
 

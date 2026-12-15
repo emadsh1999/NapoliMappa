@@ -21,6 +21,8 @@ struct PersonalisationPolicy {
     static let maximumLearnedWeight = 0.7
     /// Retrain the on-device learner after this many new decisions.
     static let retrainEveryDecisions = 5
+    /// Do not train before this many usable decisions.
+    static let minimumTrainingDecisions = 10
     /// Last share of decisions held out to decide whether learned ranking is
     /// actually better than the prior.
     static let validationHoldoutFraction = 0.2

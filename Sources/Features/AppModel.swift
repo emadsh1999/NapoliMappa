@@ -900,6 +900,26 @@ final class AppModel: ObservableObject {
         )
         lastLoggedJourneyID = journey.id
         personalisationRevision += 1
+        schedulePreferenceTrainingIfNeeded()
+    }
+
+    /// The learner is cheap but still runs off the main actor. Training only
+    /// starts after a small batch of new decisions; the result is validated on a
+    /// holdout before the scorer uses it.
+    private func schedulePreferenceTrainingIfNeeded() {
+        guard decisions.isEnabled else { return }
+        let count = decisions.trainingDecisions.count
+        guard scorer.learner.needsRetraining(decisionCount: count) else { return }
+        let training = decisions.trainingDecisions
+        let learner = scorer.learner
+        Task.detached(priority: .utility) { [weak self] in
+            learner.train(decisions: training)
+            await MainActor.run {
+                guard let self else { return }
+                self.personalisationRevision += 1
+                self.rerankTransitJourneys()
+            }
+        }
     }
 
     private func decisionSnapshot(

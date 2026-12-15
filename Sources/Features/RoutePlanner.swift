@@ -683,6 +683,7 @@ enum TransitJourneyPlanner {
             return []
         }
 
+        let trainingCount = decisions?.trainingDecisions.count ?? 0
         let scored = reasonable.map { journey -> TransitJourney in
             let features = JourneyFeatures.make(
                 for: journey,
@@ -691,13 +692,11 @@ enum TransitJourneyPlanner {
                 store: store,
                 decisions: decisions
             )
-            var copy = journey
-            copy = copy.ranking(
-                score: scorer.priorScore(features),
+            return journey.ranking(
+                score: scorer.score(features, trainingCount: trainingCount),
                 isFastest: false,
                 isRecommended: false
             )
-            return copy
         }
         let scores = Dictionary(uniqueKeysWithValues: scored.map { ($0.id, $0.score) })
         let suggestion = PersonalisationPolicy.suggest(

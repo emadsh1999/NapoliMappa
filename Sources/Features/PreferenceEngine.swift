@@ -133,8 +133,10 @@ final class PreferenceScorer: @unchecked Sendable {
     private static let bias = -0.9
 
     private let model: MLModel?
+    let learner: OnDevicePreferenceLearner
 
-    init() {
+    init(learner: OnDevicePreferenceLearner = OnDevicePreferenceLearner()) {
+        self.learner = learner
         if let url = Bundle.main.url(forResource: "PreferenceModel", withExtension: "mlmodelc") {
             model = try? MLModel(contentsOf: url)
         } else {
@@ -143,6 +145,10 @@ final class PreferenceScorer: @unchecked Sendable {
     }
 
     var isUsingCoreML: Bool { model != nil }
+
+    var isUsingLearnedModel: Bool { learner.isEnabled }
+
+    var learnedDecisionCount: Int { learner.model?.trainedDecisionCount ?? 0 }
 
     /// Hand-weighted prior over the shared `JourneyFeatures` vector. Ranking
     /// and training read exactly this vector, so a learned update can only
@@ -161,7 +167,7 @@ final class PreferenceScorer: @unchecked Sendable {
         1.0, 0.8, 1.2, 0.8, 0.8,                    // origin/destination/time affinity
         0.4,                                        // recency
     ]
-    private static let priorBias = -0.6
+    static let priorBias = -0.6
 
     func priorScore(_ features: JourneyFeatures) -> Double {
         let vector = features.vector
@@ -169,12 +175,22 @@ final class PreferenceScorer: @unchecked Sendable {
         return 1 / (1 + exp(-logit))
     }
 
+    /// Prior plus the bounded learned component. The learned model can only
+    /// reorder options the rule layer already accepted.
+    func score(_ features: JourneyFeatures, trainingCount: Int) -> Double {
+        let prior = priorScore(features)
+        return learner.blendedScore(
+            prior: prior,
+            vector: features.vector,
+            trainingCount: trainingCount
+        )
+    }
+
     /// Clears any on-device learned weights. With the round-4 learner this
     /// returns the scorer to the bundled prior; the old bundled model itself is
     /// never overwritten.
     func resetLearnedModel() {
-        // Filled in by the on-device learner in Step 4. Keeping the method here
-        // lets Settings reset personalisation from Step 1 onward.
+        learner.reset()
     }
 
     /// Legacy single-line offer score. The journey-list path uses
