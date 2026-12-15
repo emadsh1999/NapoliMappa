@@ -46,9 +46,11 @@ struct LiveVehicle: Identifiable {
 final class AppModel {
     let store: TransitStore
     let history = TravelHistory()
-    let scorer = PreferenceScorer()
-    let decisions = DecisionLog()
+    let personalisation = PersonalisationService()
     let savedPlacesStore: SavedPlacesStore
+
+    var scorer: PreferenceScorer { personalisation.scorer }
+    var decisions: DecisionLog { personalisation.decisions }
     private(set) var savedPlaces: [SavedPlace] = []
     var isShowingSavedPlaces = false
     var isShowingSettings = false
@@ -155,8 +157,6 @@ final class AppModel {
     @ObservationIgnored private var demoBaseDate: Date?
     @ObservationIgnored private var demoBaseWall: Date?
     @ObservationIgnored private var didAutoBoard = false
-    /// Prevents one tap + follow gesture from being logged twice.
-    @ObservationIgnored private var lastLoggedJourneyID: String?
 
     private let tiredAfter: TimeInterval = 8
     private let realtimeInterval: TimeInterval = 15
@@ -172,6 +172,9 @@ final class AppModel {
                 self?.watchSession.publish(savedPlaces: places)
                 WidgetCenter.shared.reloadTimelines(ofKind: SharedLocationStore.widgetKind)
             }
+        }
+        personalisation.onTrainingCompleted = { [weak self] in
+            self?.rerankTransitJourneys()
         }
 
         if preview || ProcessInfo.processInfo.environment["DEMO_PREVIEW"] == "1" {
@@ -707,7 +710,7 @@ final class AppModel {
                 self.transitJourneys = journeys
                 self.routePlans = []
                 self.selectedRoutePlan = nil
-                self.lastLoggedJourneyID = nil
+                self.personalisation.prepareForNewList()
                 self.rerankTransitJourneys()
                 self.isPlanningDirections = false
 
@@ -825,127 +828,43 @@ final class AppModel {
 
     // MARK: - Personalisation settings
 
-    var personalisationEnabled: Bool { decisions.isEnabled }
-
-    var personalisationDecisionCount: Int { decisions.count }
-
-    var personalisationTrainingCount: Int { decisions.trainingDecisions.count }
-
-    var isLearningPreferences: Bool {
-        personalisationEnabled && personalisationTrainingCount < PersonalisationPolicy.learningDisplayThreshold
-    }
+    var personalisationEnabled: Bool { personalisation.isEnabled }
+    var personalisationDecisionCount: Int { personalisation.decisionCount }
+    var personalisationTrainingCount: Int { personalisation.trainingCount }
+    var isLearningPreferences: Bool { personalisation.isLearning }
 
     func openSettings() { isShowingSettings = true }
 
     func setPersonalisationEnabled(_ enabled: Bool) {
-        decisions.isEnabled = enabled
-        personalisationRevision += 1
+        personalisation.setEnabled(enabled)
         rerankTransitJourneys()
     }
 
     func resetPersonalisationLearning() {
-        decisions.resetLearned()
-        scorer.resetLearnedModel()
-        lastLoggedJourneyID = nil
-        personalisationRevision += 1
+        personalisation.resetLearning()
         rerankTransitJourneys()
     }
 
     func deletePersonalisationHistory() {
-        decisions.deleteHistory()
-        scorer.resetLearnedModel()
-        lastLoggedJourneyID = nil
-        personalisationRevision += 1
+        personalisation.deleteHistory()
         rerankTransitJourneys()
     }
 
-    /// Logs the whole shown list once per user pick. Auto-previewing the first
-    /// offer is not a decision; tapping an offer or following it is.
     private func logDecisionIfNeeded(
         for journey: TransitJourney,
         source: DecisionSource
     ) {
-        guard decisions.isEnabled,
-              directionsMode == .transit,
-              !transitJourneys.isEmpty,
-              journey.rideLegs.isEmpty == false,
-              lastLoggedJourneyID != journey.id,
+        guard directionsMode == .transit,
               let destination = destinationPlace else { return }
-
-        let context = journeyContext(for: destination, at: now)
-        let options = transitJourneys.map {
-            decisionSnapshot(for: $0, in: transitJourneys, context: context)
-        }
-        guard options.contains(where: { $0.id == journey.id }) else { return }
-
-        let firstID = transitJourneys.first?.id
-        let originCell = userCoordinate.map(JourneyCell.init) ?? .unknown
-        let destinationCell = JourneyCell(coordinate: destination.coordinate)
-        decisions.record(
-            date: now,
-            origin: originCell,
-            destination: destinationCell,
-            options: options,
-            chosenOptionID: journey.id,
-            systemFirstOptionID: firstID,
-            suggestedOptionID: firstID,
-            wasExploration: transitJourneys.first?.isExploration == true,
-            source: source
-        )
-        lastLoggedJourneyID = journey.id
-        personalisationRevision += 1
-        schedulePreferenceTrainingIfNeeded()
-    }
-
-    /// The learner is cheap but still runs off the main actor. Training only
-    /// starts after a small batch of new decisions; the result is validated on a
-    /// holdout before the scorer uses it.
-    private func schedulePreferenceTrainingIfNeeded() {
-        guard decisions.isEnabled else { return }
-        let count = decisions.trainingDecisions.count
-        guard scorer.learner.needsRetraining(decisionCount: count) else { return }
-        let training = decisions.trainingDecisions
-        let learner = scorer.learner
-        Task.detached(priority: .utility) { [weak self] in
-            learner.train(decisions: training)
-            await MainActor.run {
-                guard let self else { return }
-                self.personalisationRevision += 1
-                self.rerankTransitJourneys()
-            }
-        }
-    }
-
-    private func decisionSnapshot(
-        for journey: TransitJourney,
-        in journeys: [TransitJourney],
-        context: JourneyContext
-    ) -> JourneyOptionSnapshot {
-        let rides = journey.rideLegs
-        let modes = rides.compactMap { $0.mode?.rawValue }
-        let lines = rides.compactMap(\.routeShortName)
-        let firstWalk = journey.legs.first(where: { $0.kind == .walk })?.minutes
-        let features = JourneyFeatures.make(
-            for: journey,
-            in: journeys,
-            context: context,
-            store: store,
-            decisions: decisions
-        )
-        return JourneyOptionSnapshot(
-            id: journey.id,
-            totalMinutes: journey.totalMinutes,
-            waitMinutes: journey.waitMinutes,
-            rideMinutes: rides.reduce(0) { $0 + $1.minutes },
-            walkMinutes: journey.walkMinutes,
-            transfers: journey.transferCount,
-            modes: modes,
-            lines: lines,
-            firstLegMode: rides.first?.mode?.rawValue,
-            departure: journey.departure,
-            walkToFirstStopMinutes: firstWalk,
-            crowding: nil,
-            featureVector: features.vector
+        personalisation.record(
+            journey: journey,
+            source: source,
+            shownJourneys: transitJourneys,
+            now: now,
+            origin: userCoordinate,
+            destination: destination,
+            context: journeyContext(for: destination, at: now),
+            store: store
         )
     }
 
