@@ -45,7 +45,7 @@ exists. Step 1 is diagnostic only and makes no app change.
 - [x] **Step 10 — Apple Watch companion.** Add a watchOS SwiftUI companion
   using `WatchConnectivity` for active-trip and saved-places screens,
   route-here messaging and haptics. The watch must not call BusOne.
-- [ ] **Step 11 — Finish.** Run the full test suite, update `README.md`
+- [x] **Step 11 — Finish.** Run the full test suite, update `README.md`
   (features, targets, App Group, run instructions, data refresh, attribution,
   free-account limits), and complete this report.
 
@@ -762,4 +762,88 @@ reported instead of being patched with invented dates.
   `com.emad.howtogo.watchkitapp` and sign both targets with the same team.
 - The watch never calls BusOne; it only reads what the phone sends. If the
   phone app has never run, the watch shows an empty state.
+
+## Step 11 — Final verification and documentation
+
+### What changed
+
+- `README.md` now documents:
+  - the new watch companion and its route-here flow;
+  - current bundle counts (2,437 stops, 122 routes, 22,921 trips, 253 shapes,
+    8.2 MB);
+  - target names, bundle ids, App Group, URL scheme and the watch's
+    `WatchConnectivity` boundary;
+  - how to run the phone and watch schemes, the test command, the data refresh
+    workflow and attribution;
+  - free-account limits for App Groups, Live Activities, watch provisioning,
+    background location and BusOne distribution;
+  - the updated project layout with `WatchApp/` and `Sources/Watch/`.
+- This report records the final suite, install and deep-link evidence, the
+  remaining unverified manual checks and the signing steps.
+
+### Verification
+
+- Final full suite: **56 tests, 0 failures**, `xcodebuild … test` →
+  `** TEST SUCCEEDED **`. The suite covers:
+  - data coverage and known stations (Steps 1–2);
+  - route-151 and bundled shape monotonicity (Step 3);
+  - walking-router plausibility, duration and fallback (Step 4);
+  - the Campi Flegrei → Centro Storico Line 2 acceptance case (Step 5);
+  - bus-only live capability and Live Activity payloads (Steps 6 and 9);
+  - saved-place storage, stale IDs, deep links (Step 7);
+  - widget shared data and timeline window (Step 8);
+  - watch payloads and the no-live-client guard (Step 10);
+  - holiday profiles, freshness and the sensible-route policy.
+- Final app build installs on the iPhone 18 Pro simulator. The installed bundle
+  contains `Watch/HowToGoWatch.app` with id `com.emad.howtogo.watchkitapp` and
+  `PlugIns/HowToGoWidgets.appex` with id `com.emad.howtogo.widgets`.
+- Watch scheme build: `xcodebuild -scheme HowToGoWatch -destination
+  'platform=watchOS Simulator,id=3662207C…' build` → `** BUILD SUCCEEDED **`.
+- The watch app was installed and launched on the watchOS 27.2 simulator; the
+  Trip tab renders its empty state and the phone-reachability line
+  (`docs/shot-watch.png`).
+- `simctl openurl booted 'howtogo://route?saved=unknown-place'` reached iOS's
+  “Open in HowToGo?” confirmation (`docs/shot-deeplink.png`). This proves the
+  scheme and URL registration; the headless simulator has no tap input, so the
+  final sheet was not completed in this run. The deep-link parser, unknown-place
+  fallback and storage round trip are covered by `SavedPlacesTests`.
+- Bundle metadata was re-read from `Resources/napoli_transit.json`:
+  `2,437` stops, `122` routes, `22,921` trips, `253` shapes, `8.21` MiB,
+  generated `2026-12-14T23:16:43Z`, service end `20261231`.
+
+### Unverified items
+
+- Visual lock-screen/Dynamic Island layout, Live Activity start/update/end and
+  foreground banner presentation need a signed device/simulator with Live
+  Activities enabled. The code builds and the payload logic is tested, but the
+  system presentation is not proven here.
+- Real phone↔watch pairing, context delivery, route-here replies and haptics
+  need both apps signed with the same team and paired devices/simulators.
+- Widget App Group reads, the widget gallery, MapKit snapshots and 20-minute
+  timeline reloads need a signed install; the target builds, embeds and is
+  unit-tested.
+- MapKit walking routes and live BusOne positions depend on network access; the
+  live feed was empty during this work, so no vehicle was invented or shown.
+- The EAV rail feed still has blank `shape_id` values and the EAV bus calendar
+  still stops in 2025 upstream; Line 2's Pozzuoli Solfatara–Campi Flegrei
+  segment starts on 2027-04-11, after the current profile dates.
+
+### Manual Xcode / signing steps
+
+1. Open `HowToGo.xcodeproj`, select the `HowToGo` target → Signing &
+   Capabilities, choose your team, and set the bundle id to your own prefix if
+   `com.emad.howtogo` is taken.
+2. Add the App Group `group.com.emad.howtogo` to both `HowToGo` and
+   `HowToGoWidgets` in the developer portal, and check the same group in both
+   targets' entitlements.
+3. Enable **Live Activities** for `com.emad.howtogo` (the app declares
+   `NSSupportsLiveActivities`; no push type is used).
+4. Select `HowToGoWatch` → Signing & Capabilities, choose the same team, and
+   keep `com.emad.howtogo.watchkitapp` as the companion of
+   `com.emad.howtogo`. Use a paired watch or paired simulators to test.
+5. On a device, grant When-In-Use location. Background location is enabled only
+   while a bus trip is followed and requires the matching authorization.
+6. Run `xcodegen generate` after changing `project.yml` or adding source files.
+7. No backend, APNs key or server URL is required. Live Activity updates stop
+   when iOS suspends the app; the stale date marks the card as old.
 

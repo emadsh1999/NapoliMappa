@@ -195,6 +195,41 @@ xcrun simctl launch booted com.emad.howtogo
 | `DEBUG_PLAN=1` (DEBUG) | Print planner timing, access stops, policy counts and options |
 | `REALTIME_FIXTURE=/path` (DEBUG) | Read `vehicle-positions.json` + `trip-updates.json` from a folder instead of the network |
 
+## Targets and capabilities
+
+| Target | Bundle id | What it is |
+|---|---|---|
+| `HowToGo` | `com.emad.howtogo` | iOS app: map, search, directions, saved places |
+| `HowToGoWidgets` | `com.emad.howtogo.widgets` | WidgetKit extension: saved-place widgets and the trip Live Activity UI |
+| `HowToGoWatch` | `com.emad.howtogo.watchkitapp` | watchOS companion embedded in the phone app |
+| `HowToGoTests` | `com.emad.howtogo.tests` | XCTest bundle for the planner, data, walking, saved places, widgets, activities and watch payloads |
+
+The app and widget share App Group `group.com.emad.howtogo` for saved places
+and the last-known location. The URL scheme is `howtogo`
+(`howtogo://route?saved=<id>`). The watch gets its data from the phone over
+`WatchConnectivity`; it has no App Group, GTFS bundle, BusOne client or direct
+network access.
+
+## Free-account limits
+
+A free Apple ID personal team is enough to build and run this project on a
+simulator and usually on a device, but expect these limits:
+
+- provisioning expires after 7 days and must be refreshed;
+- App Groups, Live Activities and the watch companion capability may not be
+  available without a paid developer account. Without the App Group, saved
+  places still work inside the app, but the widget cannot read them; a Live
+  Activity request is refused when activities are not authorized; and the
+  watch target may need the companion relationship enabled manually in Signing
+  & Capabilities;
+- background location is best effort because the app asks for When-In-Use
+  permission, not Always;
+- there is no APNs or backend. A Live Activity updates only while iOS lets the
+  app run, and the watch syncs only when the phone app has run at least once;
+- BusOne Proxy is free for personal, non-commercial use. Distribution needs an
+  agreement, and the app must keep sending `X-BusOne-Client` and
+  `X-BusOne-Use: personal`.
+
 ## Data sources
 
 | Operator | Data | Source |
