@@ -94,6 +94,7 @@ private struct WatchTripView: View {
                 }
             }
             .navigationTitle("Trip")
+            .containerBackground(.background, for: .navigation)
         }
     }
 }
@@ -157,6 +158,7 @@ private struct WatchSavedPlacesView: View {
                 }
             }
             .navigationTitle("Saved")
+            .containerBackground(.background, for: .navigation)
         }
     }
 }

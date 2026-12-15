@@ -260,5 +260,9 @@ struct HowToGoWidget: Widget {
         .configurationDisplayName("HowToGo")
         .description("Your last-known location and saved places, without calling the live bus feed.")
         .supportedFamilies([.systemSmall, .systemMedium])
+        // The map is the widget background. iOS 17 applies default content
+        // margins unless the widget opts out, which would frame it in a slab
+        // of system background instead of filling the family.
+        .contentMarginsDisabled()
     }
 }
