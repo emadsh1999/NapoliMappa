@@ -149,7 +149,7 @@ filter counts and the first options. Add it to the simulator launch to compare
 changes:
 
 ```bash
-SIMCTL_CHILD_DEBUG_PLAN=1 xcrun simctl launch --console-pty booted com.emad.howtogo
+SIMCTL_CHILD_DEBUG_PLAN=1 xcrun simctl launch --console-pty booted com.EmadShakerTamrin.HowToGo
 ```
 
 ### Xcode previews
@@ -169,7 +169,7 @@ SIMCTL_CHILD_SKIP_LOCATION=1 \
 SIMCTL_CHILD_DEMO_ROUTE=185 \
 SIMCTL_CHILD_DEMO_STOP=Carlo \
 SIMCTL_CHILD_DEMO_TIRED=1 \
-xcrun simctl launch booted com.emad.howtogo
+xcrun simctl launch booted com.EmadShakerTamrin.HowToGo
 ```
 
 | Flag | Effect |
@@ -199,10 +199,10 @@ xcrun simctl launch booted com.emad.howtogo
 
 | Target | Bundle id | What it is |
 |---|---|---|
-| `HowToGo` | `com.emad.howtogo` | iOS app: map, search, directions, saved places |
-| `HowToGoWidgets` | `com.emad.howtogo.widgets` | WidgetKit extension: saved-place widgets and the trip Live Activity UI |
-| `HowToGoWatch` | `com.emad.howtogo.watchkitapp` | watchOS companion embedded in the phone app |
-| `HowToGoTests` | `com.emad.howtogo.tests` | XCTest bundle for the planner, data, walking, saved places, widgets, activities and watch payloads |
+| `HowToGo` | `com.EmadShakerTamrin.HowToGo` | iOS app: map, search, directions, saved places |
+| `HowToGoWidgets` | `com.EmadShakerTamrin.HowToGo.widgets` | WidgetKit extension: saved-place widgets and the trip Live Activity UI |
+| `HowToGoWatch` | `com.EmadShakerTamrin.HowToGo.watchkitapp` | watchOS companion embedded in the phone app |
+| `HowToGoTests` | `com.EmadShakerTamrin.HowToGo.tests` | XCTest bundle for the planner, data, walking, saved places, widgets, activities and watch payloads |
 
 The app and widget share App Group `group.com.emad.howtogo` for saved places
 and the last-known location. The URL scheme is `howtogo`

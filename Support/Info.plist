@@ -24,7 +24,7 @@
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>
 			<key>CFBundleURLName</key>
-			<string>com.emad.howtogo</string>
+			<string>com.EmadShakerTamrin.HowToGo</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>howtogo</string>

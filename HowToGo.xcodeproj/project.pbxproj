@@ -461,6 +461,18 @@
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 1600;
 				TargetAttributes = {
+					617713C6295CEC097537DB90 = {
+						DevelopmentTeam = CX3KTQP74T;
+					};
+					6D29450EAEA8CFCD7D9A5042 = {
+						DevelopmentTeam = CX3KTQP74T;
+					};
+					C40D084CBF4206E515EE8823 = {
+						DevelopmentTeam = CX3KTQP74T;
+					};
+					D6EC64A1B7825079C1063D53 = {
+						DevelopmentTeam = CX3KTQP74T;
+					};
 				};
 			};
 			buildConfigurationList = 8BEED73C0C1425AD74DB6AC3 /* Build configuration list for PBXProject "HowToGo" */;
@@ -616,13 +628,14 @@
 				CODE_SIGN_ENTITLEMENTS = Support/HowToGo.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = CX3KTQP74T;
 				INFOPLIST_FILE = Support/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 0.1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.emad.howtogo;
+				PRODUCT_BUNDLE_IDENTIFIER = com.EmadShakerTamrin.HowToGo;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -633,6 +646,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = Support/HowToGoWidgets.entitlements;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = CX3KTQP74T;
 				INFOPLIST_FILE = "Support/HowToGoWidgets-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -640,7 +654,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				MARKETING_VERSION = 0.1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.emad.howtogo.widgets;
+				PRODUCT_BUNDLE_IDENTIFIER = com.EmadShakerTamrin.HowToGo.widgets;
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -655,13 +669,14 @@
 				CODE_SIGN_ENTITLEMENTS = Support/HowToGo.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = CX3KTQP74T;
 				INFOPLIST_FILE = Support/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 0.1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.emad.howtogo;
+				PRODUCT_BUNDLE_IDENTIFIER = com.EmadShakerTamrin.HowToGo;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -671,13 +686,14 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
+				DEVELOPMENT_TEAM = CX3KTQP74T;
 				GENERATE_INFOPLIST_FILE = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.emad.howtogo.tests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.EmadShakerTamrin.HowToGo.tests;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/HowToGo.app/HowToGo";
@@ -689,9 +705,10 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = CX3KTQP74T;
 				INFOPLIST_FILE = "Support/HowToGoWatch-Info.plist";
 				MARKETING_VERSION = 0.1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.emad.howtogo.watchkitapp;
+				PRODUCT_BUNDLE_IDENTIFIER = com.EmadShakerTamrin.HowToGo.watchkitapp;
 				SDKROOT = watchos;
 				SKIP_INSTALL = YES;
 				TARGETED_DEVICE_FAMILY = 4;
@@ -733,6 +750,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = CX3KTQP74T;
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu11;
@@ -789,6 +807,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = CX3KTQP74T;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu11;
@@ -822,9 +841,10 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = CX3KTQP74T;
 				INFOPLIST_FILE = "Support/HowToGoWatch-Info.plist";
 				MARKETING_VERSION = 0.1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.emad.howtogo.watchkitapp;
+				PRODUCT_BUNDLE_IDENTIFIER = com.EmadShakerTamrin.HowToGo.watchkitapp;
 				SDKROOT = watchos;
 				SKIP_INSTALL = YES;
 				TARGETED_DEVICE_FAMILY = 4;
@@ -836,6 +856,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = Support/HowToGoWidgets.entitlements;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = CX3KTQP74T;
 				INFOPLIST_FILE = "Support/HowToGoWidgets-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -843,7 +864,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				MARKETING_VERSION = 0.1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.emad.howtogo.widgets;
+				PRODUCT_BUNDLE_IDENTIFIER = com.EmadShakerTamrin.HowToGo.widgets;
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -854,13 +875,14 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
+				DEVELOPMENT_TEAM = CX3KTQP74T;
 				GENERATE_INFOPLIST_FILE = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.emad.howtogo.tests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.EmadShakerTamrin.HowToGo.tests;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/HowToGo.app/HowToGo";

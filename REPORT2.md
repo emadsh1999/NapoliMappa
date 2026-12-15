@@ -1,7 +1,11 @@
 # HowToGo — Round 2 report
 
 Branch: `opencode-round2` (created from `opencode-changes` at `a1b90f7`; `main` is never touched).
-App target, scheme and bundle id: `HowToGo`, `com.emad.howtogo`.
+App target and scheme: `HowToGo`.
+Bundle ids: app `com.EmadShakerTamrin.HowToGo`, widgets
+`com.EmadShakerTamrin.HowToGo.widgets`, watch
+`com.EmadShakerTamrin.HowToGo.watchkitapp`, tests
+`com.EmadShakerTamrin.HowToGo.tests`.
 App Group: `group.com.emad.howtogo`. URL scheme: `howtogo`.
 
 ## Round 2 checklist
@@ -540,7 +544,7 @@ reported instead of being patched with invented dates.
 ### What changed
 
 - Added the `HowToGoWidgets` app-extension target
-  (`com.emad.howtogo.widgets`) with its own App Group entitlement and
+  (`com.EmadShakerTamrin.HowToGo.widgets`) with its own App Group entitlement and
   WidgetKit `NSExtension`.
 - Added `WidgetExtension/HowToGoWidgets.swift`:
   - **Small**: MapKit snapshot centered on the shared last-known location,
@@ -576,7 +580,7 @@ reported instead of being patched with invented dates.
   `HowToGo.app/PlugIns/HowToGoWidgets.appex`.
 - The built extension Info.plist contains
   `NSExtensionPointIdentifier = com.apple.widgetkit-extension` and bundle id
-  `com.emad.howtogo.widgets`.
+  `com.EmadShakerTamrin.HowToGo.widgets`.
 - `Tests/WidgetDataTests.swift`:
   - shared saved-place JSON round trip;
   - last-known location writes its coordinate and timestamp;
@@ -684,8 +688,8 @@ reported instead of being patched with invented dates.
 ### What changed
 
 - Added a watchOS SwiftUI app target, `HowToGoWatch`, with bundle id
-  `com.emad.howtogo.watchkitapp`, display name `HowToGo` and Info.plist keys
-  `WKApplication` and `WKCompanionAppBundleIdentifier = com.emad.howtogo`.
+  `com.EmadShakerTamrin.HowToGo.watchkitapp`, display name `HowToGo` and Info.plist keys
+  `WKApplication` and `WKCompanionAppBundleIdentifier = com.EmadShakerTamrin.HowToGo`.
   XcodeGen embeds the built app into the phone app's `Watch` folder through an
   `Embed Watch Content` phase.
 - Added `WatchApp/`:
@@ -731,7 +735,7 @@ reported instead of being patched with invented dates.
   `HowToGo.app/Watch/HowToGoWatch.app` in the built app.
 - `xcodebuild -scheme HowToGoWatch -destination 'platform=watchOS
   Simulator,id=3662207C…' build` → `** BUILD SUCCEEDED **`.
-- Installed and launched `com.emad.howtogo.watchkitapp` on the Apple Watch
+- Installed and launched `com.EmadShakerTamrin.HowToGo.watchkitapp` on the Apple Watch
   Series 12 (46 mm), watchOS 27.2 simulator (PID 24563). The screenshot shows
   the Trip tab's “No active trip” state, the instruction to follow a bus on the
   phone and “iPhone not reachable”, which is the honest state for an unpaired
@@ -759,7 +763,7 @@ reported instead of being patched with invented dates.
 - Free personal-team provisioning may not include the watchOS companion
   capability automatically. The watch app has no App Group entitlement; if
   Xcode asks, enable the WatchKit app/companion relationship for
-  `com.emad.howtogo.watchkitapp` and sign both targets with the same team.
+  `com.EmadShakerTamrin.HowToGo.watchkitapp` and sign both targets with the same team.
 - The watch never calls BusOne; it only reads what the phone sends. If the
   phone app has never run, the watch shows an empty state.
 
@@ -795,8 +799,8 @@ reported instead of being patched with invented dates.
   - watch payloads and the no-live-client guard (Step 10);
   - holiday profiles, freshness and the sensible-route policy.
 - Final app build installs on the iPhone 18 Pro simulator. The installed bundle
-  contains `Watch/HowToGoWatch.app` with id `com.emad.howtogo.watchkitapp` and
-  `PlugIns/HowToGoWidgets.appex` with id `com.emad.howtogo.widgets`.
+  contains `Watch/HowToGoWatch.app` with id `com.EmadShakerTamrin.HowToGo.watchkitapp` and
+  `PlugIns/HowToGoWidgets.appex` with id `com.EmadShakerTamrin.HowToGo.widgets`.
 - Watch scheme build: `xcodebuild -scheme HowToGoWatch -destination
   'platform=watchOS Simulator,id=3662207C…' build` → `** BUILD SUCCEEDED **`.
 - The watch app was installed and launched on the watchOS 27.2 simulator; the
@@ -831,19 +835,52 @@ reported instead of being patched with invented dates.
 ### Manual Xcode / signing steps
 
 1. Open `HowToGo.xcodeproj`, select the `HowToGo` target → Signing &
-   Capabilities, choose your team, and set the bundle id to your own prefix if
-   `com.emad.howtogo` is taken.
+   Capabilities and choose your team. The project is pinned to
+   `com.EmadShakerTamrin.HowToGo`; the widget, watch and test targets keep the
+   required `.widgets`, `.watchkitapp` and `.tests` suffixes.
 2. Add the App Group `group.com.emad.howtogo` to both `HowToGo` and
    `HowToGoWidgets` in the developer portal, and check the same group in both
    targets' entitlements.
-3. Enable **Live Activities** for `com.emad.howtogo` (the app declares
+3. Enable **Live Activities** for `com.EmadShakerTamrin.HowToGo` (the app declares
    `NSSupportsLiveActivities`; no push type is used).
 4. Select `HowToGoWatch` → Signing & Capabilities, choose the same team, and
-   keep `com.emad.howtogo.watchkitapp` as the companion of
-   `com.emad.howtogo`. Use a paired watch or paired simulators to test.
+   keep `com.EmadShakerTamrin.HowToGo.watchkitapp` as the companion of
+   `com.EmadShakerTamrin.HowToGo`. Use a paired watch or paired simulators to test.
 5. On a device, grant When-In-Use location. Background location is enabled only
    while a bus trip is followed and requires the matching authorization.
 6. Run `xcodegen generate` after changing `project.yml` or adding source files.
 7. No backend, APNs key or server URL is required. Live Activity updates stop
    when iOS suspends the app; the stale date marks the card as old.
+
+## Bundle identifier correction (after Step 11)
+
+At the user's request the app bundle identifier is
+`com.EmadShakerTamrin.HowToGo` instead of `com.emad.howtogo`. `project.yml`
+now pins the full set so `xcodegen generate` cannot revert it:
+
+- app: `com.EmadShakerTamrin.HowToGo`
+- widgets: `com.EmadShakerTamrin.HowToGo.widgets`
+- watch: `com.EmadShakerTamrin.HowToGo.watchkitapp`
+- tests: `com.EmadShakerTamrin.HowToGo.tests`
+- development team: `CX3KTQP74T`
+
+The App Group is deliberately unchanged at `group.com.emad.howtogo` because
+the request only covered the bundle identifier. It must be registered in the
+developer portal under that name, or changed here if a different group is
+preferred.
+
+### Verification
+
+- `xcodegen generate` regenerated the project with the four identifiers and
+  the team in every target configuration.
+- Full suite after the change: **56 tests, 0 failures** →
+  `** TEST SUCCEEDED **`.
+- Installed and launched the app on the iPhone 18 Pro simulator with
+  `com.EmadShakerTamrin.HowToGo` (PID 32513). The installed bundle contains
+  `Watch/HowToGoWatch.app` (`com.EmadShakerTamrin.HowToGo.watchkitapp`) and
+  `PlugIns/HowToGoWidgets.appex` (`com.EmadShakerTamrin.HowToGo.widgets`).
+- Installed and launched the watch app on the watchOS 27.2 simulator with
+  `com.EmadShakerTamrin.HowToGo.watchkitapp` (PID 32627).
+- The fresh app install shows the iOS location prompt because the new bundle id
+  starts with no location grant; this is expected and not a build failure.
 
