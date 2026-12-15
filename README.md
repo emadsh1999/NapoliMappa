@@ -63,6 +63,13 @@ blue location dot, and the avatar gets tired while you wait.
   The map and cards focus the leg you are about to board. Vehicles older than
   two minutes, or already past your boarding stop, are ignored. Metro, funicular
   and rail legs stay schedule-only.
+- **Live Activity for the bus you are following** — starting “Follow bus” on an
+  ANM bus trip creates a lock-screen and Dynamic Island activity with the
+  walking → waiting → on board → arrived phase, the line colour, boarding and
+  alighting stops, live countdown and a stale date. Metro, funicular, EAV and
+  Line 2 trips are schedule-only and never start one. Background location is
+  enabled only while the trip is being followed, and foreground notifications
+  still show a banner and play their sound.
 - **Arrival and leave-time countdown** — each offer shows how many stops away
   the live bus is and when to leave (“Leave in 9 min”). While riding, the card
   shows “Get off in N stops” with the next stop, and can schedule one local

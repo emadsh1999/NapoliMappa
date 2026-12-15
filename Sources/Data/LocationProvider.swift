@@ -4,6 +4,7 @@ import CoreLocation
 /// Thin wrapper so `AppModel` does not have to conform to `CLLocationManagerDelegate`.
 final class LocationProvider: NSObject, CLLocationManagerDelegate {
     private let manager = CLLocationManager()
+    private var wantsTripTracking = false
 
     var onUpdate: ((CLLocation) -> Void)?
     var onAuthorization: ((CLAuthorizationStatus) -> Void)?
@@ -33,13 +34,40 @@ final class LocationProvider: NSObject, CLLocationManagerDelegate {
     }
 
     private func startUpdates() {
+        // Foreground updates only. Background capability is switched on in
+        // `beginTripTracking` and off again as soon as the trip ends.
         manager.startUpdatingLocation()
-        // Widgets are refreshed when the rider has moved materially. The
-        // significant-change API is best effort: it only runs in the
-        // background when the app has the matching authorization.
-        if CLLocationManager.significantLocationChangeMonitoringAvailable() {
-            manager.startMonitoringSignificantLocationChanges()
+    }
+
+    /// Background updates are enabled only while a trip is being followed.
+    /// At launch the app asks for when-in-use authorization and never keeps a
+    /// background indicator on without an active ride.
+    func beginTripTracking() {
+        wantsTripTracking = true
+        switch manager.authorizationStatus {
+        case .authorizedWhenInUse, .authorizedAlways:
+            manager.allowsBackgroundLocationUpdates = true
+            manager.showsBackgroundLocationIndicator = true
+            startUpdates()
+            // Widget reloads on a material move; this is background location,
+            // so only run it while a trip is actively followed.
+            if CLLocationManager.significantLocationChangeMonitoringAvailable() {
+                manager.startMonitoringSignificantLocationChanges()
+            }
+        case .notDetermined:
+            manager.requestWhenInUseAuthorization()
+        case .denied, .restricted:
+            break
+        @unknown default:
+            break
         }
+    }
+
+    func endTripTracking() {
+        wantsTripTracking = false
+        manager.allowsBackgroundLocationUpdates = false
+        manager.showsBackgroundLocationIndicator = false
+        manager.stopMonitoringSignificantLocationChanges()
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
@@ -55,6 +83,7 @@ final class LocationProvider: NSObject, CLLocationManagerDelegate {
         switch manager.authorizationStatus {
         case .authorizedWhenInUse, .authorizedAlways:
             startUpdates()
+            if wantsTripTracking { beginTripTracking() }
         default:
             break
         }

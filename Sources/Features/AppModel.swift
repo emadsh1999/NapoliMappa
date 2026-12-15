@@ -104,6 +104,7 @@ final class AppModel: ObservableObject {
 
     private let locationProvider = LocationProvider()
     private let realtimeClient = ANMRealtimeClient()
+    private let liveActivity = TripLiveActivityController()
     private var realtimeSnapshot: ANMRealtimeSnapshot?
     private var realtimeError = false
     private var isFetchingRealtime = false
@@ -1241,6 +1242,7 @@ final class AppModel: ObservableObject {
             lastFocusVehicle = nil
             focusMissingSince = nil
             cancelLeaveNotification()
+            stopRideTracking()
             return
         }
         if let journey = selectedJourney, !LiveCapability.supports(journey, store: store) {
@@ -1266,6 +1268,62 @@ final class AppModel: ObservableObject {
         // following a bus, not at launch.
         requestNotificationPermissionIfNeeded()
         scheduleLeaveNotificationIfNeeded()
+        startRideTracking()
+    }
+
+    // MARK: - Live Activity
+
+    private func startRideTracking() {
+        locationProvider.beginTripTracking()
+        refreshLiveActivity(at: currentDate())
+    }
+
+    private func stopRideTracking() {
+        liveActivity.end()
+        locationProvider.endTripTracking()
+    }
+
+    /// Called after every refresh and when riding starts. The activity exists
+    /// only while a live ANM bus leg is being followed; a metro, funicular, EAV
+    /// or Trenitalia trip can never reach ActivityKit through the builder.
+    private func refreshLiveActivity(at current: Date) {
+        guard isRiding,
+              let journey = selectedJourney,
+              let ride = liveBusRide(for: journey),
+              let attributes = TripActivityBuilder.attributes(
+                  for: journey,
+                  ride: ride,
+                  store: store,
+                  originName: "Your location",
+                  destinationName: destinationPlace?.name
+                      ?? ride.alightingStopIndex.flatMap { store.stop(at: $0)?.name }
+                      ?? "your destination"
+              ),
+              let state = TripActivityBuilder.state(
+                  for: journey,
+                  ride: ride,
+                  store: store,
+                  live: liveArrival(forJourney: journey),
+                  stopsRemaining: rideProgress?.stopsRemaining,
+                  destinationName: destinationPlace?.name
+                      ?? ride.alightingStopIndex.flatMap { store.stop(at: $0)?.name }
+                      ?? "your destination",
+                  at: current
+              ) else {
+            liveActivity.end()
+            return
+        }
+
+        let staleDate = TripActivityBuilder.staleDate(for: journey, now: current)
+        if liveActivity.isActive {
+            liveActivity.update(state: state, staleDate: staleDate)
+        } else {
+            liveActivity.start(attributes: attributes, state: state, staleDate: staleDate)
+        }
+        if state.phase == .arrived {
+            // Keep the arrival card visible but stop using background location.
+            locationProvider.endTripTracking()
+        }
     }
 
     // MARK: - Local notifications
@@ -1340,6 +1398,7 @@ final class AppModel: ObservableObject {
         waitingTimer?.invalidate()
         waitingTimer = nil
         cancelLeaveNotification()
+        stopRideTracking()
     }
 
     // MARK: - Refresh
@@ -1349,6 +1408,7 @@ final class AppModel: ObservableObject {
 
         let current = currentDate()
         now = current
+        defer { refreshLiveActivity(at: current) }
 
         guard let routeIndex = selectedRouteIndex,
               let route = store.route(at: routeIndex),
@@ -1394,11 +1454,13 @@ final class AppModel: ObservableObject {
                     self.focusVehicleID = nil
                     self.lastFocusVehicle = nil
                     focusMissingSince = nil
+                    stopRideTracking()
                 }
             } else {
                 isRiding = false
                 self.focusVehicleID = nil
                 focusMissingSince = nil
+                stopRideTracking()
             }
         }
     }

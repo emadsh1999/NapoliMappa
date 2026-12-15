@@ -7,6 +7,7 @@ import UIKit
 struct HowToGoWidgets: WidgetBundle {
     var body: some Widget {
         HowToGoWidget()
+        TripLiveActivityWidget()
     }
 }
 

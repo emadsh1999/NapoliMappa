@@ -27,6 +27,10 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         NSLocationWhenInUseUsageDescription: "HowToGo uses your location to show your avatar on the map and to find nearby stops."
+        NSSupportsLiveActivities: true
+        NSSupportsLiveActivitiesFrequentUpdates: false
+        UIBackgroundModes:
+          - location
         CFBundleURLTypes:
           - CFBundleTypeRole: Editor
             CFBundleURLName: com.emad.howtogo
@@ -52,6 +56,7 @@ targets:
       - path: WidgetExtension
       - path: Sources/Models/SavedPlace.swift
       - path: Sources/Models/SavedPlaceStorage.swift
+      - path: Sources/Models/TripActivityAttributes.swift
       - path: Sources/Data/SharedLocationStore.swift
     info:
       path: Support/HowToGoWidgets-Info.plist

@@ -37,7 +37,7 @@ exists. Step 1 is diagnostic only and makes no app change.
   place) and medium (map + up to 3 saved-place buttons) widgets. Show only the
   last-known location, “Updated HH:mm”, a 15–30 minute timeline, and reload on
   save and significant location change.
-- [ ] **Step 9 — Live Activity.** Add a bus-only ActivityKit lock-screen /
+- [x] **Step 9 — Live Activity.** Add a bus-only ActivityKit lock-screen /
   Dynamic Island Live Activity with `TripPhase`
   (walking/waiting/onBoard/arrived), line colours, stale dates, background
   location only during an active trip, and foreground banners/sounds through
@@ -600,4 +600,82 @@ reported instead of being patched with invented dates.
 - Significant-change monitoring in the background additionally needs the
   matching always-authorization, which this app does not request. While the app
   is running, the 100 m threshold still refreshes the widget.
+
+## Step 9 — Bus-only Live Activity
+
+### What changed
+
+- Added `Sources/Models/TripActivityAttributes.swift` (shared with the widget
+  extension):
+  - `TripPhase` with `walking`, `waiting`, `onBoard`, `arrived`, titles and SF
+    Symbols;
+  - `ContentState` carrying route, headsign, line colour, stops, times, live
+    flags, stop counts, message and update time.
+- Added `Sources/Features/TripActivityBuilder.swift`:
+  - returns `nil` unless the journey has a live ANM bus leg, so metro,
+    funicular, EAV and Trenitalia Line 2 can never start an activity;
+  - derives the four phases from the first ride, the walk before it, the ride
+    window and the final walk;
+  - builds the content state and a `staleDate` that is always in the future
+    and at least ten minutes after the scheduled arrival.
+- Added `Sources/Features/TripLiveActivityController.swift`:
+  - requests, updates and ends `Activity<TripActivityAttributes>`;
+  - refuses to start when `ActivityAuthorizationInfo().areActivitiesEnabled`
+    is false;
+  - replaces an activity left by a previous app process instead of stacking
+    lock-screen cards.
+- Added `WidgetExtension/TripLiveActivityWidget.swift` in the existing widget
+  extension:
+  - lock-screen card with line-colour badge, phase, message, boarding and
+    alighting stops, time window, LIVE/STALE marker and “Updated HH:mm”;
+  - Dynamic Island compact, minimal and expanded presentations;
+  - falls back to the app's green when a route publishes white (unreadable as
+    a white pill with white text).
+- `AppModel`:
+  - starts the activity when “Follow bus” starts and ends it on stop, new
+    selection, lost vehicle or reset;
+  - refreshes it after every 15 s refresh/realtime cycle;
+  - keeps the arrival card visible but stops background location once the
+    phase reaches `arrived`;
+  - enables background location only while `isRiding` is true.
+- `LocationProvider` now starts Core Location significant-change monitoring
+  only inside `beginTripTracking()` and stops it in `endTripTracking()`; it
+  waits for a permission grant before enabling background tracking.
+- Added `Sources/App/NotificationDelegate.swift` and installed it in
+  `HowToGoApp`; `willPresent` returns `.banner`, `.sound` and `.list`.
+- `project.yml`/Info.plist now declare `NSSupportsLiveActivities`,
+  `NSSupportsLiveActivitiesFrequentUpdates = false` and `UIBackgroundModes =
+  location`.
+
+### Verification
+
+- Built extension contains `TripLiveActivityWidget.swift` and the shared
+  activity attributes; the app Info.plist has the Live Activity and background
+  mode keys.
+- `Tests/TripActivityTests.swift`:
+  - all four phases at representative times, including the final walk after
+    alighting;
+  - the state carries route, colour, stops and “Get off in 3 stops”;
+  - a fixture journey with a non-ANM route and a bundled L2 metro journey both
+    return no activity attributes;
+  - a bundled ANM live-bus route returns attributes;
+  - stale date is future-dated and at least the arrival time;
+  - foreground notification options contain banner and sound.
+- Full suite: **51 tests, 0 failures**. `xcodebuild … test` →
+  `** TEST SUCCEEDED **`.
+
+### Unverified / manual signing
+
+- ActivityKit needs a signed device or simulator install with Live Activities
+  enabled; this run uses `CODE_SIGNING_ALLOWED=NO`, so the lock-screen and
+  Dynamic Island layouts are compiled but not visually checked.
+- There is no APNs/backend. Updates happen only while iOS keeps the app running
+  (foreground timer, live-feed refresh or background location during a trip).
+  When the app is suspended the `staleDate` lets the system mark the card as
+  stale.
+- Full background location needs the matching always-authorization; the app
+  requests when-in-use, so background updates are best effort. The app never
+  enables background location outside an active ride.
+- The widget extension and app share `TripActivityAttributes` as source files
+  in both targets, matching Apple's standard Live Activity target layout.
 
