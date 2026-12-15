@@ -19,9 +19,9 @@ blue location dot, and the avatar gets tired while you wait.
 
 ## What works today
 
-- **Real ANM + EAV data** — 2,374 stops, 121 routes, 22,793 trips (weekday,
-  Saturday and Sunday profiles), preprocessed into an 8.1 MB bundle limited to
-  the comune di Napoli.
+- **Real ANM + EAV data** — 2,437 stops, 122 routes, 22,921 trips (weekday,
+  Saturday and Sunday profiles), preprocessed into an 8.2 MB bundle limited to
+  the comune di Napoli and the Phlegraean corridor.
 - **Destination search** — type any address, POI or stop in Naples. Results come
   from MapKit's local search biased to Naples; matching stop names from the
   bundled feed are appended as secondary results. Picking a result pins it on
@@ -30,9 +30,9 @@ blue location dot, and the avatar gets tired while you wait.
 - **Saved places** — bookmark a searched stop or address from the place card,
   then rename, reorder or delete it from the saved-places sheet. Saved places
   appear as chips on the map and route through the normal directions flow.
-  They are stored as JSON in App Group `group.com.emad.howtogo`, so widgets and
-  the watch can read the same list. The `howtogo://route?saved=<id>` deep link
-  opens directions to a saved place.
+  They are stored as JSON in App Group `group.com.emad.howtogo`, so widgets can
+  read the same list. The watch receives it over `WatchConnectivity`. The
+  `howtogo://route?saved=<id>` deep link opens directions to a saved place.
 - **Home-screen widgets** — the small widget shows a MapKit snapshot with the
   nearest saved place; the medium widget adds up to three saved-place buttons
   that deep-link into directions. Widgets render only the app's last-known
@@ -70,6 +70,11 @@ blue location dot, and the avatar gets tired while you wait.
   Line 2 trips are schedule-only and never start one. Background location is
   enabled only while the trip is being followed, and foreground notifications
   still show a banner and play their sound.
+- **Apple Watch companion** — the watch shows the active trip (phase, line,
+  stops, countdown, live flag) and the saved-places list with a **Route here**
+  button. A route request wakes the phone's normal directions flow and the
+  watch confirms with a haptic. The watch target has no BusOne/ANM client and
+  never fetches transit data itself.
 - **Arrival and leave-time countdown** — each offer shows how many stops away
   the live bus is and when to leave (“Leave in 9 min”). While riding, the card
   shows “Get off in N stops” with the next stop, and can schedule one local
@@ -120,8 +125,11 @@ python3 scripts/build_preference_model.py
 xcodegen generate
 ```
 
-Open `HowToGo.xcodeproj` and run on an iOS 17+ simulator or device. The app
-needs location permission to place the avatar and compute nearby stops.
+Open `HowToGo.xcodeproj` and run the `HowToGo` scheme on an iOS 17+ simulator or
+device. The app needs location permission to place the avatar and compute
+nearby stops. The `HowToGoWatch` scheme runs the watch app on a paired watch
+simulator (watchOS 10+); the watch shows its empty state until the phone app
+has been opened once and has an active trip or saved places to send.
 
 ### Tests
 
@@ -319,6 +327,7 @@ between otherwise similar options, but changing lines is penalised.
 ## Project layout
 
 ```
+WatchApp/     watchOS SwiftUI companion (trip + saved places)
 Sources/
   App/        App entry, MapScreen, route-colour palette
   Map/        MKMapView wrapper, person/vehicle/stop annotations, route overlays
@@ -326,7 +335,8 @@ Sources/
   Data/       TransitStore (bundled GTFS), TransitFreshness, location, realtime
   Features/   AppModel, RoutePlanner, RaptorPlanner, SensibleRoutePolicy,
               DirectionsView, DestinationSearchView, PlaceSearchModel, line
-              picker, trip planner, preference engine
+              picker, trip planner, preference engine, Live Activity builder
+  Watch/      shared watch payloads + phone WatchConnectivity bridge
 Resources/    Asset catalog, napoli_transit.json, PreferenceModel.mlmodel
 Tests/        Route-policy, freshness and holiday tests + fixture timetable
 scripts/      fetch_feeds.sh, build_transit_data.py, build_preference_model.py
@@ -361,6 +371,7 @@ docs/         Screenshots
 - [x] Planner off the main actor, with stop/trip indexes and a spatial grid
 - [x] Bundle generation/service-end metadata, freshness banner and weekly PR
 - [x] Italian public holidays mapped to the Sunday timetable profile
+- [x] Apple Watch companion with active-trip, saved places and route-here haptics
 - [ ] Turn-by-turn guidance and voice prompts
 - [ ] Service alerts and vehicle occupancy from the live feed
 - [ ] EAV bus realtime (no public BusOne feed today)

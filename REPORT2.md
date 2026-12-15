@@ -42,7 +42,7 @@ exists. Step 1 is diagnostic only and makes no app change.
   (walking/waiting/onBoard/arrived), line colours, stale dates, background
   location only during an active trip, and foreground banners/sounds through
   `UNUserNotificationCenterDelegate.willPresent`.
-- [ ] **Step 10 — Apple Watch companion.** Add a watchOS SwiftUI companion
+- [x] **Step 10 — Apple Watch companion.** Add a watchOS SwiftUI companion
   using `WatchConnectivity` for active-trip and saved-places screens,
   route-here messaging and haptics. The watch must not call BusOne.
 - [ ] **Step 11 — Finish.** Run the full test suite, update `README.md`
@@ -678,4 +678,88 @@ reported instead of being patched with invented dates.
   enables background location outside an active ride.
 - The widget extension and app share `TripActivityAttributes` as source files
   in both targets, matching Apple's standard Live Activity target layout.
+
+## Step 10 — Apple Watch companion
+
+### What changed
+
+- Added a watchOS SwiftUI app target, `HowToGoWatch`, with bundle id
+  `com.emad.howtogo.watchkitapp`, display name `HowToGo` and Info.plist keys
+  `WKApplication` and `WKCompanionAppBundleIdentifier = com.emad.howtogo`.
+  XcodeGen embeds the built app into the phone app's `Watch` folder through an
+  `Embed Watch Content` phase.
+- Added `WatchApp/`:
+  - `HowToGoWatchApp.swift` — single-target SwiftUI watch app;
+  - `WatchRootView.swift` — Trip and Saved tabs. The Trip tab shows phase, line
+    badge and colour, message, boarding/alighting stops, time window, remaining
+    stops, LIVE flag, “Updated HH:mm” and phone reachability. The Saved tab
+    lists saved places with a **Route here** button and a short status line;
+  - `WatchSessionModel.swift` — `WCSessionDelegate` that applies the phone's
+    application context and sends route requests.
+- Added `Sources/Watch/WatchPayloads.swift`, compiled into both targets:
+  `WatchSavedPlace`, `WatchTripSnapshot`, `WatchRouteRequest`, `WatchTripPhase`
+  and JSON helpers. It has no `ActivityKit`, GTFS or networking dependency.
+- Added `Sources/Watch/PhoneWatchSession.swift` (phone-only):
+  - activates `WCSession`, publishes the saved-place list and active trip via
+    `updateApplicationContext` and deduplicates identical payloads;
+  - handles immediate `sendMessage` requests and queued `transferUserInfo`
+    requests when the phone app was closed;
+  - passes requests to `AppModel` on the main queue and replies accepted or
+    rejected.
+- `AppModel`:
+  - publishes the saved-place list whenever it changes;
+  - builds the watch trip from the same `TripActivityBuilder` payload as the
+    Live Activity, so both show the same phase, line, stops and live flag;
+  - clears the watch trip when following stops, the vehicle is lost or the
+    ride resets;
+  - accepts a route request, validates the coordinate range, prefers the
+    phone's saved record (stable GTFS stop id) and falls back to the watch
+    coordinates if the place was deleted, then runs the normal
+    `route(to:)` directions flow.
+- Watch haptics: an immediate `.click` when the request is sent, `.success`
+  or `.failure` when the phone replies, and `.success` for a queued request.
+- The watch target contains only `WatchApp`, `SavedPlace.swift` and
+  `WatchPayloads.swift`; `Tests/WatchSyncTests.swift` scans those sources and
+  fails if they reference BusOne, the BusOne proxy, `ANMRealtimeClient`,
+  `gtfs-rt` or `URLSession`.
+
+### Verification
+
+- `xcodebuild -scheme HowToGo -destination 'platform=iOS Simulator,id=D2500FA1…'
+  build` → `** BUILD SUCCEEDED **`; the log shows `HowToGoWatch` compiling for
+  `watchsimulator` and
+  `HowToGo.app/Watch/HowToGoWatch.app` in the built app.
+- `xcodebuild -scheme HowToGoWatch -destination 'platform=watchOS
+  Simulator,id=3662207C…' build` → `** BUILD SUCCEEDED **`.
+- Installed and launched `com.emad.howtogo.watchkitapp` on the Apple Watch
+  Series 12 (46 mm), watchOS 27.2 simulator (PID 24563). The screenshot shows
+  the Trip tab's “No active trip” state, the instruction to follow a bus on the
+  phone and “iPhone not reachable”, which is the honest state for an unpaired
+  watch simulator. Saved as `docs/shot-watch.png`.
+- `Tests/WatchSyncTests.swift`:
+  - saved places encode and decode in order with names, subtitles and
+    coordinates;
+  - a Live Activity content state becomes an equal watch snapshot (phase, line
+    colour, remaining stops, realtime flag);
+  - all four `TripPhase` values map to a watch phase with a title and symbol;
+  - a route request round-trips its id and coordinates;
+  - watch sources contain no live-data client.
+- Full suite: **56 tests, 0 failures**. `xcodebuild … test` →
+  `** TEST SUCCEEDED **`.
+
+### Unverified / manual signing
+
+- Pairing a real phone and watch (or a paired pair of simulators) and seeing
+  the application context arrive needs a signed install and matching bundle
+  ids. The watch app builds, installs and launches, but the empty-state
+  screenshot is from an unpaired simulator.
+- The route-here reply, queued `transferUserInfo` delivery and haptics need a
+  paired device/simulator; they are compiled and unit-tested at the payload
+  level, not exercised end to end.
+- Free personal-team provisioning may not include the watchOS companion
+  capability automatically. The watch app has no App Group entitlement; if
+  Xcode asks, enable the WatchKit app/companion relationship for
+  `com.emad.howtogo.watchkitapp` and sign both targets with the same team.
+- The watch never calls BusOne; it only reads what the phone sends. If the
+  phone app has never run, the watch shows an empty state.
 

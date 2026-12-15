@@ -105,6 +105,7 @@ final class AppModel: ObservableObject {
     private let locationProvider = LocationProvider()
     private let realtimeClient = ANMRealtimeClient()
     private let liveActivity = TripLiveActivityController()
+    private let watchSession = PhoneWatchSession()
     private var realtimeSnapshot: ANMRealtimeSnapshot?
     private var realtimeError = false
     private var isFetchingRealtime = false
@@ -135,6 +136,7 @@ final class AppModel: ObservableObject {
         savedStore.onChange = { [weak self] places in
             Task { @MainActor in
                 self?.savedPlaces = places
+                self?.watchSession.publish(savedPlaces: places)
                 WidgetCenter.shared.reloadTimelines(ofKind: SharedLocationStore.widgetKind)
             }
         }
@@ -145,6 +147,35 @@ final class AppModel: ObservableObject {
         }
 
         configureDemoClock()
+
+        watchSession.onRouteRequest = { [weak self] request, reply in
+            Task { @MainActor in
+                guard let self else {
+                    reply(false)
+                    return
+                }
+                guard (-90...90).contains(request.latitude),
+                      (-180...180).contains(request.longitude) else {
+                    reply(false)
+                    return
+                }
+                // Prefer the phone's saved record so a renamed place keeps its
+                // stable GTFS id. A place deleted since the last sync still
+                // routes by the coordinates the watch sent.
+                let saved = self.savedPlaces.first { $0.id == request.placeID }
+                    ?? SavedPlace(
+                        id: request.placeID,
+                        name: request.name,
+                        subtitle: request.subtitle,
+                        latitude: request.latitude,
+                        longitude: request.longitude
+                    )
+                self.route(to: saved)
+                reply(true)
+            }
+        }
+        watchSession.activate()
+        watchSession.publish(savedPlaces: savedPlaces)
 
         locationProvider.onUpdate = { [weak self] location in
             Task { @MainActor in
@@ -1280,6 +1311,7 @@ final class AppModel: ObservableObject {
 
     private func stopRideTracking() {
         liveActivity.end()
+        watchSession.publish(trip: nil)
         locationProvider.endTripTracking()
     }
 
@@ -1287,43 +1319,64 @@ final class AppModel: ObservableObject {
     /// only while a live ANM bus leg is being followed; a metro, funicular, EAV
     /// or Trenitalia trip can never reach ActivityKit through the builder.
     private func refreshLiveActivity(at current: Date) {
-        guard isRiding,
-              let journey = selectedJourney,
-              let ride = liveBusRide(for: journey),
-              let attributes = TripActivityBuilder.attributes(
-                  for: journey,
-                  ride: ride,
-                  store: store,
-                  originName: "Your location",
-                  destinationName: destinationPlace?.name
-                      ?? ride.alightingStopIndex.flatMap { store.stop(at: $0)?.name }
-                      ?? "your destination"
-              ),
-              let state = TripActivityBuilder.state(
-                  for: journey,
-                  ride: ride,
-                  store: store,
-                  live: liveArrival(forJourney: journey),
-                  stopsRemaining: rideProgress?.stopsRemaining,
-                  destinationName: destinationPlace?.name
-                      ?? ride.alightingStopIndex.flatMap { store.stop(at: $0)?.name }
-                      ?? "your destination",
-                  at: current
-              ) else {
+        guard let trip = tripActivity(at: current) else {
             liveActivity.end()
+            watchSession.publish(trip: nil)
             return
         }
 
-        let staleDate = TripActivityBuilder.staleDate(for: journey, now: current)
         if liveActivity.isActive {
-            liveActivity.update(state: state, staleDate: staleDate)
+            liveActivity.update(state: trip.state, staleDate: trip.staleDate)
         } else {
-            liveActivity.start(attributes: attributes, state: state, staleDate: staleDate)
+            liveActivity.start(
+                attributes: trip.attributes,
+                state: trip.state,
+                staleDate: trip.staleDate
+            )
         }
-        if state.phase == .arrived {
+        watchSession.publish(trip: WatchTripSnapshot(
+            journeyID: trip.attributes.journeyID,
+            state: trip.state
+        ))
+        if trip.state.phase == .arrived {
             // Keep the arrival card visible but stop using background location.
             locationProvider.endTripTracking()
         }
+    }
+
+    /// Builds the one payload both the Live Activity and the watch render.
+    /// Returns nil unless the rider is following a live ANM bus leg.
+    private func tripActivity(
+        at current: Date
+    ) -> (attributes: TripActivityAttributes, state: TripActivityAttributes.ContentState, staleDate: Date)? {
+        guard isRiding,
+              let journey = selectedJourney,
+              let ride = liveBusRide(for: journey) else { return nil }
+        let destinationName = destinationPlace?.name
+            ?? ride.alightingStopIndex.flatMap { store.stop(at: $0)?.name }
+            ?? "your destination"
+        guard let attributes = TripActivityBuilder.attributes(
+            for: journey,
+            ride: ride,
+            store: store,
+            originName: "Your location",
+            destinationName: destinationName
+        ),
+        let state = TripActivityBuilder.state(
+            for: journey,
+            ride: ride,
+            store: store,
+            live: liveArrival(forJourney: journey),
+            stopsRemaining: rideProgress?.stopsRemaining,
+            destinationName: destinationName,
+            at: current
+        ) else { return nil }
+
+        return (
+            attributes,
+            state,
+            TripActivityBuilder.staleDate(for: journey, now: current)
+        )
     }
 
     // MARK: - Local notifications
