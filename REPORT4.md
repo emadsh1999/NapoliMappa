@@ -1,0 +1,119 @@
+# HowToGo — Round 4 report
+
+Branch: `opencode-round4` (created from `opencode-round3` at `e34aced`).
+`main` is never touched and stays at `bbcb713`.
+
+## Round 4 checklist
+
+Each item is marked only after its step builds, the full test suite passes and
+the step commit exists.
+
+- [x] **Step 1 — Decision log and settings.** Record one row per shown list and
+  pick with the coarse origin/destination cell, every offered option and its
+  features, chosen option, prior first rank and override flag. Keep a local JSON
+  file with a rolling 2000-decision cap, migrate old `TravelEvent` rows as
+  chosen-only affinity data, and add Settings > Personalisation (on/off, reset
+  learned data, delete history). Tests cover logging, the cap, migration and
+  reset.
+- [x] **Step 2 — One context and feature vector.** Define `JourneyContext` and
+  `JourneyFeatures` shared by training and ranking, including time, coarse
+  location, walk access, relative option features, mode one-hots and
+  location/time-conditioned affinity. No global mode-popularity feature. Test
+  the same journey at two origins produces different location features.
+- [ ] **Step 3 — Logical rule layer.** `PersonalisationPolicy` owns every
+  threshold; compute the reasonable set before learning; keep the fastest option
+  visible; allow only reordering within that set; add the strong-habit rule and
+  bounded exploration. Tests cover bus-lover/metro-nearby, no-metro and
+  never-promote-a-15-minute-slower-habit.
+- [ ] **Step 4 — On-device learner.** Build the updatable Core ML model script
+  or the Swift online learner fallback behind `PreferenceScorer`, retrain in the
+  background after a small batch, blend prior and learned scores with
+  `w = min(0.7, decisions / 60)`, validate on a holdout and keep the prior if the
+  learner does not win. Deterministic tests cover a morning-metro/evening-bus
+  user, no drift to a much slower bus, and reset.
+- [ ] **Step 5 — Explainable UI.** The first item stays “best for you” with a
+  reason badge from the largest contributing features; show “Learning your
+  preferences: N trips” until about 20 decisions; Settings toggle/reset; off
+  means sensible/fastest ranking; overrides are recorded as strong negatives for
+  the suggestion and positives for the choice.
+- [ ] **Step 6 — Offline replay and finish.** Replay a synthetic decision log,
+  assert top-1 agreement and average extra minutes of the first suggestion
+  versus fastest stays under a small bound, run the full suite, update
+  `README.md`, and finish this report.
+- [ ] **Privacy and scope.** All learning data stays on the phone; no server,
+  analytics or upload; the coarse ~150 m cell and zone are the only persisted
+  location; personalisation can never promote an option outside the reasonable
+  set.
+- [ ] **Branch discipline.** One commit per step, build and tests pass after
+  every step, failed steps are reverted and documented, and only
+  `opencode-round4` is pushed.
+
+## Environment
+
+- Xcode 27.2, iPhone 18 Pro simulator
+  (`D2500FA1-EF95-4868-9585-82FC12DAC0E3`), watchOS simulator
+  (`3662207C-D05E-4615-85F8-9505F99075F0`), watch scheme `HowToGoWatch`.
+- Full test command:
+  `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -project HowToGo.xcodeproj -scheme HowToGo -destination 'platform=iOS Simulator,id=D2500FA1-EF95-4868-9585-82FC12DAC0E3' -derivedDataPath build CODE_SIGNING_ALLOWED=NO test`
+
+## Step 1 — Decision log and Settings
+
+### What changed
+
+- `Sources/Features/DecisionLog.swift` stores `JourneyDecision` rows as JSON in
+  the app's private Application Support directory. A decision keeps the coarse
+  `JourneyCell` (about 150 m) for origin/destination plus a ~1 km zone id, every
+  offered `JourneyOptionSnapshot`, the chosen option, the system first-ranked
+  option, the suggested option, the override flag and whether the row was
+  migrated from the old history.
+- The log keeps the newest 2000 decisions with rolling deletion. Writes are
+  atomic; a failed write never affects planning.
+- Old `travel_history_v1` rows are decoded once with the encoder strategy they
+  were written with and imported as chosen-only legacy rows. They are used for
+  time affinity/migration evidence but never as negative training examples.
+- `AppModel.selectJourney` and starting/following a journey record the decision
+  once per shown list. Auto-previewing the first offer is not a decision.
+- `SettingsView` adds Personalisation: on/off, reset learned data, delete all
+  history, a trip counter and privacy copy. Settings is reachable from the map
+  header.
+
+### Evidence
+
+- `Tests/DecisionLogTests.swift`: round-trip of shown options/chosen/override,
+  rolling cap and reload, one-time legacy migration, reset keeping history but
+  stopping training, delete removing the file/legacy key/reset marker, toggle
+  persistence, and coarse-cell rounding.
+- Full suite: `Executed 103 tests, with 0 failures (0 unexpected)`.
+
+## Step 2 — Shared context and features
+
+### What changed
+
+- `Sources/Features/JourneyFeatures.swift` defines `JourneyContext` and the
+  fixed-order `JourneyFeatures` vector. Context holds the transient exact
+  coordinates, distance, nearest stop per mode, walk access, available modes and
+  frequent/saved-place flags; only coarse cells are persisted.
+- The vector covers hour sin/cos, weekend, minutes until departure, distance,
+  nearest stop per mode, walk to first stop, available-mode count, frequent
+  origin/saved destination, absolute total/wait/ride/walk/transfers, relative
+  extra minutes/walk/transfers versus the best option in the same list, mode
+  one-hots, and origin/destination/time-conditioned mode and line affinity plus
+  line recency. There is deliberately no global mode-use count.
+- `JourneyContext.make` scans only stops within walking reach once and
+  intersects them with each route direction, rather than measuring every stop.
+- `RoutePlanner.plan`/`rank` and `AppModel` now build the same context and score
+  options with `PreferenceScorer.priorScore(JourneyFeatures)`. Decision snapshots
+  store the exact same vector, so training and ranking cannot drift.
+- Real MapKit walking minutes already stored on a refined journey leg are used
+  by the walk-access feature when available; the contextual override
+  `withWalkingMinutesToFirstStop` is available for callers that measured the
+  access walk themselves.
+
+### Evidence
+
+- `Tests/JourneyFeaturesTests.swift`: the same journey from two origins gives
+  different bus-stop/distance/vector values; relative features use the best
+  option in the same list; mode and line affinity are conditioned on the origin
+  zone and time; migrated legacy rows contribute to time affinity but not
+  location affinity.
+- Full suite: `Executed 103 tests, with 0 failures (0 unexpected)`.

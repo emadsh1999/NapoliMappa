@@ -74,7 +74,6 @@ final class Line2AcceptanceTests: XCTestCase {
             origin: CLLocationCoordinate2D(latitude: 40.8279, longitude: 14.1893),
             destination: destination,
             now: now,
-            history: TravelHistory(defaults: UserDefaults(suiteName: "line2-acceptance")!),
             scorer: PreferenceScorer()
         )
 

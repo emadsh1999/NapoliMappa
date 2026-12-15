@@ -99,9 +99,20 @@ enum TransitJourneyPlanner {
         origin: CLLocationCoordinate2D,
         destination: RoutePlace,
         now: Date,
-        history: TravelHistory,
+        decisions: DecisionLog? = nil,
+        savedPlaces: [SavedPlace] = [],
         scorer: PreferenceScorer
     ) -> [TransitJourney] {
+        let context = JourneyContext.make(
+            now: now,
+            origin: origin,
+            destination: destination.coordinate,
+            originCell: JourneyCell(coordinate: origin),
+            destinationCell: JourneyCell(coordinate: destination.coordinate),
+            store: store,
+            savedPlaces: savedPlaces,
+            decisions: decisions
+        )
         // Start with normal walking access. If the door-to-door search finds
         // nothing (a home on the edge of the city, a stop served only by a
         // distant interchange), retry with a longer walk and finally with the
@@ -129,7 +140,8 @@ enum TransitJourneyPlanner {
                 originAccess: originAccess,
                 destinationAccess: destinationAccess,
                 now: now,
-                history: history,
+                context: context,
+                decisions: decisions,
                 scorer: scorer
             )
             if !journeys.isEmpty { return journeys }
@@ -144,7 +156,8 @@ enum TransitJourneyPlanner {
         originAccess: [(index: Int, distance: CLLocationDistance)],
         destinationAccess: [(index: Int, distance: CLLocationDistance)],
         now: Date,
-        history: TravelHistory,
+        context: JourneyContext,
+        decisions: DecisionLog?,
         scorer: PreferenceScorer
     ) -> [TransitJourney] {
         let mask = TransitClock.dayMask(for: now)
@@ -195,10 +208,9 @@ enum TransitJourneyPlanner {
         return SensibleRoutePolicy.preferFewerTransfers(rank(
             sensible,
             store: store,
-            history: history,
-            scorer: scorer,
-            now: now,
-            destinationStopIndex: destination.stopIndex ?? store.nearestStopIndex(to: destination.coordinate)
+            context: context,
+            decisions: decisions,
+            scorer: scorer
         ))
     }
 
@@ -659,39 +671,27 @@ enum TransitJourneyPlanner {
     static func rank(
         _ journeys: [TransitJourney],
         store: TransitStore,
-        history: TravelHistory,
-        scorer: PreferenceScorer,
-        now: Date,
-        destinationStopIndex: Int?
+        context: JourneyContext,
+        decisions: DecisionLog?,
+        scorer: PreferenceScorer
     ) -> [TransitJourney] {
         guard !journeys.isEmpty else { return [] }
 
         let fastestID = journeys.min { $0.totalMinutes < $1.totalMinutes }?.id
 
-        let calendar = TransitClock.calendar
-        let hour = calendar.component(.hour, from: now)
-        let weekday = calendar.component(.weekday, from: now)
-        let weekend = weekday == 1 || weekday == 7
-        let destinationStopID = destinationStopIndex.flatMap { store.stop(at: $0)?.id } ?? ""
-
         var scored: [TransitJourney] = journeys.map { journey in
-            let primary = journey.primaryRide
-            let routeID = primary?.routeIndex.flatMap { store.route(at: $0)?.id } ?? ""
-            let mode = primary?.mode?.rawValue ?? TransitMode.bus.rawValue
-            let features = PreferenceFeatures(
-                hour: hour,
-                isWeekend: weekend,
-                modeAffinity: history.modeAffinity(mode: mode, hour: hour, weekend: weekend),
-                routeAffinity: history.routeAffinity(routeID: routeID, hour: hour, weekend: weekend),
-                stopAffinity: history.stopAffinity(stopID: destinationStopID, hour: hour, weekend: weekend),
-                familiarity: history.familiarity,
-                waitMinutes: Double(journey.waitMinutes),
-                rideMinutes: Double(journey.rideLegs.reduce(0) { $0 + $1.minutes }),
-                walkMinutes: Double(journey.walkMinutes),
-                transfers: Double(journey.transferCount),
-                recency: history.recency(routeID: routeID)
+            let features = JourneyFeatures.make(
+                for: journey,
+                in: journeys,
+                context: context,
+                store: store,
+                decisions: decisions
             )
-            return journey.ranking(score: scorer.score(features), isFastest: false, isRecommended: false)
+            return journey.ranking(
+                score: scorer.priorScore(features),
+                isFastest: false,
+                isRecommended: false
+            )
         }
 
         let recommendedID = scored.max { lhs, rhs in

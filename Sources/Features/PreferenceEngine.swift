@@ -144,6 +144,31 @@ final class PreferenceScorer: @unchecked Sendable {
 
     var isUsingCoreML: Bool { model != nil }
 
+    /// Hand-weighted prior over the shared `JourneyFeatures` vector. Ranking
+    /// and training read exactly this vector, so a learned update can only
+    /// change the weights, never the meaning of an input.
+    ///
+    /// Order matches `JourneyFeatures.names`. Negative time/walk/transfer terms
+    /// encode "reasonable is better"; the affinity terms are small and only
+    /// become meaningful after real choices from the same area/time.
+    static let priorWeights: [Double] = [
+        0.0, 0.0, 0.1, 0.0,                         // hour sin/cos, weekend, wait-to-departure
+        0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,          // distance + nearest stop per mode + walk access
+        0.2, 0.1,                                   // frequent origin, saved destination
+        -0.9, -0.4, -0.2, -0.8, -0.9,               // total, wait, ride, walk, transfers
+        -0.5, -0.4, -0.6,                           // extra minutes/walk/transfers vs the list
+        0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,     // mode flags
+        1.0, 0.8, 1.2, 0.8, 0.8,                    // origin/destination/time affinity
+        0.4,                                        // recency
+    ]
+    private static let priorBias = -0.6
+
+    func priorScore(_ features: JourneyFeatures) -> Double {
+        let vector = features.vector
+        let logit = zip(vector, Self.priorWeights).reduce(Self.priorBias) { $0 + $1.0 * $1.1 }
+        return 1 / (1 + exp(-logit))
+    }
+
     /// Clears any on-device learned weights. With the round-4 learner this
     /// returns the scorer to the bundled prior; the old bundled model itself is
     /// never overwritten.
@@ -152,6 +177,8 @@ final class PreferenceScorer: @unchecked Sendable {
         // lets Settings reset personalisation from Step 1 onward.
     }
 
+    /// Legacy single-line offer score. The journey-list path uses
+    /// `priorScore(_:)` on `JourneyFeatures`.
     func score(_ features: PreferenceFeatures) -> Double {
         let vector = features.vector
 

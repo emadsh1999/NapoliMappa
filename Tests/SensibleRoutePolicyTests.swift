@@ -23,7 +23,6 @@ final class SensibleRoutePolicyTests: XCTestCase {
             origin: store.stops[1].coordinate,
             destination: destination,
             now: now,
-            history: TravelHistory(defaults: UserDefaults(suiteName: "policy-tests")!),
             scorer: PreferenceScorer()
         )
 

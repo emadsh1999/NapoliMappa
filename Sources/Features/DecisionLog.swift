@@ -253,6 +253,133 @@ final class DecisionLog: @unchecked Sendable {
         defaults.object(forKey: Self.resetAtKey) as? Date ?? .distantPast
     }
 
+    // MARK: Location- and time-conditioned affinity
+
+    /// Share of choices using `mode` from this origin zone at a similar time.
+    /// The denominator is smoothed so two trips cannot look like certainty.
+    func originModeAffinity(
+        mode: String,
+        zone: String,
+        hour: Int,
+        weekend: Bool
+    ) -> Double {
+        affinity(
+            matching: { !$0.isLegacy && $0.origin.zoneID == zone && $0.origin.isKnown },
+            mode: mode,
+            hour: hour,
+            weekend: weekend
+        )
+    }
+
+    func destinationModeAffinity(
+        mode: String,
+        zone: String,
+        hour: Int,
+        weekend: Bool
+    ) -> Double {
+        affinity(
+            matching: { !$0.isLegacy && $0.destination.zoneID == zone && $0.destination.isKnown },
+            mode: mode,
+            hour: hour,
+            weekend: weekend
+        )
+    }
+
+    func originLineAffinity(
+        line: String,
+        zone: String,
+        hour: Int,
+        weekend: Bool
+    ) -> Double {
+        lineAffinity(
+            matching: { !$0.isLegacy && $0.origin.zoneID == zone && $0.origin.isKnown },
+            line: line,
+            hour: hour,
+            weekend: weekend
+        )
+    }
+
+    func destinationLineAffinity(
+        line: String,
+        zone: String,
+        hour: Int,
+        weekend: Bool
+    ) -> Double {
+        lineAffinity(
+            matching: { !$0.isLegacy && $0.destination.zoneID == zone && $0.destination.isKnown },
+            line: line,
+            hour: hour,
+            weekend: weekend
+        )
+    }
+
+    /// Time-only affinity, including migrated legacy rows. It is deliberately
+    /// conditioned on time-of-day/weekend, not a global mode popularity count.
+    func timeOfDayModeAffinity(mode: String, hour: Int, weekend: Bool) -> Double {
+        let relevant = allDecisions.filter {
+            samePeriod($0.date, weekend: weekend)
+                && hoursApart(hourOf($0.date), hour) <= 2
+        }
+        guard !relevant.isEmpty else { return 0 }
+        let matches = relevant.filter { $0.chosenMode == mode }.count
+        return Double(matches) / Double(relevant.count + 3)
+    }
+
+    func recency(forLine line: String) -> Double {
+        guard let last = allDecisions.last(where: {
+            $0.chosenLines.contains(line)
+        }) else { return 0 }
+        let hours = max(0, Date().timeIntervalSince(last.date) / 3600)
+        return exp(-hours / (24 * 7))
+    }
+
+    private func affinity(
+        matching predicate: (JourneyDecision) -> Bool,
+        mode: String,
+        hour: Int,
+        weekend: Bool
+    ) -> Double {
+        let relevant = allDecisions.filter {
+            predicate($0)
+                && samePeriod($0.date, weekend: weekend)
+                && hoursApart(hourOf($0.date), hour) <= 2
+        }
+        guard !relevant.isEmpty else { return 0 }
+        let matches = relevant.filter { $0.chosenMode == mode }.count
+        return Double(matches) / Double(relevant.count + 3)
+    }
+
+    private func lineAffinity(
+        matching predicate: (JourneyDecision) -> Bool,
+        line: String,
+        hour: Int,
+        weekend: Bool
+    ) -> Double {
+        let relevant = allDecisions.filter {
+            predicate($0)
+                && samePeriod($0.date, weekend: weekend)
+                && hoursApart(hourOf($0.date), hour) <= 2
+        }
+        guard !relevant.isEmpty else { return 0 }
+        let matches = relevant.filter { $0.chosenLines.contains(line) }.count
+        return Double(matches) / Double(relevant.count + 3)
+    }
+
+    private func samePeriod(_ date: Date, weekend: Bool) -> Bool {
+        let weekday = TransitClock.calendar.component(.weekday, from: date)
+        let isWeekend = weekday == 1 || weekday == 7
+        return isWeekend == weekend
+    }
+
+    private func hourOf(_ date: Date) -> Int {
+        TransitClock.calendar.component(.hour, from: date)
+    }
+
+    private func hoursApart(_ a: Int, _ b: Int) -> Int {
+        let difference = abs(a - b)
+        return min(difference, 24 - difference)
+    }
+
     // MARK: Writing
 
     func record(_ decision: JourneyDecision) {

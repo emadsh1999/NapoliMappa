@@ -678,7 +678,8 @@ final class AppModel: ObservableObject {
 
                 let started = Date()
                 let store = self.store
-                let history = self.history
+                let decisions = self.decisions
+                let savedPlaces = self.savedPlaces
                 let scorer = self.scorer
                 let planNow = self.now
                 // The timetable walk is CPU-bound and touches no UI state, so
@@ -690,7 +691,8 @@ final class AppModel: ObservableObject {
                         origin: origin,
                         destination: destination,
                         now: planNow,
-                        history: history,
+                        decisions: decisions,
+                        savedPlaces: savedPlaces,
                         scorer: scorer
                     )
                 }.value
@@ -876,7 +878,10 @@ final class AppModel: ObservableObject {
               lastLoggedJourneyID != journey.id,
               let destination = destinationPlace else { return }
 
-        let options = transitJourneys.map(decisionSnapshot(for:))
+        let context = journeyContext(for: destination, at: now)
+        let options = transitJourneys.map {
+            decisionSnapshot(for: $0, in: transitJourneys, context: context)
+        }
         guard options.contains(where: { $0.id == journey.id }) else { return }
 
         let firstID = transitJourneys.first?.id
@@ -896,11 +901,22 @@ final class AppModel: ObservableObject {
         personalisationRevision += 1
     }
 
-    private func decisionSnapshot(for journey: TransitJourney) -> JourneyOptionSnapshot {
+    private func decisionSnapshot(
+        for journey: TransitJourney,
+        in journeys: [TransitJourney],
+        context: JourneyContext
+    ) -> JourneyOptionSnapshot {
         let rides = journey.rideLegs
         let modes = rides.compactMap { $0.mode?.rawValue }
         let lines = rides.compactMap(\.routeShortName)
         let firstWalk = journey.legs.first(where: { $0.kind == .walk })?.minutes
+        let features = JourneyFeatures.make(
+            for: journey,
+            in: journeys,
+            context: context,
+            store: store,
+            decisions: decisions
+        )
         return JourneyOptionSnapshot(
             id: journey.id,
             totalMinutes: journey.totalMinutes,
@@ -914,7 +930,7 @@ final class AppModel: ObservableObject {
             departure: journey.departure,
             walkToFirstStopMinutes: firstWalk,
             crowding: nil,
-            featureVector: nil
+            featureVector: features.vector
         )
     }
 
@@ -1168,6 +1184,23 @@ final class AppModel: ObservableObject {
         return journey.legs[..<index].reduce(0) { $0 + $1.minutes }
     }
 
+    /// The one context shared by ranking and decision logging. It only stores
+    /// coarse cells; the exact coordinate is used transiently to measure
+    /// walking access and then discarded.
+    private func journeyContext(for destination: RoutePlace, at date: Date) -> JourneyContext {
+        let origin = userCoordinate ?? JourneyPlanner.naplesCenter
+        return JourneyContext.make(
+            now: date,
+            origin: origin,
+            destination: destination.coordinate,
+            originCell: userCoordinate.map(JourneyCell.init) ?? .unknown,
+            destinationCell: JourneyCell(coordinate: destination.coordinate),
+            store: store,
+            savedPlaces: savedPlaces,
+            decisions: decisions
+        )
+    }
+
     /// Re-prices scheduled journeys with live bus ETAs and re-ranks them.
     /// The shortest current travel time is still always offered first.
     func rerankTransitJourneys() {
@@ -1195,13 +1228,13 @@ final class AppModel: ObservableObject {
             return journey.shifted(by: shift)
         }
 
+        let context = journeyContext(for: destination, at: now)
         let ranked = TransitJourneyPlanner.rank(
             adjusted,
             store: store,
-            history: history,
-            scorer: scorer,
-            now: now,
-            destinationStopIndex: destination.stopIndex ?? store.nearestStopIndex(to: destination.coordinate)
+            context: context,
+            decisions: decisions,
+            scorer: scorer
         )
         transitJourneys = ranked
 
@@ -1410,13 +1443,13 @@ final class AppModel: ObservableObject {
         guard directionsMode == .transit,
               let destination = destinationPlace,
               !transitJourneys.isEmpty else { return }
+        let now = Date()
         let ranked = TransitJourneyPlanner.rank(
             transitJourneys,
             store: store,
-            history: history,
-            scorer: scorer,
-            now: Date(),
-            destinationStopIndex: destination.stopIndex ?? store.nearestStopIndex(to: destination.coordinate)
+            context: journeyContext(for: destination, at: now),
+            decisions: decisions,
+            scorer: scorer
         )
         transitJourneys = ranked
         if let selected = selectedJourney,
@@ -2241,7 +2274,8 @@ final class AppModel: ObservableObject {
                 origin: origin,
                 destination: destination,
                 now: now,
-                history: history,
+                decisions: decisions,
+                savedPlaces: savedPlaces,
                 scorer: scorer
             )
             if let first = transitJourneys.first {
