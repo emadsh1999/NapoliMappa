@@ -50,10 +50,15 @@ blue location dot, and the avatar gets tired while you wait.
   the fastest option, backtracking loops, one-stop transfer rides, more than one
   walking transfer, 20-minute waits, and dominated options with extra changes.
   If every rule would empty the list, the limits relax step by step.
-- **Step-by-step itinerary** — tapping an option expands it into the walk to the
-  stop, each line with boarding/alighting stop and times, the change (or the
-  short walk between stops), and the final walk. **Show on map** draws the whole
-  journey.
+- **Step-by-step itinerary with real walking geometry** — tapping an option
+  expands it into the walk to the stop, each line with boarding/alighting stop
+  and times, the change (or the short walk between stops), and the final walk.
+  Every access, transfer and egress walk is routed with MapKit walking
+  directions, including auto-selected and re-ranked offers; the measured duration
+  replaces the planner's estimate in the list, detail and Live Activity. A long
+  straight line is never drawn: while routes load the walk is omitted with a
+  spinner, and only a short (≤600 m) dashed connector is used after retries fail.
+  **Show on map** draws the whole journey and frames the current leg.
 - **Personalised ordering, fewer changes first** — after the route policy,
   options are ranked by the on-device Core ML preference model. A route up to
   five minutes slower is promoted over one with more transfers, so the fastest
@@ -63,22 +68,27 @@ blue location dot, and the avatar gets tired while you wait.
   The map and cards focus the leg you are about to board. Vehicles older than
   two minutes, or already past your boarding stop, are ignored. Metro, funicular
   and rail legs stay schedule-only.
-- **Live Activity for the bus you are following** — starting “Follow bus” on an
-  ANM bus trip creates a lock-screen and Dynamic Island activity with the
-  walking → waiting → on board → arrived phase, the line colour, boarding and
-  alighting stops, live countdown and a stale date. Metro, funicular, EAV and
-  Line 2 trips are schedule-only and never start one. Background location is
-  enabled only while the trip is being followed, and foreground notifications
-  still show a banner and play their sound.
-- **Apple Watch companion** — the watch shows the active trip (phase, line,
-  stops, countdown, live flag) and the saved-places list with a **Route here**
-  button. A route request wakes the phone's normal directions flow and the
-  watch confirms with a haptic. The watch target has no BusOne/ANM client and
-  never fetches transit data itself.
+- **Live Activity for every followed trip** — **Follow trip** starts a
+  lock-screen and Dynamic Island activity from the current `TripProgress` leg
+  for buses, metro, rail, tram, funicular, EAV and Trenitalia. It shows the
+  phase (walking to stop → waiting → on board → transfer walk → arrived), the
+  line colour, leg number/count, boarding and alighting stops, a live or
+  **SCHEDULED** badge, **Updated HH:mm** and a stale date. A two-ride trip updates
+  the same activity in place when it advances to leg 2. Only ANM surface buses
+  can show **LIVE**; scheduled modes never show a moving vehicle dot. Tapping the
+  activity opens `howtogo://trip`. Background location is enabled only while a
+  trip is followed, and foreground notifications still show a banner and play
+  their sound.
+- **Apple Watch companion** — the watch shows the current leg (phase, leg
+  number/count, line, stops, countdown, scheduled/live flag) and the
+  saved-places list with a **Route here** button. A route request wakes the
+  phone's normal directions flow and the watch confirms with a haptic. The watch
+  target has no BusOne/ANM client and never fetches transit data itself.
 - **Arrival and leave-time countdown** — each offer shows how many stops away
   the live bus is and when to leave (“Leave in 9 min”). While riding, the card
-  shows “Get off in N stops” with the next stop, and can schedule one local
-  notification a few minutes before the alighting stop.
+  shows “Get off in N stops” with the next stop. Following a trip schedules one
+  local reminder per upcoming ride leg: a live ANM leg uses its measured ETA,
+  while a scheduled metro/rail/tram/funicular/EAV leg says “scheduled”.
 - **Live ANM bus GPS**: measured vehicle positions (not timetable
   interpolation) published as GTFS-Realtime by BusOne Proxy, refreshed every
   15 s.
@@ -104,7 +114,11 @@ blue location dot, and the avatar gets tired while you wait.
   timetable, bundled GTFS and simulated vehicles, with no network or location.
 - **Tests** — a small hand-written timetable exercises the route policy, the
   documented 59-minute three-vehicle journey, freshness rules and the holiday
-  calendar.
+  calendar. Additional suites cover MapKit walking resolution with stubbed
+  providers, the five-phase multi-leg `TripProgress` state machine (GPS jitter,
+  hysteresis and late buses), journey overlays, all-mode Live Activity payloads,
+  per-leg notification plans, the watch payload and the Live Activity target
+  wiring.
 
 ## Run it
 
@@ -205,10 +219,10 @@ xcrun simctl launch booted com.EmadShakerTamrin.HowToGo
 | `HowToGoTests` | `com.EmadShakerTamrin.HowToGo.tests` | XCTest bundle for the planner, data, walking, saved places, widgets, activities and watch payloads |
 
 The app and widget share App Group `group.com.emad.howtogo` for saved places
-and the last-known location. The URL scheme is `howtogo`
-(`howtogo://route?saved=<id>`). The watch gets its data from the phone over
-`WatchConnectivity`; it has no App Group, GTFS bundle, BusOne client or direct
-network access.
+and the last-known location. The URL scheme is `howtogo`: `howtogo://route?saved=<id>`
+opens a saved place and `howtogo://trip` opens the current followed leg. The
+watch gets its data from the phone over `WatchConnectivity`; it has no App Group,
+GTFS bundle, BusOne client or direct network access.
 
 ## Free-account limits
 
@@ -287,6 +301,13 @@ can also be run manually from the Actions tab.
 - **Trains, metro, funiculars**: schedule data is bundled, but only ANM
   surface buses are in the live view. Metro Line 2 is imported from the
   Trenitalia GTFS feed; it is schedule-only.
+- **GTFS-RT licence check**: EAV's public Open Data page
+  (`https://www.eavsrl.it/open-data/`) publishes static GTFS under the Italia
+  Open Data Licence 2.0 and lists no GTFS-Realtime or vehicle-position feed. The
+  only clearly licensed Trenitalia GTFS-RT feed found is Trenitalia **France**
+  on `transport.data.gouv.fr`, which does not cover Campania. No clearly public,
+  GTFS-RT-licensed feed was found for Trenitalia Italy or Line 2, so they remain
+  scheduled and are never given a live vehicle dot.
 
 Matching rules: the feed's `route_id` is compared with the GTFS route id
 (`ANM:` prefix removed), `direction_id` must match, and `trip_id` joins the
@@ -366,11 +387,14 @@ WatchApp/     watchOS SwiftUI companion (trip + saved places)
 Sources/
   App/        App entry, MapScreen, route-colour palette
   Map/        MKMapView wrapper, person/vehicle/stop annotations, route overlays
-  Models/     Stop, TransitRoute, Trip, Vehicle, TransitMode, DirectionsModels
+  Models/     Stop, TransitRoute, Trip, Vehicle, TransitMode, DirectionsModels,
+              TripProgress (five-phase current-leg model), Live Activity attributes
   Data/       TransitStore (bundled GTFS), TransitFreshness, location, realtime
   Features/   AppModel, RoutePlanner, RaptorPlanner, SensibleRoutePolicy,
+              WalkingRouter (+ MapKit provider boundary), JourneyOverlayBuilder,
               DirectionsView, DestinationSearchView, PlaceSearchModel, line
-              picker, trip planner, preference engine, Live Activity builder
+              picker, trip planner, preference engine, Live Activity builder,
+              trip notification planner
   Watch/      shared watch payloads + phone WatchConnectivity bridge
 Resources/    Asset catalog, napoli_transit.json, PreferenceModel.mlmodel
 Tests/        Route-policy, freshness and holiday tests + fixture timetable
@@ -407,6 +431,9 @@ docs/         Screenshots
 - [x] Bundle generation/service-end metadata, freshness banner and weekly PR
 - [x] Italian public holidays mapped to the Sunday timetable profile
 - [x] Apple Watch companion with active-trip, saved places and route-here haptics
+- [x] Real MapKit walking geometry for every access, transfer and egress walk
+- [x] Current-leg `TripProgress` model with auto-advance and manual focus
+- [x] Live Activity and per-leg reminders for buses, metro, rail, tram and funicular
 - [ ] Turn-by-turn guidance and voice prompts
 - [ ] Service alerts and vehicle occupancy from the live feed
 - [ ] EAV bus realtime (no public BusOne feed today)

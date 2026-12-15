@@ -50,7 +50,7 @@ the step commit exists.
   `NSSupportsLiveActivitiesFrequentUpdates = false`, entitlements/App Group/
   bundle ids), fix anything missing, and document exact simulator/device testing
   steps and backend/APNs limits.
-- [ ] **Step 5 — Finish.** Run the full suite with the project command, paste
+- [x] **Step 5 — Finish.** Run the full suite with the project command, paste
   the result here, update `README.md`, and complete this report with every
   checklist item and its evidence.
 
@@ -408,3 +408,67 @@ keys so a future plist/project edit cannot silently drop them.
 - Step 4 full test run:
   `Executed 92 tests, with 0 failures (0 unexpected)` — `** TEST SUCCEEDED **`.
 - Commit: `Step 4: Audit and test Live Activity target wiring`.
+
+## Step 5 — Finish
+
+### README updates
+
+`README.md` now describes the round-3 behaviour instead of the round-2 bus-only
+one:
+
+- the itinerary section documents real MapKit walking geometry for access,
+  transfer and egress legs, the loading state, the ≤600 m dashed fallback and
+  consistent walk times;
+- the Live Activity section covers every followed mode, the current leg, the
+  **SCHEDULED/LIVE/STALE** badges, “Updated HH:mm”, cross-leg updates, and the
+  `howtogo://trip` deep link;
+- the Watch section describes current-leg content and leg numbering;
+- the arrival section describes one reminder per upcoming ride leg and the
+  live-vs-scheduled wording;
+- the realtime section records the EAV IODL 2.0 static-only result and the
+  Trenitalia France-only GTFS-RT result, so scheduled modes are explicitly not a
+  missing feature but a licensing/data fact;
+- the target/URL section lists `howtogo://trip`, the project layout lists
+  `TripProgress`, `WalkingRouter`, `JourneyOverlayBuilder` and the notification
+  planner, and the roadmap checks off the new work.
+
+### Final full test run
+
+Command (the project command used after every step):
+
+```bash
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
+xcodebuild -project HowToGo.xcodeproj -scheme HowToGo \
+  -destination 'platform=iOS Simulator,id=D2500FA1-EF95-4868-9585-82FC12DAC0E3' \
+  -derivedDataPath build CODE_SIGNING_ALLOWED=NO test
+```
+
+Result:
+
+```text
+Test Suite 'All tests' passed at 2026-12-15 20:21:48.754.
+	 Executed 92 tests, with 0 failures (0 unexpected) in 3.299 (3.321) seconds
+** TEST SUCCEEDED **
+```
+
+The watch scheme was also built separately:
+
+```text
+** BUILD SUCCEEDED **
+```
+
+### Checklist summary
+
+- Step 1 — real MapKit walking geometry for every walk leg: **done,**
+  `Executed 66 tests, with 0 failures`.
+- Step 2 — current-leg `TripProgress` and leg focus: **done,**
+  `Executed 72 tests, with 0 failures`.
+- Step 3 — all-mode Live Activity, capability split, watch content, widget deep
+  link, per-leg reminders, GTFS-RT check: **done,**
+  `Executed 86 tests, with 0 failures`.
+- Step 4 — Live Activity wiring audit and repeatable audit tests: **done,**
+  `Executed 92 tests, with 0 failures`.
+- Step 5 — final suite, README and report: **done,** `Executed 92 tests, with
+  0 failures (0 unexpected)` — `** TEST SUCCEEDED **`.
+- No step needed to be reverted. `main` was never touched; the work is on
+  `opencode-round3` only.
