@@ -170,7 +170,10 @@ final class PreferenceScorer: @unchecked Sendable {
     static let priorBias = -0.6
 
     func priorScore(_ features: JourneyFeatures) -> Double {
-        let vector = features.vector
+        priorScore(vector: features.vector)
+    }
+
+    func priorScore(vector: [Double]) -> Double {
         let logit = zip(vector, Self.priorWeights).reduce(Self.priorBias) { $0 + $1.0 * $1.1 }
         return 1 / (1 + exp(-logit))
     }
@@ -178,10 +181,14 @@ final class PreferenceScorer: @unchecked Sendable {
     /// Prior plus the bounded learned component. The learned model can only
     /// reorder options the rule layer already accepted.
     func score(_ features: JourneyFeatures, trainingCount: Int) -> Double {
-        let prior = priorScore(features)
+        score(vector: features.vector, trainingCount: trainingCount)
+    }
+
+    func score(vector: [Double], trainingCount: Int) -> Double {
+        let prior = priorScore(vector: vector)
         return learner.blendedScore(
             prior: prior,
-            vector: features.vector,
+            vector: vector,
             trainingCount: trainingCount
         )
     }

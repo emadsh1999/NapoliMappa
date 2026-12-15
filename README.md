@@ -59,10 +59,13 @@ blue location dot, and the avatar gets tired while you wait.
   straight line is never drawn: while routes load the walk is omitted with a
   spinner, and only a short (≤600 m) dashed connector is used after retries fail.
   **Show on map** draws the whole journey and frames the current leg.
-- **Personalised ordering, fewer changes first** — after the route policy,
-  options are ranked by the on-device Core ML preference model. A route up to
-  five minutes slower is promoted over one with more transfers, so the fastest
-  option is no longer forced to the top when it means an extra change.
+- **Personalised ordering inside a reasonable set** — after the route policy,
+  only options within the regret/walk/transfer limits are considered. The
+  fastest option is always shown, and the first item is marked **Best for you**
+  with a short reason (“Shorter walk”, “Metro is faster from here”, “You usually
+  take this here”). A slower habit is never promoted over a much better option,
+  and a bounded exploration rule occasionally shows another mode when the
+  choices are within three minutes.
 - **Live buses on every leg** — every ANM bus leg in an itinerary gets its live
   vehicle, ETA at that leg's boarding stop and delay, not just the first bus.
   The map and cards focus the leg you are about to board. Vehicles older than
@@ -353,6 +356,52 @@ from roughly 850–930 ms to 117–162 ms without changing the results; see
 progressive relaxation are covered by XCTest with a small fixture timetable,
 including the documented 59-minute, three-vehicle journey that starts with a
 13-minute walk.
+
+## Learned journey preferences
+
+The primary Directions list uses a decision log and an on-device learner:
+
+- **One row per real choice.** Each time a journey list is shown and an option
+  is chosen, `DecisionLog` appends the timestamp, a coarse origin/destination
+  cell (~150 m) plus a zone id, every offered option with the same feature
+  vector used for ranking, the chosen option, the system's first-ranked option
+  and whether the choice was an override. The JSON file lives in the app's
+  private Application Support directory and keeps the newest 2000 rows.
+- **Shared features.** `JourneyContext`/`JourneyFeatures` are built once and
+  used for both training and ranking: time of day, coarse location, nearest
+  stop and walk access per mode, relative wait/ride/walk/transfer metrics, mode
+  one-hots and location/time-conditioned affinity. There is no global "most
+  used mode" feature.
+- **Rules first.** `PersonalisationPolicy` computes the reasonable set before
+  any learning: regret at most `max(10 min, 25%)`, walking inside the sensible
+  limits, and at most one change above the fewest. The fastest option is always
+  kept and personalisation can only reorder this set. A much slower habit is
+  never promoted; a decisive improvement (or a long habitual first walk) limits
+  the list to the better option and near-equals. A bounded exploration shows
+  another mode only after a long habit streak, about once per ten decisions and
+  only when options are within three minutes.
+- **On-device learner.** A small softmax logistic model starts from the hand
+  weights, uses the chosen option as the positive and every other shown option
+  as a negative, trains for a fixed number of deterministic epochs with a small
+  learning rate and L2, and retrains in the background every five decisions.
+  Its weights are saved in the app's Documents directory. The final score is
+  `(1 - w) * prior + w * learned` with `w = min(0.7, decisions / 60)`. The last
+  20% of decisions is held out; the learned part is only enabled if it beats
+  the prior there. Reset deletes the learned file and returns to the prior.
+- **Create ML is not used in the app.** Create ML is macOS-only. `MLUpdateTask`
+  could update a Core ML model on device, but this project's bundled
+  `PreferenceModel` is a fixed hand-weighted sigmoid, not an updatable model
+  with training inputs, and validating an update loop in the simulator was not
+  practical for this round. The round explicitly allows the Swift online
+  learner fallback, so it is used behind the same `PreferenceScorer` interface.
+- **Privacy.** Learning data never leaves the phone. There is no server,
+  analytics or upload; the coarse cell and zone are the only persisted location
+  and Settings > Personalisation can turn learning off, reset learned weights or
+  delete all history.
+- **Replay.** `PersonalisationReplay` re-runs a decision log offline and reports
+  top-1 agreement and average extra minutes of the first suggestion versus the
+  fastest. The replay test asserts the first suggestion stays within three
+  minutes of the fastest on a synthetic log.
 
 ## Core ML preference model
 

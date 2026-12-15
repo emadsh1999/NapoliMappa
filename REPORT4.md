@@ -36,15 +36,15 @@ the step commit exists.
   preferences: N trips” until about 20 decisions; Settings toggle/reset; off
   means sensible/fastest ranking; overrides are recorded as strong negatives for
   the suggestion and positives for the choice.
-- [ ] **Step 6 — Offline replay and finish.** Replay a synthetic decision log,
+- [x] **Step 6 — Offline replay and finish.** Replay a synthetic decision log,
   assert top-1 agreement and average extra minutes of the first suggestion
   versus fastest stays under a small bound, run the full suite, update
   `README.md`, and finish this report.
-- [ ] **Privacy and scope.** All learning data stays on the phone; no server,
+- [x] **Privacy and scope.** All learning data stays on the phone; no server,
   analytics or upload; the coarse ~150 m cell and zone are the only persisted
   location; personalisation can never promote an option outside the reasonable
   set.
-- [ ] **Branch discipline.** One commit per step, build and tests pass after
+- [x] **Branch discipline.** One commit per step, build and tests pass after
   every step, failed steps are reverted and documented, and only
   `opencode-round4` is pushed.
 
@@ -84,6 +84,29 @@ the step commit exists.
   stopping training, delete removing the file/legacy key/reset marker, toggle
   persistence, and coarse-cell rounding.
 - Full suite: `Executed 103 tests, with 0 failures (0 unexpected)`.
+
+## Step 6 — Offline replay
+
+### What changed
+
+- `Sources/Features/PersonalisationReplay.swift` replays decision rows with the
+  same reasonable-set limits and the same `PreferenceScorer` blend used by the
+  app. It reports top-1 agreement (first suggestion equals the real choice) and
+  average extra minutes of the first suggestion versus the fastest option.
+- `Tests/PersonalisationReplayTests.swift` builds a deterministic 60-decision
+  morning-metro/evening-bus log, trains on the first 40, replays the last 20 and
+  asserts top-1 agreement is at least 0.8 and average extra minutes stays at or
+  below 3. A second test confirms the replay's reasonable set excludes a
+  15-minute slower bus.
+- `README.md` now documents the decision log, shared features, rule layer,
+  on-device learner, the bounded blend, the holdout, reset, privacy and why
+  Create ML / `MLUpdateTask` is not used inside the app.
+
+### Evidence
+
+- `Tests/PersonalisationReplayTests.swift`: replay on the synthetic log passes
+  with the extra-time bound enforced.
+- Full suite: `Executed 121 tests, with 0 failures (0 unexpected)`.
 
 ## Step 5 — Explainable UI and overrides
 
