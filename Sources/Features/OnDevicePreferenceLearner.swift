@@ -70,6 +70,15 @@ final class OnDevicePreferenceLearner: @unchecked Sendable {
     /// class; every other shown option is a negative in a softmax over the list.
     /// The last 20% is held out and the learned ranking is only enabled when it
     /// beats the hand-weighted prior on that holdout.
+    /// Runs the CPU-bound trainer on the generic executor. The result is still
+    /// validated and stored by `train(decisions:)`.
+    @concurrent
+    nonisolated func trainOffMain(
+        decisions: [JourneyDecision]
+    ) async -> LearnedPreferenceModel? {
+        train(decisions: decisions)
+    }
+
     @discardableResult
     func train(decisions: [JourneyDecision]) -> LearnedPreferenceModel? {
         let usable = decisions

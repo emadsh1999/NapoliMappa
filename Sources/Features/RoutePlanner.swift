@@ -151,6 +151,30 @@ enum TransitJourneyPlanner {
         return []
     }
 
+    /// Off-main-actor entry point used by the UI. The planner is pure and the
+    /// store is immutable after load, so `@concurrent` runs it on the generic
+    /// executor without detaching an unstructured task.
+    @concurrent
+    static func planConcurrently(
+        store: TransitStore,
+        origin: CLLocationCoordinate2D,
+        destination: RoutePlace,
+        now: Date,
+        decisions: DecisionLog? = nil,
+        savedPlaces: [SavedPlace] = [],
+        scorer: PreferenceScorer
+    ) async -> [TransitJourney] {
+        plan(
+            store: store,
+            origin: origin,
+            destination: destination,
+            now: now,
+            decisions: decisions,
+            savedPlaces: savedPlaces,
+            scorer: scorer
+        )
+    }
+
     private static func planOnce(
         store: TransitStore,
         origin: CLLocationCoordinate2D,

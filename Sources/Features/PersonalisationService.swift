@@ -100,13 +100,11 @@ final class PersonalisationService {
         guard scorer.learner.needsRetraining(decisionCount: count) else { return }
         let training = decisions.trainingDecisions
         let learner = scorer.learner
-        Task.detached(priority: .utility) { [weak self] in
-            learner.train(decisions: training)
-            await MainActor.run {
-                guard let self else { return }
-                self.revision += 1
-                self.onTrainingCompleted?()
-            }
+        Task { [weak self] in
+            _ = await learner.trainOffMain(decisions: training)
+            guard let self else { return }
+            self.revision += 1
+            self.onTrainingCompleted?()
         }
     }
 

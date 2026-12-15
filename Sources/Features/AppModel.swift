@@ -118,7 +118,7 @@ final class AppModel {
     @ObservationIgnored private var scheduledTransitJourneys: [TransitJourney] = []
     @ObservationIgnored private var transitPlanGeneratedAt: Date?
     @ObservationIgnored private var pendingDemoJourneyRoute: String?
-    @ObservationIgnored private var directionsRequestID = UUID()
+    @ObservationIgnored private let requestGate = LatestRequestGate()
     @ObservationIgnored private var walkingRefinementToken = UUID()
     /// Real MapKit routes already resolved per journey, keyed by journey id and
     /// leg id. Re-ranking and re-previewing reuse these instead of falling back
@@ -144,8 +144,9 @@ final class AppModel {
     @ObservationIgnored private var lastFocusVehicle: LiveVehicle?
     @ObservationIgnored private var focusMissingSince: Date?
 
-    @ObservationIgnored private var timer: Timer?
-    @ObservationIgnored private var waitingTimer: Timer?
+    @ObservationIgnored private var refreshTask: Task<Void, Never>?
+    @ObservationIgnored private var waitingTask: Task<Void, Never>?
+    @ObservationIgnored private var directionsTask: Task<Void, Never>?
     @ObservationIgnored private var locationRequestedAt: Date?
 
     private let notificationCenter = UNUserNotificationCenter.current()
@@ -262,11 +263,7 @@ final class AppModel {
             locationProvider.start()
         }
 
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                self?.refresh()
-            }
-        }
+        startRefreshLoop()
 
         applyDebugFlags()
         refresh()
@@ -525,7 +522,7 @@ final class AppModel {
         searchedPlace = nil
         destinationPlace = nil
         resetDirectionResults()
-        directionsRequestID = UUID()
+        _ = requestGate.begin()
         isShowingDirections = false
         clearSelection()
     }
@@ -659,8 +656,8 @@ final class AppModel {
     func planDirections() {
         guard let destination = destinationPlace else { return }
 
-        let requestID = UUID()
-        directionsRequestID = requestID
+        directionsTask?.cancel()
+        let requestID = requestGate.begin()
         directionsError = nil
         isPlanningDirections = true
         let origin = userCoordinate ?? JourneyPlanner.naplesCenter
@@ -668,11 +665,11 @@ final class AppModel {
 
         switch mode {
         case .transit:
-            Task { @MainActor in
+            directionsTask = Task { @MainActor in
                 // Let the loading state reach the screen before the planner
                 // walks the timetable.
                 await Task.yield()
-                guard self.directionsRequestID == requestID,
+                guard self.requestGate.isCurrent(requestID),
                       self.destinationPlace?.id == destination.id else { return }
 
                 let started = Date()
@@ -684,17 +681,16 @@ final class AppModel {
                 // The timetable walk is CPU-bound and touches no UI state, so
                 // keep it off the main actor. The store's lookup tables are
                 // immutable after loading and therefore safe to share.
-                let journeys = await Task.detached(priority: .userInitiated) {
-                    TransitJourneyPlanner.plan(
-                        store: store,
-                        origin: origin,
-                        destination: destination,
-                        now: planNow,
-                        decisions: decisions,
-                        savedPlaces: savedPlaces,
-                        scorer: scorer
-                    )
-                }.value
+                let journeys = await TransitJourneyPlanner.planConcurrently(
+                    store: store,
+                    origin: origin,
+                    destination: destination,
+                    now: planNow,
+                    decisions: decisions,
+                    savedPlaces: savedPlaces,
+                    scorer: scorer
+                )
+                guard !Task.isCancelled else { return }
                 if ProcessInfo.processInfo.environment["DEBUG_PLAN"] == "1" {
                     let preview = journeys.prefix(6).map {
                         "\($0.rideLegs.first?.routeShortName ?? "?") \($0.totalMinutes)m"
@@ -703,7 +699,7 @@ final class AppModel {
                         "GUI plan: \(journeys.count, privacy: .public) journeys in \(Date().timeIntervalSince(started) * 1000, privacy: .public) ms; \(preview, privacy: .private)"
                     )
                 }
-                guard self.directionsRequestID == requestID else { return }
+                guard self.requestGate.isCurrent(requestID) else { return }
 
                 self.scheduledTransitJourneys = journeys
                 self.transitPlanGeneratedAt = self.now
@@ -737,21 +733,21 @@ final class AppModel {
             selectedJourney = nil
             directionsOverlay = nil
 
-            Task { @MainActor in
+            directionsTask = Task { @MainActor in
                 do {
                     let plan = try await MapKitRouteProvider.plan(
                         from: origin,
                         to: destination.coordinate,
                         mode: mode
                     )
-                    guard self.directionsRequestID == requestID,
+                    guard self.requestGate.isCurrent(requestID),
                           self.destinationPlace?.id == destination.id,
                           self.directionsMode == mode else { return }
                     self.routePlans = [plan]
                     self.isPlanningDirections = false
                     self.selectRoutePlan(plan, closeSheet: false)
                 } catch {
-                    guard self.directionsRequestID == requestID else { return }
+                    guard self.requestGate.isCurrent(requestID) else { return }
                     self.routePlans = []
                     self.selectedRoutePlan = nil
                     self.directionsOverlay = nil
@@ -1544,17 +1540,16 @@ final class AppModel {
 
     func toggleWaiting() {
         isWaiting.toggle()
+        waitingTask?.cancel()
+        waitingTask = nil
         if isWaiting {
-            waitingTimer?.invalidate()
-            waitingTimer = Timer.scheduledTimer(withTimeInterval: tiredAfter, repeats: false) { [weak self] _ in
-                Task { @MainActor in
-                    guard let self, self.isWaiting else { return }
-                    self.avatarTired = true
-                }
+            let delay = tiredAfter
+            waitingTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(delay))
+                guard !Task.isCancelled, let self, self.isWaiting else { return }
+                self.avatarTired = true
             }
         } else {
-            waitingTimer?.invalidate()
-            waitingTimer = nil
             avatarTired = false
         }
     }
@@ -1596,8 +1591,8 @@ final class AppModel {
         isRiding = true
         isWaiting = false
         avatarTired = false
-        waitingTimer?.invalidate()
-        waitingTimer = nil
+        waitingTask?.cancel()
+        waitingTask = nil
 
         // Start (or restart) current-leg progress at this moment and push the
         // automatic current leg into focus before building the activity.
@@ -1848,8 +1843,8 @@ final class AppModel {
         focusVehicleID = nil
         lastFocusVehicle = nil
         focusMissingSince = nil
-        waitingTimer?.invalidate()
-        waitingTimer = nil
+        waitingTask?.cancel()
+        waitingTask = nil
         cancelLeaveNotification()
         stopRideTracking()
     }
@@ -2161,6 +2156,26 @@ final class AppModel {
             self.isFetchingRealtime = false
             self.refresh()
         }
+    }
+
+    private func startRefreshLoop() {
+        refreshTask = Task { [weak self] in
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(for: .seconds(1))
+                } catch {
+                    return
+                }
+                guard let self else { return }
+                self.refresh()
+            }
+        }
+    }
+
+    deinit {
+        refreshTask?.cancel()
+        waitingTask?.cancel()
+        directionsTask?.cancel()
     }
 
     // MARK: - SwiftUI preview
