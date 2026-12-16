@@ -83,7 +83,6 @@ final class AppModel {
     var isRiding = false
     var focusVehicleID: String?
     var isShowingPicker = false
-    var isShowingPlanner = false
     var debugDestinationIndex: Int?
     var now = Date()
 
@@ -444,7 +443,6 @@ final class AppModel {
 
     func openSearch() {
         recentSearches.purgeExpired()
-        isShowingPlanner = false
         isShowingPicker = false
         isShowingDirections = false
         isShowingSearch = true
@@ -522,7 +520,6 @@ final class AppModel {
         }
 
         isShowingSearch = false
-        isShowingPlanner = false
         isShowingPicker = false
         isShowingDirections = true
 
@@ -673,7 +670,6 @@ final class AppModel {
 
     func openSavedPlaces() {
         isShowingPicker = false
-        isShowingPlanner = false
         isShowingSearch = false
         isShowingSavedPlaces = true
     }
@@ -701,7 +697,6 @@ final class AppModel {
     private func openFollowedTrip() -> Bool {
         guard let journey = selectedJourney else { return false }
         isShowingSearch = false
-        isShowingPlanner = false
         isShowingPicker = false
         isShowingSavedPlaces = false
         isShowingDirections = false
@@ -1531,7 +1526,6 @@ final class AppModel {
         trackedDestinationIndex = destinationStopIndex
         resetRideState()
         isShowingPicker = false
-        isShowingPlanner = false
         lastRealtimeAttempt = nil
         refresh()
     }
@@ -1547,18 +1541,11 @@ final class AppModel {
         cancelWalkingRefinement(clearCache: true)
         resetRideState()
         isShowingPicker = false
-        isShowingPlanner = false
         refresh()
     }
 
     func openPicker() {
-        isShowingPlanner = false
         isShowingPicker = true
-    }
-
-    func openPlanner() {
-        isShowingPicker = false
-        isShowingPlanner = true
     }
 
     // MARK: - Destination offers
@@ -2453,7 +2440,7 @@ final class AppModel {
         }
 
         if environment["DEMO_PLANNER"] == "1" {
-            isShowingPlanner = true
+            openSearch()
         }
 
         if environment["DEMO_PICKER"] == "1" {

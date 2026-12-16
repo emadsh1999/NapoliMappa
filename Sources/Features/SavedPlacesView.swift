@@ -1,38 +1,5 @@
 import SwiftUI
 
-/// Compact shortcuts to the saved places, shown on the empty map card and in
-/// the search screen.
-struct SavedPlaceChips: View {
-    @Bindable var model: AppModel
-
-    var body: some View {
-        if !model.savedPlaces.isEmpty {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(model.savedPlaces) { place in
-                        Button {
-                            model.route(to: place)
-                        } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: "bookmark.fill")
-                                    .font(.caption2)
-                                Text(place.name)
-                                    .font(.caption.weight(.semibold))
-                                    .lineLimit(1)
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 7)
-                            .background(Color.accentColor.opacity(0.12), in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Route to \(place.name)")
-                    }
-                }
-            }
-        }
-    }
-}
-
 /// Full saved-place management: route, rename, reorder and delete.
 struct SavedPlacesView: View {
     @Bindable var model: AppModel

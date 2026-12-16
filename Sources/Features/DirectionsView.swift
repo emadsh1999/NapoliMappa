@@ -41,33 +41,34 @@ struct TravelModePicker: View {
 
 struct DirectionsView: View {
     @Bindable var model: AppModel
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                if let destination = model.destinationPlace {
-                    destinationStrip(destination)
-                    modeStrip
-                    Divider()
-                    results
-                } else {
-                    ContentUnavailableView(
-                        "Choose a destination",
-                        systemImage: "mappin.and.ellipse",
-                        description: Text("Search for a place to see directions.")
-                    )
-                }
-            }
-            .background(Color(.systemGroupedBackground))
-            .navigationTitle("Directions")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
+        VStack(spacing: 0) {
+            if let destination = model.destinationPlace {
+                HStack {
+                    Text("Directions")
+                        .font(.headline)
+                    Spacer(minLength: 8)
                     Button("Close") { model.closeDirections() }
+                        .font(.subheadline.weight(.semibold))
+                        .frame(minWidth: 44, minHeight: 44)
+                        .accessibilityLabel("Close directions")
                 }
+                .padding(.horizontal, 16)
+                .padding(.top, 6)
+                destinationStrip(destination)
+                modeStrip
+                Divider()
+                results
+            } else {
+                ContentUnavailableView(
+                    "Choose a destination",
+                    systemImage: "mappin.and.ellipse",
+                    description: Text("Search for a place to see directions.")
+                )
             }
         }
+        .background(Color(.systemGroupedBackground))
     }
 
     // MARK: Destination + modes
@@ -94,9 +95,10 @@ struct DirectionsView: View {
                 model.changeDestination()
             }
             .font(.caption.weight(.semibold))
+            .frame(minWidth: 44, minHeight: 44)
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 6)
+        .padding(.vertical, 2)
     }
 
     private var modeStrip: some View {

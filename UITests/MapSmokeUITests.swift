@@ -9,7 +9,7 @@ final class MapSmokeUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    func testLaunchShowsTheMapAndSearchButton() {
+    func testLaunchShowsTheMapAndSingleSearchCard() {
         let app = XCUIApplication()
         // Keep the simulator away from the location permission dialog; the
         // app then uses its documented Piazza Dante demo coordinate.
@@ -18,9 +18,15 @@ final class MapSmokeUITests: XCTestCase {
 
         let map = app.descendants(matching: .any)["map"].firstMatch
         XCTAssertTrue(map.waitForExistence(timeout: 20), "the map should fill the main screen")
+        let searchField = app.textFields["Search places or addresses"].firstMatch
         XCTAssertTrue(
-            app.buttons["Search destination"].waitForExistence(timeout: 5),
-            "the search affordance should be reachable from the main screen"
+            searchField.waitForExistence(timeout: 10),
+            "the single search card should be reachable from the main screen"
+        )
+        XCTAssertEqual(
+            app.textFields.matching(identifier: "Search places or addresses").count,
+            1,
+            "there should only be one search control"
         )
     }
 }
