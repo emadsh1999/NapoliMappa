@@ -718,9 +718,10 @@ struct MapCardView: View {
                             Image(systemName: model.isSaved(place) ? "bookmark.fill" : "bookmark")
                                 .font(.title3)
                                 .foregroundStyle(model.isSaved(place) ? Color.accentColor : .secondary)
-                                .frame(width: 44, height: 44)
+                                .frame(width: GlassButtonMetrics.circleIconSize, height: GlassButtonMetrics.circleIconSize)
                         }
-                        .buttonStyle(.plain)
+                        .glassCircleButtonStyle(enabled: !isSideSheet)
+                        .frame(minWidth: 44, minHeight: 44)
                         .accessibilityLabel(model.isSaved(place) ? "Remove saved place" : "Save place")
                     }
 
@@ -730,9 +731,10 @@ struct MapCardView: View {
                         Image(systemName: "xmark.circle.fill")
                             .font(.title3)
                             .foregroundStyle(.secondary)
-                            .frame(width: 44, height: 44)
+                            .frame(width: GlassButtonMetrics.circleIconSize, height: GlassButtonMetrics.circleIconSize)
                     }
-                    .buttonStyle(.plain)
+                    .glassCircleButtonStyle(enabled: !isSideSheet)
+                    .frame(minWidth: 44, minHeight: 44)
                     .accessibilityLabel("Clear destination")
                 }
 
@@ -743,7 +745,7 @@ struct MapCardView: View {
                         .font(.subheadline.weight(.semibold))
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .glassProminentButtonStyle(enabled: !isSideSheet)
                 .controlSize(.large)
             }
             .padding(16)
@@ -782,9 +784,10 @@ struct MapCardView: View {
                             Image(systemName: model.isSaved(place) ? "bookmark.fill" : "bookmark")
                                 .font(.title3)
                                 .foregroundStyle(model.isSaved(place) ? Color.accentColor : .secondary)
-                                .frame(width: 44, height: 44)
+                                .frame(width: GlassButtonMetrics.circleIconSize, height: GlassButtonMetrics.circleIconSize)
                         }
-                        .buttonStyle(.plain)
+                        .glassCircleButtonStyle(enabled: !isSideSheet)
+                        .frame(minWidth: 44, minHeight: 44)
                         .accessibilityLabel(model.isSaved(place) ? "Remove saved place" : "Save place")
                     }
 
@@ -794,9 +797,10 @@ struct MapCardView: View {
                         Image(systemName: "xmark.circle.fill")
                             .font(.title3)
                             .foregroundStyle(.secondary)
-                            .frame(width: 44, height: 44)
+                            .frame(width: GlassButtonMetrics.circleIconSize, height: GlassButtonMetrics.circleIconSize)
                     }
-                    .buttonStyle(.plain)
+                    .glassCircleButtonStyle(enabled: !isSideSheet)
+                    .frame(minWidth: 44, minHeight: 44)
                     .accessibilityLabel("Clear destination")
                 }
 

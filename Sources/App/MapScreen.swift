@@ -11,6 +11,7 @@ struct MapScreen: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @AppStorage(StorageKey.mapIs3D) private var isMap3D = false
     @AppStorage(StorageKey.mapStyle) private var mapStyleRaw = MapLayerOption.standard.rawValue
+    @Namespace private var glassNamespace
 
     init(model: AppModel? = nil) {
         _model = State(initialValue: model ?? AppModel())
@@ -71,13 +72,8 @@ struct MapScreen: View {
                 )
                 .frame(width: panelWidth)
                 .frame(maxHeight: .infinity)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
-                )
+                .glassBackground(RoundedRectangle(cornerRadius: 24, style: .continuous))
                 .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-                .shadow(color: .black.opacity(0.16), radius: 18, y: 6)
                 .padding(.trailing, 12)
                 .padding(.vertical, 12)
                 .accessibilitySortPriority(0)
@@ -92,10 +88,12 @@ struct MapScreen: View {
             .accessibilityIdentifier("map")
             .accessibilitySortPriority(1)
             .safeAreaInset(edge: .top, spacing: 0) {
-                VStack(spacing: 10) {
-                    header
-                    freshnessBanner
-                    locationBanner
+                GlassGroup(spacing: 10) {
+                    VStack(spacing: 10) {
+                        header
+                        freshnessBanner
+                        locationBanner
+                    }
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
@@ -113,6 +111,7 @@ struct MapScreen: View {
                 model.openSavedPlaces()
             } label: {
                 mapControlIcon("bookmark.fill")
+                    .glassSurfaceID("map-saved", in: glassNamespace)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Saved places")
@@ -126,6 +125,7 @@ struct MapScreen: View {
                 }
             } label: {
                 mapControlIcon(mapStyle.symbolName)
+                    .glassSurfaceID("map-style", in: glassNamespace)
             }
             .accessibilityLabel("Map style")
             .accessibilityValue(mapStyle.title)
@@ -140,7 +140,8 @@ struct MapScreen: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                     .frame(width: 44, height: 44)
-                    .background(.regularMaterial, in: Circle())
+                    .glassBackground(Circle(), interactive: true)
+                    .glassSurfaceID("map-mode", in: glassNamespace)
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
@@ -152,6 +153,7 @@ struct MapScreen: View {
                 model.recenterOnUser()
             } label: {
                 mapControlIcon(model.hasLocationFix ? "location.fill" : "location")
+                    .glassSurfaceID("map-location", in: glassNamespace)
             }
             .buttonStyle(.plain)
             .disabled(model.userCoordinate == nil)
@@ -161,6 +163,7 @@ struct MapScreen: View {
                 model.openSettings()
             } label: {
                 mapControlIcon("gearshape.fill")
+                    .glassSurfaceID("map-settings", in: glassNamespace)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Settings and personalisation")
@@ -171,7 +174,7 @@ struct MapScreen: View {
         Image(systemName: systemName)
             .font(.caption.weight(.semibold))
             .frame(width: 44, height: 44)
-            .background(.regularMaterial, in: Circle())
+            .glassBackground(Circle(), interactive: true)
             .contentShape(Circle())
     }
 
@@ -192,7 +195,8 @@ struct MapScreen: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .glassBackground(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .glassSurfaceID("banner-freshness", in: glassNamespace)
             .accessibilityLabel("Transit data warning")
         }
     }
@@ -220,7 +224,8 @@ struct MapScreen: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 4)
-            .background(.regularMaterial, in: Capsule())
+            .glassBackground(Capsule())
+            .glassSurfaceID("banner-location", in: glassNamespace)
 
         case .unavailable:
             HStack(spacing: 8) {
@@ -233,7 +238,8 @@ struct MapScreen: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
-            .background(.regularMaterial, in: Capsule())
+            .glassBackground(Capsule())
+            .glassSurfaceID("banner-location", in: glassNamespace)
 
         case .requesting:
             HStack(spacing: 8) {
@@ -245,7 +251,8 @@ struct MapScreen: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
-            .background(.regularMaterial, in: Capsule())
+            .glassBackground(Capsule())
+            .glassSurfaceID("banner-location", in: glassNamespace)
 
         case .idle, .live, .demo:
             EmptyView()
@@ -257,6 +264,31 @@ struct MapScreen: View {
 
 #Preview("Live map") {
     MapScreen(model: AppModel(preview: true))
+}
+
+#Preview("Map glass controls – light") {
+    MapScreen(model: AppModel(preview: true))
+        .preferredColorScheme(.light)
+}
+
+#Preview("Map glass controls – dark") {
+    MapScreen(model: AppModel(preview: true))
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Map glass controls – large text") {
+    MapScreen(model: AppModel(preview: true))
+        .dynamicTypeSize(.accessibility2)
+}
+
+#Preview("Map glass controls – Reduce Transparency") {
+    MapScreen(model: AppModel(preview: true))
+        .environment(\.glassReduceTransparencyForced, true)
+}
+
+#Preview("Map glass controls – iOS 17 material fallback") {
+    MapScreen(model: AppModel(preview: true))
+        .environment(\.glassFallbackForced, true)
 }
 
 #Preview("Directions") {
