@@ -164,6 +164,9 @@ final class TransitStore: @unchecked Sendable {
     let stops: [Stop]
     let routes: [TransitRoute]
     let trips: [TripSchedule]
+    /// Route indices serving each stop. Built once so the map can style a
+    /// station without walking the whole timetable on every camera move.
+    let routeIndicesByStop: [Set<Int>]
 
     private let shapes: [[CLLocationCoordinate2D]]
     private let directionsByRoute: [Int: [RouteDirection]]
@@ -191,6 +194,7 @@ final class TransitStore: @unchecked Sendable {
         stops = []
         routes = []
         trips = []
+        routeIndicesByStop = []
         shapes = []
         directionsByRoute = [:]
         tripsByStop = []
@@ -267,11 +271,13 @@ final class TransitStore: @unchecked Sendable {
         // One pass over the timetable builds every derived lookup, so a plan
         // never has to walk 22,000 trips to answer a stop question.
         var byStop = [[Int]](repeating: [], count: stops.count)
+        var routeIndicesByStop = [Set<Int>](repeating: [], count: stops.count)
         for (index, trip) in schedules.enumerated() {
             var seen = Set<Int>()
             for stop in trip.stops where seen.insert(stop.stopIndex).inserted {
                 if byStop.indices.contains(stop.stopIndex) {
                     byStop[stop.stopIndex].append(index)
+                    routeIndicesByStop[stop.stopIndex].insert(trip.routeIndex)
                 }
             }
         }
@@ -297,6 +303,7 @@ final class TransitStore: @unchecked Sendable {
         serviceMaskByRoute = masks
         tripsByExternalID = external
         tripsByStop = byStop
+        self.routeIndicesByStop = routeIndicesByStop
         directionsByRoute = directions
         stopGrid = grid
 

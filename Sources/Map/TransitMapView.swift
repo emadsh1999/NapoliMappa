@@ -45,6 +45,23 @@ struct TransitMapView: UIViewRepresentable {
         private var overlayStyles: [ObjectIdentifier: OverlayStyle] = [:]
         private var lastFocusToken = 0
 
+        // Station circles, bus stops, transfer labels and the faint rail base.
+        private enum StopKey: Equatable {
+            case station(Int)
+            case bus(Int)
+        }
+        private var stationIndex: StationIndex?
+        private var stopPlan: MapStopPlan = .empty
+        private var hasBuiltStopPlan = false
+        private var stationAnnotations: [Int: StationAnnotation] = [:]
+        private var busStopAnnotations: [Int: BusStopAnnotation] = [:]
+        private var stopLabelAnnotations: [String: StopLabelAnnotation] = [:]
+        private var transferAnnotations: [String: TransferWalkAnnotation] = [:]
+        private var selectedStopKey: StopKey?
+        private var baseRailLines: [MKPolyline] = []
+        private var baseRailColors: [ObjectIdentifier: UIColor] = [:]
+        private var didAddBaseRailLines = false
+
         private var compassButton: MKCompassButton?
         private var lastIs3D: Bool?
         private var lastStyle: MapLayerOption?
@@ -94,9 +111,11 @@ struct TransitMapView: UIViewRepresentable {
             focusVehicleID = model.focusVehicleID
             isRiding = model.isRiding
 
+            updateBaseRailLines(model: model)
             updateStop(model.selectedStop)
             updateDestination(place: model.pinnedPlace, trackedStop: model.trackedDestination)
             updateRoute(direction: model.selectedDirection, autoFit: model.directionsOverlay == nil)
+            updateStationAnnotations(model: model)
             let previousOverlayID = drawnOverlayID
             updateDirectionsOverlay(model.directionsOverlay)
             let overlayDidChange = previousOverlayID != model.directionsOverlay?.id
@@ -159,6 +178,395 @@ struct TransitMapView: UIViewRepresentable {
                 MapCameraHelper.centeredCamera(at: coordinate, distance: distance, is3D: currentIs3D),
                 animated: animated
             )
+        }
+
+
+        // MARK: - Station annotations and base rail lines
+
+        private func updateBaseRailLines(model: AppModel) {
+            guard !didAddBaseRailLines else { return }
+            didAddBaseRailLines = true
+            let interval = AppLog.mapSignposter.beginInterval("Add rail base lines")
+            defer { AppLog.mapSignposter.endInterval("Add rail base lines", interval) }
+
+            var added = 0
+            for (routeIndex, route) in model.store.routes.enumerated()
+            where StationLayout.isRailLikeMode(route.mode) {
+                let color = RouteColor.forRoute(route).uiColor.withAlphaComponent(0.32)
+                for direction in model.store.directions(for: routeIndex) where direction.shape.count > 1 {
+                    var coordinates = direction.shape
+                    let polyline = MKPolyline(coordinates: &coordinates, count: coordinates.count)
+                    baseRailLines.append(polyline)
+                    baseRailColors[ObjectIdentifier(polyline)] = color
+                    mapView.addOverlay(polyline, level: .aboveRoads)
+                    added += 1
+                }
+            }
+            AppLog.map.debug("Added \(added, privacy: .public) faint rail base lines")
+        }
+
+        private func updateStationAnnotations(model: AppModel) {
+            let interval = AppLog.mapSignposter.beginInterval("Update stop plan")
+            defer { AppLog.mapSignposter.endInterval("Update stop plan", interval) }
+
+            if stationIndex == nil {
+                stationIndex = StationIndex(store: model.store)
+                AppLog.map.debug(
+                    "Built station index: \(self.stationIndex?.stations.count ?? 0, privacy: .public) rail stations"
+                )
+            }
+            guard let index = stationIndex else { return }
+
+            let plan = StopPlanBuilder.makePlan(
+                index: index,
+                store: model.store,
+                selectedRouteIndex: model.selectedRouteIndex,
+                selectedDirection: model.selectedDirection,
+                journey: model.selectedJourney,
+                focusedLegID: model.focusedLegID,
+                selectedStopIndex: model.selectedStopIndex,
+                trackedDestinationIndex: model.trackedDestinationIndex
+            )
+            // The plan depends only on the chosen line/journey and station,
+            // never on the clock or live vehicles. A routine poll is a no-op.
+            guard !hasBuiltStopPlan || plan != stopPlan else { return }
+            hasBuiltStopPlan = true
+            stopPlan = plan
+            reconcileTransfers(plan.transfers)
+            updateVisibleStopAnnotations(forceUpdate: true)
+            AppLog.map.debug(
+                "Stop plan: \(plan.stations.count, privacy: .public) rail entries, \(plan.busStops.count, privacy: .public) bus stops, \(plan.transfers.count, privacy: .public) transfer labels"
+            )
+        }
+
+        private func reconcileTransfers(_ entries: [MapStopPlan.TransferEntry]) {
+            let wantedIDs = Set(entries.map(\.id))
+            for id in transferAnnotations.keys where !wantedIDs.contains(id) {
+                if let annotation = transferAnnotations.removeValue(forKey: id) {
+                    mapView.removeAnnotation(annotation)
+                }
+            }
+            for entry in entries {
+                let coordinate = CLLocationCoordinate2D(latitude: entry.latitude, longitude: entry.longitude)
+                if let existing = transferAnnotations[entry.id] {
+                    if existing.minutes != entry.minutes {
+                        mapView.removeAnnotation(existing)
+                        transferAnnotations.removeValue(forKey: entry.id)
+                    } else {
+                        existing.coordinate = coordinate
+                        continue
+                    }
+                }
+                let annotation = TransferWalkAnnotation(
+                    id: entry.id,
+                    coordinate: coordinate,
+                    minutes: entry.minutes
+                )
+                transferAnnotations[entry.id] = annotation
+                mapView.addAnnotation(annotation)
+            }
+        }
+
+        // MARK: - Visible-region diffing
+
+        /// Spatial diff: only annotations whose coordinates enter or leave the
+        /// visible map rect are added or removed. Existing annotations are
+        /// restyled in place when the plan changes, so a vehicle poll never
+        /// rebuilds the station layer.
+        private func updateVisibleStopAnnotations(forceUpdate: Bool = false) {
+            guard hasBuiltStopPlan, let index = stationIndex else { return }
+            let rect = mapView.visibleMapRect
+
+            let visibleStations = stopPlan.stations.filter { entry in
+                guard index.stations.indices.contains(entry.stationIndex) else { return false }
+                return rect.contains(MKMapPoint(index.stations[entry.stationIndex].coordinate))
+            }
+            let visibleBusStops = stopPlan.busStops.filter { entry in
+                guard index.data.stops.indices.contains(entry.stopIndex) else { return false }
+                return rect.contains(MKMapPoint(index.data.stops[entry.stopIndex].coordinate))
+            }
+            let desiredStations = Set(visibleStations.map(\.stationIndex))
+            let desiredBusStops = Set(visibleBusStops.map(\.stopIndex))
+
+            let staleStations = stationAnnotations.keys.filter { !desiredStations.contains($0) }
+            let staleBusStops = busStopAnnotations.keys.filter { !desiredBusStops.contains($0) }
+            let newStations = desiredStations.filter { stationAnnotations[$0] == nil }.count
+            let newBusStops = desiredBusStops.filter { busStopAnnotations[$0] == nil }.count
+            let hasDiff = !staleStations.isEmpty || !staleBusStops.isEmpty || newStations > 0 || newBusStops > 0
+
+            let interval = hasDiff ? AppLog.mapSignposter.beginInterval("Visible stop diff") : nil
+            defer {
+                if let interval {
+                    AppLog.mapSignposter.endInterval("Visible stop diff", interval)
+                }
+            }
+
+            for position in staleStations {
+                if selectedStopKey == .station(position) { selectedStopKey = nil }
+                if let annotation = stationAnnotations.removeValue(forKey: position) {
+                    mapView.removeAnnotation(annotation)
+                }
+            }
+            for stopIndex in staleBusStops {
+                if selectedStopKey == .bus(stopIndex) { selectedStopKey = nil }
+                if let annotation = busStopAnnotations.removeValue(forKey: stopIndex) {
+                    mapView.removeAnnotation(annotation)
+                }
+            }
+
+            for entry in visibleStations {
+                guard index.stations.indices.contains(entry.stationIndex) else { continue }
+                let station = index.stations[entry.stationIndex]
+                let name = station.stopIndices
+                    .compactMap { index.data.stops.indices.contains($0) ? index.data.stops[$0].name : nil }
+                    .first ?? "Station"
+                let subtitle = "\(entry.modeName) · \(entry.lineNames.joined(separator: ", "))"
+
+                if let annotation = stationAnnotations[entry.stationIndex] {
+                    annotation.coordinate = station.coordinate
+                    annotation.title = name
+                    annotation.subtitle = subtitle
+                    annotation.ringColors = entry.ringColors
+                    annotation.role = entry.role
+                    annotation.isSelected = entry.isSelected
+                    annotation.modeSymbol = entry.modeSymbol
+                    annotation.modeName = entry.modeName
+                    if forceUpdate,
+                       let view = mapView.view(for: annotation) as? StationAnnotationView {
+                        configure(stationAnnotation: annotation, view: view)
+                    }
+                } else {
+                    let annotation = StationAnnotation(
+                        coordinate: station.coordinate,
+                        stationIndex: entry.stationIndex,
+                        title: name,
+                        subtitle: subtitle,
+                        lines: station.lines,
+                        ringColors: entry.ringColors,
+                        role: entry.role,
+                        isSelected: entry.isSelected,
+                        modeSymbol: entry.modeSymbol,
+                        modeName: entry.modeName
+                    )
+                    stationAnnotations[entry.stationIndex] = annotation
+                    mapView.addAnnotation(annotation)
+                }
+            }
+
+            for entry in visibleBusStops {
+                guard index.data.stops.indices.contains(entry.stopIndex) else { continue }
+                let stop = index.data.stops[entry.stopIndex]
+                let modeName = index.data.routes.indices.contains(entry.routeIndex)
+                    ? index.data.routes[entry.routeIndex].mode.displayName
+                    : "Bus"
+                let subtitle = "\(modeName) \(entry.lineName)"
+
+                if let annotation = busStopAnnotations[entry.stopIndex] {
+                    annotation.coordinate = stop.coordinate
+                    annotation.title = stop.name
+                    annotation.subtitle = subtitle
+                    annotation.layer = entry.layer
+                    annotation.role = entry.role
+                    annotation.color = entry.color
+                    annotation.lineName = entry.lineName
+                    if forceUpdate,
+                       let view = mapView.view(for: annotation) as? BusStopAnnotationView {
+                        configure(busAnnotation: annotation, view: view)
+                    }
+                } else {
+                    let annotation = BusStopAnnotation(
+                        coordinate: stop.coordinate,
+                        stopIndex: entry.stopIndex,
+                        routeIndex: entry.routeIndex,
+                        title: stop.name,
+                        subtitle: subtitle,
+                        layer: entry.layer,
+                        role: entry.role,
+                        color: entry.color,
+                        lineName: entry.lineName
+                    )
+                    busStopAnnotations[entry.stopIndex] = annotation
+                    mapView.addAnnotation(annotation)
+                }
+            }
+
+            if hasDiff {
+                AppLog.map.debug(
+                    "Visible stop diff: +\(newStations, privacy: .public) stations, -\(staleStations.count, privacy: .public), +\(newBusStops, privacy: .public) bus, -\(staleBusStops.count, privacy: .public)"
+                )
+            }
+            reconcileStopLabels(visibleStations: visibleStations, visibleBusStops: visibleBusStops)
+        }
+
+        private func reconcileStopLabels(
+            visibleStations: [MapStopPlan.StationEntry],
+            visibleBusStops: [MapStopPlan.BusEntry]
+        ) {
+            guard let index = stationIndex else { return }
+            let span = mapView.region.span.latitudeDelta
+            let showsStationLabels = span <= 0.06
+            let showsBusLabels = span <= 0.03
+
+            var desired: [String: (coordinate: CLLocationCoordinate2D, text: String, isKey: Bool)] = [:]
+            if showsStationLabels {
+                for entry in visibleStations {
+                    guard index.stations.indices.contains(entry.stationIndex) else { continue }
+                    let station = index.stations[entry.stationIndex]
+                    let name = station.stopIndices
+                        .compactMap { index.data.stops.indices.contains($0) ? index.data.stops[$0].name : nil }
+                        .first ?? "Station"
+                    let isKey = entry.role == .boarding
+                        || entry.role == .alighting
+                        || entry.isSelected
+                        || selectedStopKey == .station(entry.stationIndex)
+                    desired["station-\(entry.stationIndex)"] = (station.coordinate, name, isKey)
+                }
+            }
+            if showsBusLabels {
+                for entry in visibleBusStops {
+                    guard index.data.stops.indices.contains(entry.stopIndex) else { continue }
+                    let isTapped = selectedStopKey == .bus(entry.stopIndex)
+                    guard entry.layer != .busFaded || isTapped else { continue }
+                    let stop = index.data.stops[entry.stopIndex]
+                    desired["bus-\(entry.stopIndex)"] = (
+                        stop.coordinate,
+                        stop.name,
+                        entry.layer == .busLarge || isTapped
+                    )
+                }
+            }
+
+            for id in stopLabelAnnotations.keys where desired[id] == nil {
+                if let annotation = stopLabelAnnotations.removeValue(forKey: id) {
+                    mapView.removeAnnotation(annotation)
+                }
+            }
+            for (id, value) in desired {
+                if let existing = stopLabelAnnotations[id] {
+                    let changed = existing.text != value.text || existing.isKey != value.isKey
+                    existing.coordinate = value.coordinate
+                    existing.text = value.text
+                    existing.isKey = value.isKey
+                    if changed,
+                       let view = mapView.view(for: existing) as? StopLabelView {
+                        view.configure(text: value.text, isKey: value.isKey)
+                    }
+                } else {
+                    let annotation = StopLabelAnnotation(
+                        id: id,
+                        coordinate: value.coordinate,
+                        text: value.text,
+                        isKey: value.isKey
+                    )
+                    stopLabelAnnotations[id] = annotation
+                    mapView.addAnnotation(annotation)
+                }
+            }
+        }
+
+        // MARK: - Stop view styling
+
+        private func configure(stationAnnotation annotation: StationAnnotation, view: StationAnnotationView) {
+            let emphasized = annotation.role == .boarding
+                || annotation.role == .alighting
+                || annotation.isSelected
+            let isKeyStation = emphasized || annotation.isTapped || annotation.lines.count > 1
+            let diameter: CGFloat
+            if annotation.isTapped {
+                diameter = 26
+            } else if emphasized {
+                diameter = 22
+            } else {
+                diameter = 17
+            }
+            let lineWidth: CGFloat = annotation.isTapped ? 3.6 : (emphasized ? 3.2 : 2.8)
+            view.configure(
+                ringColors: annotation.ringColors.map(\.uiColor),
+                diameter: diameter,
+                lineWidth: lineWidth,
+                icon: isKeyStation ? annotation.modeSymbol : nil,
+                iconTint: .label,
+                faded: false
+            )
+            view.canShowCallout = true
+            view.detailCalloutAccessoryView = StationCalloutView(
+                lines: annotation.lines,
+                modeName: annotation.modeName
+            )
+            view.displayPriority = (annotation.isTapped || emphasized) ? .required : .defaultHigh
+            view.zPriority = annotation.isTapped
+                ? .max
+                : (emphasized ? .defaultSelected : .defaultUnselected)
+            let lineText = annotation.lines.map(\.shortName).joined(separator: ", ")
+            view.accessibilityLabel = "\(annotation.title ?? "Station"), \(annotation.modeName), \(lineText)"
+            view.accessibilityTraits = .button
+            view.isAccessibilityElement = true
+        }
+
+        private func configure(busAnnotation annotation: BusStopAnnotation, view: BusStopAnnotationView) {
+            let baseDiameter: CGFloat
+            switch annotation.layer {
+            case .busLarge: baseDiameter = 21
+            case .busMedium: baseDiameter = 14
+            case .busFaded: baseDiameter = 10
+            case .station: baseDiameter = 17
+            }
+            let diameter = annotation.isTapped ? max(24, baseDiameter + 4) : baseDiameter
+            let lineWidth: CGFloat
+            switch annotation.layer {
+            case .busLarge: lineWidth = 3.1
+            case .busMedium: lineWidth = 2.5
+            case .busFaded: lineWidth = 2
+            case .station: lineWidth = 2.8
+            }
+            let showsIcon = annotation.isTapped
+                || annotation.layer == .busLarge
+                || annotation.layer == .busMedium
+            let faded = annotation.layer == .busFaded && !annotation.isTapped
+            view.configure(
+                ringColors: [annotation.color.uiColor],
+                diameter: diameter,
+                lineWidth: lineWidth,
+                icon: showsIcon ? "bus.fill" : nil,
+                iconTint: .label,
+                faded: faded
+            )
+            view.canShowCallout = true
+            view.displayPriority = (annotation.isTapped || annotation.layer == .busLarge)
+                ? .required
+                : .defaultHigh
+            view.zPriority = annotation.isTapped ? .max : .defaultUnselected
+            view.accessibilityLabel = "\(annotation.title ?? "Stop"), \(annotation.subtitle ?? annotation.lineName)"
+            view.accessibilityTraits = .button
+            view.isAccessibilityElement = true
+        }
+
+        private func setTapped(_ tapped: Bool, for key: StopKey) {
+            switch key {
+            case .station(let position):
+                guard let annotation = stationAnnotations[position] else { return }
+                annotation.isTapped = tapped
+                if let view = mapView.view(for: annotation) as? StationAnnotationView {
+                    configure(stationAnnotation: annotation, view: view)
+                }
+            case .bus(let stopIndex):
+                guard let annotation = busStopAnnotations[stopIndex] else { return }
+                annotation.isTapped = tapped
+                if let view = mapView.view(for: annotation) as? BusStopAnnotationView {
+                    configure(busAnnotation: annotation, view: view)
+                }
+            }
+        }
+
+        private func selectStop(_ key: StopKey?) {
+            guard selectedStopKey != key else { return }
+            if let old = selectedStopKey {
+                setTapped(false, for: old)
+            }
+            selectedStopKey = key
+            if let key {
+                setTapped(true, for: key)
+            }
         }
 
         // MARK: - Content
@@ -402,6 +810,38 @@ struct TransitMapView: UIViewRepresentable {
             }
         }
 
+        // MARK: - Map interaction
+
+        func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) {
+            updateVisibleStopAnnotations()
+        }
+
+        func mapView(_ mapView: MKMapView, didSelect view: MKAnnotationView) {
+            if let cluster = view.annotation as? MKClusterAnnotation {
+                let coordinates = cluster.memberAnnotations.map(\.coordinate)
+                if !coordinates.isEmpty {
+                    fit(coordinates)
+                }
+                mapView.deselectAnnotation(cluster, animated: false)
+                return
+            }
+            if let station = view.annotation as? StationAnnotation {
+                selectStop(.station(station.stationIndex))
+            } else if let busStop = view.annotation as? BusStopAnnotation {
+                selectStop(.bus(busStop.stopIndex))
+            }
+        }
+
+        func mapView(_ mapView: MKMapView, didDeselect view: MKAnnotationView) {
+            if let station = view.annotation as? StationAnnotation,
+               selectedStopKey == .station(station.stationIndex) {
+                selectStop(nil)
+            } else if let busStop = view.annotation as? BusStopAnnotation,
+                      selectedStopKey == .bus(busStop.stopIndex) {
+                selectStop(nil)
+            }
+        }
+
         // MARK: - MKMapViewDelegate
 
         func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
@@ -429,6 +869,50 @@ struct TransitMapView: UIViewRepresentable {
                 return view
             }
 
+            if let cluster = annotation as? MKClusterAnnotation {
+                let view = (mapView.dequeueReusableAnnotationView(withIdentifier: StationClusterView.reuseIdentifier) as? StationClusterView)
+                    ?? StationClusterView(annotation: cluster, reuseIdentifier: StationClusterView.reuseIdentifier)
+                view.annotation = cluster
+                view.configure(count: cluster.memberAnnotations.count, title: cluster.title)
+                view.displayPriority = .required
+                view.zPriority = .defaultUnselected
+                return view
+            }
+
+            if let station = annotation as? StationAnnotation {
+                let view = (mapView.dequeueReusableAnnotationView(withIdentifier: StationAnnotationView.reuseIdentifier) as? StationAnnotationView)
+                    ?? StationAnnotationView(annotation: station, reuseIdentifier: StationAnnotationView.reuseIdentifier)
+                view.annotation = station
+                view.clusteringIdentifier = "station-cluster"
+                configure(stationAnnotation: station, view: view)
+                return view
+            }
+
+            if let busStop = annotation as? BusStopAnnotation {
+                let view = (mapView.dequeueReusableAnnotationView(withIdentifier: BusStopAnnotationView.reuseIdentifier) as? BusStopAnnotationView)
+                    ?? BusStopAnnotationView(annotation: busStop, reuseIdentifier: BusStopAnnotationView.reuseIdentifier)
+                view.annotation = busStop
+                view.clusteringIdentifier = nil
+                configure(busAnnotation: busStop, view: view)
+                return view
+            }
+
+            if let label = annotation as? StopLabelAnnotation {
+                let view = (mapView.dequeueReusableAnnotationView(withIdentifier: StopLabelView.reuseIdentifier) as? StopLabelView)
+                    ?? StopLabelView(annotation: label, reuseIdentifier: StopLabelView.reuseIdentifier)
+                view.annotation = label
+                view.configure(text: label.text, isKey: label.isKey)
+                return view
+            }
+
+            if let transfer = annotation as? TransferWalkAnnotation {
+                let view = (mapView.dequeueReusableAnnotationView(withIdentifier: TransferWalkAnnotationView.reuseIdentifier) as? TransferWalkAnnotationView)
+                    ?? TransferWalkAnnotationView(annotation: transfer, reuseIdentifier: TransferWalkAnnotationView.reuseIdentifier)
+                view.annotation = transfer
+                view.configure(minutes: transfer.minutes)
+                return view
+            }
+
             if let vehicle = annotation as? VehicleAnnotation {
                 let view = (mapView.dequeueReusableAnnotationView(withIdentifier: VehicleAnnotationView.reuseIdentifier) as? VehicleAnnotationView)
                     ?? VehicleAnnotationView(annotation: vehicle, reuseIdentifier: VehicleAnnotationView.reuseIdentifier)
@@ -450,6 +934,15 @@ struct TransitMapView: UIViewRepresentable {
 
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
             if let polyline = overlay as? MKPolyline {
+                if let baseColor = baseRailColors[ObjectIdentifier(polyline)] {
+                    // Faint rail-like base lines, drawn under journey overlays.
+                    let renderer = MKPolylineRenderer(polyline: polyline)
+                    renderer.strokeColor = baseColor
+                    renderer.lineWidth = 2.5
+                    renderer.lineCap = .round
+                    renderer.lineJoin = .round
+                    return renderer
+                }
                 let renderer = MKPolylineRenderer(polyline: polyline)
 
                 if let style = overlayStyles[ObjectIdentifier(polyline)] {

@@ -13,6 +13,7 @@ enum AppLog {
     static let personalisation = Logger(subsystem: subsystem, category: "personalisation")
     static let liveActivity = Logger(subsystem: subsystem, category: "liveactivity")
     static let trip = Logger(subsystem: subsystem, category: "trip")
+    static let map = Logger(subsystem: subsystem, category: "map")
 
     static let plannerSignposter = OSSignposter(
         subsystem: subsystem,
@@ -25,5 +26,9 @@ enum AppLog {
     static let dataSignposter = OSSignposter(
         subsystem: subsystem,
         category: "data"
+    )
+    static let mapSignposter = OSSignposter(
+        subsystem: subsystem,
+        category: "map"
     )
 }
