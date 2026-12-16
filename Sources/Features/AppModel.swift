@@ -54,9 +54,10 @@ final class AppModel {
     private(set) var savedPlaces: [SavedPlace] = []
     var isShowingSavedPlaces = false
     var isShowingSettings = false
-    /// Bumped whenever the decision log or personalisation settings change so
-    /// SwiftUI redraws counts and the learning state.
-    private(set) var personalisationRevision = 0
+    /// Bumped by `PersonalisationService` whenever the decision log or
+    /// personalisation settings change. The other personalisation getters read
+    /// this value so Observation registers a dependency for SwiftUI.
+    var personalisationRevision: Int { personalisation.revision }
 
     var dataFreshness: TransitFreshness {
         TransitFreshness(generated: store.generated, serviceEnd: store.serviceEnd)
@@ -824,10 +825,17 @@ final class AppModel {
 
     // MARK: - Personalisation settings
 
-    var personalisationEnabled: Bool { personalisation.isEnabled }
-    var personalisationDecisionCount: Int { personalisation.decisionCount }
-    var personalisationTrainingCount: Int { personalisation.trainingCount }
-    var isLearningPreferences: Bool { personalisation.isLearning }
+    var personalisationEnabled: Bool { observePersonalisation(); return personalisation.isEnabled }
+    var personalisationDecisionCount: Int { observePersonalisation(); return personalisation.decisionCount }
+    var personalisationTrainingCount: Int { observePersonalisation(); return personalisation.trainingCount }
+    var isLearningPreferences: Bool { observePersonalisation(); return personalisation.isLearning }
+
+    /// `DecisionLog` is a plain model, so a change to its contents is not
+    /// observable on its own. Reading the service revision inside each getter
+    /// makes Observation invalidate the views that show those counts.
+    private func observePersonalisation() {
+        _ = personalisation.revision
+    }
 
     func openSettings() { isShowingSettings = true }
 
