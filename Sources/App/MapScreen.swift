@@ -9,6 +9,8 @@ struct MapScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @AppStorage(StorageKey.mapIs3D) private var isMap3D = false
+    @AppStorage(StorageKey.mapStyle) private var mapStyleRaw = MapLayerOption.standard.rawValue
 
     init(model: AppModel? = nil) {
         _model = State(initialValue: model ?? AppModel())
@@ -16,6 +18,10 @@ struct MapScreen: View {
 
     private var usesSideSheet: Bool {
         horizontalSizeClass == .regular || verticalSizeClass == .compact
+    }
+
+    private var mapStyle: MapLayerOption {
+        MapLayerOption(rawValue: mapStyleRaw) ?? .standard
     }
 
     var body: some View {
@@ -80,7 +86,7 @@ struct MapScreen: View {
     }
 
     private func mapContent(trailingInset: CGFloat) -> some View {
-        TransitMapView(model: model)
+        TransitMapView(model: model, is3D: isMap3D, style: mapStyle)
             .ignoresSafeArea()
             .accessibilityLabel("Map of Naples")
             .accessibilityIdentifier("map")
@@ -100,27 +106,52 @@ struct MapScreen: View {
     // MARK: - Header
 
     private var header: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Spacer(minLength: 0)
 
             Button {
                 model.openSavedPlaces()
             } label: {
-                Image(systemName: "bookmark.fill")
-                    .font(.caption.weight(.semibold))
-                    .frame(width: 44, height: 44)
-                    .background(.regularMaterial, in: Circle())
+                mapControlIcon("bookmark.fill")
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Saved places")
 
+            Menu {
+                Picker("Map style", selection: $mapStyleRaw) {
+                    ForEach(MapLayerOption.allCases) { option in
+                        Label(option.title, systemImage: option.symbolName)
+                            .tag(option.rawValue)
+                    }
+                }
+            } label: {
+                mapControlIcon(mapStyle.symbolName)
+            }
+            .accessibilityLabel("Map style")
+            .accessibilityValue(mapStyle.title)
+
+            Button {
+                withAnimation(.snappy(duration: 0.25)) {
+                    isMap3D.toggle()
+                }
+            } label: {
+                Text(isMap3D ? "3D" : "2D")
+                    .font(.caption.weight(.bold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .frame(width: 44, height: 44)
+                    .background(.regularMaterial, in: Circle())
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(isMap3D ? "Switch to 2D map" : "Switch to 3D map")
+            .accessibilityValue(isMap3D ? "3D" : "2D")
+            .accessibilityIdentifier("map-mode-toggle")
+
             Button {
                 model.recenterOnUser()
             } label: {
-                Image(systemName: model.hasLocationFix ? "location.fill" : "location")
-                    .font(.caption.weight(.semibold))
-                    .frame(width: 44, height: 44)
-                    .background(.regularMaterial, in: Circle())
+                mapControlIcon(model.hasLocationFix ? "location.fill" : "location")
             }
             .buttonStyle(.plain)
             .disabled(model.userCoordinate == nil)
@@ -129,14 +160,19 @@ struct MapScreen: View {
             Button {
                 model.openSettings()
             } label: {
-                Image(systemName: "gearshape.fill")
-                    .font(.caption.weight(.semibold))
-                    .frame(width: 44, height: 44)
-                    .background(.regularMaterial, in: Circle())
+                mapControlIcon("gearshape.fill")
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Settings and personalisation")
         }
+    }
+
+    private func mapControlIcon(_ systemName: String) -> some View {
+        Image(systemName: systemName)
+            .font(.caption.weight(.semibold))
+            .frame(width: 44, height: 44)
+            .background(.regularMaterial, in: Circle())
+            .contentShape(Circle())
     }
 
     // MARK: - Data freshness

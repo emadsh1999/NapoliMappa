@@ -4,6 +4,8 @@ import CoreLocation
 
 struct TransitMapView: UIViewRepresentable {
     @Bindable var model: AppModel
+    let is3D: Bool
+    let style: MapLayerOption
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -14,7 +16,7 @@ struct TransitMapView: UIViewRepresentable {
     }
 
     func updateUIView(_ mapView: MKMapView, context: Context) {
-        context.coordinator.update(with: model)
+        context.coordinator.update(with: model, is3D: is3D, style: style)
     }
 
     final class Coordinator: NSObject, MKMapViewDelegate {
@@ -43,13 +45,18 @@ struct TransitMapView: UIViewRepresentable {
         private var overlayStyles: [ObjectIdentifier: OverlayStyle] = [:]
         private var lastFocusToken = 0
 
+        private var compassButton: MKCompassButton?
+        private var lastIs3D: Bool?
+        private var lastStyle: MapLayerOption?
+        private var currentIs3D = false
+
         func makeMapView() -> MKMapView {
             mapView.delegate = self
             mapView.showsUserLocation = false
-            mapView.preferredConfiguration = MKStandardMapConfiguration(elevationStyle: .flat)
-            mapView.pointOfInterestFilter = .excludingAll
-            mapView.showsCompass = true
-            mapView.isRotateEnabled = false
+            mapView.preferredConfiguration = MapCameraHelper.configuration(for: .standard, is3D: false)
+            mapView.showsCompass = false
+            mapView.isRotateEnabled = true
+            mapView.isPitchEnabled = true
             let longPress = UILongPressGestureRecognizer(
                 target: self,
                 action: #selector(handleLongPress(_:))
@@ -61,13 +68,27 @@ struct TransitMapView: UIViewRepresentable {
                 animated: false
             )
 
+            // Keep MapKit's native compass, but as our own adaptive button
+            // outside the built-in chrome, so it matches the glass controls
+            // and still resets north when tapped.
+            let compass = MKCompassButton(mapView: mapView)
+            compass.compassVisibility = .adaptive
+            compass.translatesAutoresizingMaskIntoConstraints = false
+            mapView.addSubview(compass)
+            NSLayoutConstraint.activate([
+                compass.leadingAnchor.constraint(equalTo: mapView.safeAreaLayoutGuide.leadingAnchor, constant: 16),
+                compass.topAnchor.constraint(equalTo: mapView.safeAreaLayoutGuide.topAnchor, constant: 8)
+            ])
+            compassButton = compass
+
             return mapView
         }
 
         private weak var model: AppModel?
 
-        func update(with model: AppModel) {
+        func update(with model: AppModel, is3D: Bool, style: MapLayerOption) {
             self.model = model
+            syncMapConfiguration(is3D: is3D, style: style)
             updatePerson(model)
 
             focusVehicleID = model.focusVehicleID
@@ -102,10 +123,7 @@ struct TransitMapView: UIViewRepresentable {
                 lastRecenterToken = model.recenterToken
                 if let user = model.userCoordinate {
                     didCenterOnUser = true
-                    mapView.setRegion(
-                        MKCoordinateRegion(center: user, latitudinalMeters: 2500, longitudinalMeters: 2500),
-                        animated: true
-                    )
+                    center(on: user, distance: 2_500, animated: true)
                 }
             } else if let user = model.userCoordinate,
                       !didCenterOnUser,
@@ -113,11 +131,34 @@ struct TransitMapView: UIViewRepresentable {
                       model.directionsOverlay == nil,
                       model.pinnedPlace == nil {
                 didCenterOnUser = true
-                mapView.setRegion(
-                    MKCoordinateRegion(center: user, latitudinalMeters: 2500, longitudinalMeters: 2500),
-                    animated: true
-                )
+                center(on: user, distance: 2_500, animated: true)
             }
+        }
+
+        // MARK: - Camera and layers
+
+        /// Applies layer/elevation changes without jumping the camera: the
+        /// centre, zoom and heading of the current camera are kept and only
+        /// the pitch changes to match 2D or 3D.
+        private func syncMapConfiguration(is3D: Bool, style: MapLayerOption) {
+            guard lastIs3D != is3D || lastStyle != style else { return }
+            let isInitial = lastIs3D == nil
+            let previousCamera = mapView.camera
+            mapView.preferredConfiguration = MapCameraHelper.configuration(for: style, is3D: is3D)
+            currentIs3D = is3D
+            mapView.setCamera(
+                MapCameraHelper.camera(from: previousCamera, is3D: is3D),
+                animated: !isInitial
+            )
+            lastIs3D = is3D
+            lastStyle = style
+        }
+
+        private func center(on coordinate: CLLocationCoordinate2D, distance: CLLocationDistance, animated: Bool) {
+            mapView.setCamera(
+                MapCameraHelper.centeredCamera(at: coordinate, distance: distance, is3D: currentIs3D),
+                animated: animated
+            )
         }
 
         // MARK: - Content
@@ -348,10 +389,7 @@ struct TransitMapView: UIViewRepresentable {
         }
 
         private func follow(_ coordinate: CLLocationCoordinate2D) {
-            var region = mapView.region
-            region.center = coordinate
-            region.span = MKCoordinateSpan(latitudeDelta: 0.006, longitudeDelta: 0.006)
-            mapView.setRegion(region, animated: true)
+            center(on: coordinate, distance: 800, animated: true)
         }
 
         @objc private func handleLongPress(_ gesture: UILongPressGestureRecognizer) {

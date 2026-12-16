@@ -24,7 +24,9 @@ struct StorageKeyTests {
             StorageKey.personalisationResetAt,
             StorageKey.savedPlaces,
             StorageKey.recentSearches,
-            StorageKey.lastKnownLocation
+            StorageKey.lastKnownLocation,
+            StorageKey.mapIs3D,
+            StorageKey.mapStyle
         ]
         #expect(Set(keys).count == keys.count)
     }
