@@ -8,6 +8,7 @@ struct DestinationSearchView: View {
     @State private var query = ""
     @State private var isResolving = false
     @State private var resolveFailed = false
+    @State private var showClearRecentsConfirmation = false
     @FocusState private var searchFocused: Bool
 
     init(model: AppModel) {
@@ -39,8 +40,21 @@ struct DestinationSearchView: View {
                     Button("Cancel") { model.closeSearch() }
                 }
             }
+            .confirmationDialog(
+                "Clear recent searches?",
+                isPresented: $showClearRecentsConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button("Clear", role: .destructive) {
+                    model.clearRecentSearches()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This removes your recent searches from this iPhone.")
+            }
         }
         .onAppear {
+            model.refreshRecentSearches()
             if !query.isEmpty {
                 search.update(query: query, near: model.userCoordinate)
             }
@@ -90,13 +104,121 @@ struct DestinationSearchView: View {
 
     // MARK: - Content
 
+    @ViewBuilder
     private var idleContent: some View {
-        ContentUnavailableView(
-            "Search any destination",
-            systemImage: "mappin.and.ellipse",
-            description: Text("Type a street, landmark, station or neighbourhood in Naples.")
-        )
-        .frame(maxHeight: .infinity)
+        if model.savedPlaces.isEmpty && model.recentSearchItems.isEmpty {
+            ContentUnavailableView(
+                "Search any destination",
+                systemImage: "mappin.and.ellipse",
+                description: Text("Type a street, landmark, station or neighbourhood in Naples.")
+            )
+            .frame(maxHeight: .infinity)
+        } else {
+            List {
+                if !model.savedPlaces.isEmpty {
+                    Section("Saved places") {
+                        ForEach(model.savedPlaces) { place in
+                            Button {
+                                model.route(to: place)
+                            } label: {
+                                savedPlaceRow(place)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+
+                if !model.recentSearchItems.isEmpty {
+                    Section {
+                        ForEach(model.recentSearchItems) { recent in
+                            Button {
+                                model.chooseRecentSearch(recent)
+                            } label: {
+                                recentRow(recent)
+                            }
+                            .buttonStyle(.plain)
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                Button(role: .destructive) {
+                                    model.deleteRecentSearch(id: recent.id)
+                                } label: {
+                                    Label("Delete", systemImage: "trash")
+                                }
+                            }
+                        }
+                    } header: {
+                        HStack {
+                            Text("Recent")
+                            Spacer()
+                            Button("Clear") {
+                                showClearRecentsConfirmation = true
+                            }
+                            .font(.caption.weight(.semibold))
+                            .textCase(nil)
+                        }
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+        }
+    }
+
+    private func savedPlaceRow(_ place: SavedPlace) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: place.stopID == nil ? "mappin.circle.fill" : "tram.circle.fill")
+                .foregroundStyle(Color.accentColor)
+                .frame(width: 22)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(place.name)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.primary)
+                if let subtitle = place.subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+
+            Spacer(minLength: 4)
+
+            Image(systemName: "arrow.triangle.turn.up.right.diamond.fill")
+                .font(.caption)
+                .foregroundStyle(.tertiary)
+        }
+        .contentShape(Rectangle())
+        .padding(.vertical, 2)
+    }
+
+    private func recentRow(_ recent: RecentSearch) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "clock.arrow.circlepath")
+                .foregroundStyle(.secondary)
+                .frame(width: 22)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(recent.name)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.primary)
+                HStack(spacing: 6) {
+                    if let subtitle = recent.subtitle, !subtitle.isEmpty {
+                        Text(subtitle)
+                            .lineLimit(1)
+                    }
+                    Text(recent.searchedAt, style: .relative)
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+
+            Spacer(minLength: 4)
+
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.tertiary)
+        }
+        .contentShape(Rectangle())
+        .padding(.vertical, 2)
     }
 
     @ViewBuilder
@@ -215,6 +337,7 @@ struct DestinationSearchView: View {
 
         Task { @MainActor in
             if let place = await search.resolve(suggestion) {
+                model.recordRecentSearch(for: place)
                 model.selectPlace(place)
             } else {
                 isResolving = false

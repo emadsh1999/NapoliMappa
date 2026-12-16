@@ -23,6 +23,7 @@ struct StorageKeyTests {
             StorageKey.personalisationEnabled,
             StorageKey.personalisationResetAt,
             StorageKey.savedPlaces,
+            StorageKey.recentSearches,
             StorageKey.lastKnownLocation
         ]
         #expect(Set(keys).count == keys.count)

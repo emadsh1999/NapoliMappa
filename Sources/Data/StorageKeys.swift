@@ -9,6 +9,7 @@ enum StorageKey {
     static let personalisationEnabled = "personalisation_enabled_v1"
     static let personalisationResetAt = "personalisation_reset_at_v1"
     static let savedPlaces = "saved_places_v1"
+    static let recentSearches = "recent_searches_v1"
     static let lastKnownLocation = "last_known_location_v1"
 }
 

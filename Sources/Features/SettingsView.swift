@@ -57,11 +57,13 @@ struct SettingsView: View {
                         showDelete = true
                     }
                 } footer: {
-                    Text("Reset clears the learned preferences but keeps the trip history for the list. Delete removes every stored decision and the old travel history from this phone.")
+                    Text("Reset clears the learned preferences but keeps the trip history for the list. Delete removes every stored decision, the old travel history and your recent searches from this phone.")
                 }
 
                 Section("Privacy") {
                     Text("The decision log keeps the options that were shown, which one you chose, the coarse origin/destination cell and the time. No names, addresses or exact coordinates are stored.")
+                        .font(.caption)
+                    Text("Recent searches are kept only on this iPhone, outside the widget and watch, for up to 72 hours (at most 30). They are removed by Delete my history.")
                         .font(.caption)
                 }
             }
@@ -94,7 +96,7 @@ struct SettingsView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("This removes every stored decision from this iPhone. It cannot be undone.")
+                Text("This removes every stored decision, old travel history and recent search from this iPhone. It cannot be undone.")
             }
         }
     }

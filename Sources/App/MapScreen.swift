@@ -5,6 +5,7 @@ struct MapScreen: View {
     @State private var model: AppModel
     @State private var showDebugOffers = ProcessInfo.processInfo.environment["DEMO_OFFERS"] == "1"
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
 
     init(model: AppModel? = nil) {
         _model = State(initialValue: model ?? AppModel())
@@ -71,6 +72,11 @@ struct MapScreen: View {
             }
             .onOpenURL { url in
                 model.handleDeepLink(url)
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active {
+                    model.refreshRecentSearches()
+                }
             }
             .sheet(isPresented: $showDebugOffers) {
                 if let index = model.debugDestinationIndex {

@@ -48,6 +48,9 @@ final class AppModel {
     let history = TravelHistory()
     let personalisation = PersonalisationService()
     let savedPlacesController: SavedPlacesController
+    /// Recent destination searches kept on this device only, outside the App
+    /// Group so widgets and the watch never read them.
+    let recentSearches: RecentSearchesStore
 
     var scorer: PreferenceScorer { personalisation.scorer }
     var decisions: DecisionLog { personalisation.decisions }
@@ -163,8 +166,9 @@ final class AppModel {
     private let tiredAfter: TimeInterval = 8
     private let realtimeInterval: TimeInterval = 15
 
-    init(preview: Bool = false) {
+    init(preview: Bool = false, recentSearches: RecentSearchesStore? = nil) {
         store = TransitStore.shared
+        self.recentSearches = recentSearches ?? RecentSearchesStore()
         let savedController = SavedPlacesController(store: SavedPlacesStore())
         savedPlacesController = savedController
         savedPlaces = savedController.places
@@ -439,10 +443,43 @@ final class AppModel {
     }
 
     func openSearch() {
+        recentSearches.purgeExpired()
         isShowingPlanner = false
         isShowingPicker = false
         isShowingDirections = false
         isShowingSearch = true
+    }
+
+    /// The search list reads this; the store has already dropped expired rows.
+    var recentSearchItems: [RecentSearch] {
+        recentSearches.items
+    }
+
+    func refreshRecentSearches() {
+        recentSearches.refresh()
+    }
+
+    /// Records a destination the rider picked from search. Only transit stops
+    /// keep a GTFS id; everything else is matched by coordinate.
+    func recordRecentSearch(for place: RoutePlace) {
+        let stopID: String? = place.isTransitStop
+            ? place.stopIndex.flatMap { store.stop(at: $0)?.id }
+            : nil
+        recentSearches.record(place, stopID: stopID)
+    }
+
+    func chooseRecentSearch(_ recent: RecentSearch) {
+        let place = recent.routePlace(in: store)
+        recordRecentSearch(for: place)
+        selectPlace(place)
+    }
+
+    func deleteRecentSearch(id: String) {
+        recentSearches.delete(id: id)
+    }
+
+    func clearRecentSearches() {
+        recentSearches.clear()
     }
 
     func closeSearch() {
@@ -913,6 +950,7 @@ final class AppModel {
 
     func deletePersonalisationHistory() {
         personalisation.deleteHistory()
+        recentSearches.clear()
         rerankTransitJourneys()
     }
 
