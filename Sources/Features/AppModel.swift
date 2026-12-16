@@ -47,7 +47,7 @@ final class AppModel {
     let store: TransitStore
     let history = TravelHistory()
     let personalisation = PersonalisationService()
-    let savedPlacesStore: SavedPlacesStore
+    let savedPlacesController: SavedPlacesController
 
     var scorer: PreferenceScorer { personalisation.scorer }
     var decisions: DecisionLog { personalisation.decisions }
@@ -165,15 +165,14 @@ final class AppModel {
 
     init(preview: Bool = false) {
         store = TransitStore.shared
-        let savedStore = SavedPlacesStore()
-        savedPlacesStore = savedStore
-        savedPlaces = savedStore.places
-        savedStore.onChange = { [weak self] places in
-            Task { @MainActor in
-                self?.savedPlaces = places
-                self?.watchSession.publish(savedPlaces: places)
-                WidgetCenter.shared.reloadTimelines(ofKind: SharedLocationStore.widgetKind)
-            }
+        let savedController = SavedPlacesController(store: SavedPlacesStore())
+        savedPlacesController = savedController
+        savedPlaces = savedController.places
+        savedController.onPlacesChanged = { [weak self] places in
+            guard let self else { return }
+            self.savedPlaces = places
+            self.watchSession.publish(savedPlaces: places)
+            WidgetCenter.shared.reloadTimelines(ofKind: SharedLocationStore.widgetKind)
         }
         personalisation.onTrainingCompleted = { [weak self] in
             self?.rerankTransitJourneys()
@@ -535,32 +534,95 @@ final class AppModel {
         return store.stop(at: index)?.id
     }
 
+    var placePendingName: RoutePlace? {
+        get { savedPlacesController.placePendingName }
+        set { savedPlacesController.placePendingName = newValue }
+    }
+
+    var pendingSavedPlaceRemoval: SavedPlaceRemoval? {
+        savedPlacesController.pendingRemoval
+    }
+
     func savedPlace(matching place: RoutePlace) -> SavedPlace? {
-        savedPlacesStore.savedPlace(matching: place, stopID: savedStopID(for: place))
+        savedPlacesController.savedPlace(matching: place, stopID: savedStopID(for: place))
     }
 
     func isSaved(_ place: RoutePlace) -> Bool {
-        savedPlace(matching: place) != nil
+        savedPlacesController.isSaved(place, stopID: savedStopID(for: place))
     }
 
-    func toggleSaved(_ place: RoutePlace) {
-        if let existing = savedPlace(matching: place) {
-            deleteSavedPlace(id: existing.id)
-        } else {
-            savedPlacesStore.add(place, stopID: savedStopID(for: place))
+    func handleBookmark(_ place: RoutePlace) {
+        savedPlacesController.handleBookmark(place, stopID: savedStopID(for: place))
+    }
+
+    func commitPendingPlaceName(entered: String) {
+        let stopID = savedPlacesController.placePendingName.flatMap { savedStopID(for: $0) }
+        _ = savedPlacesController.commitName(entered: entered, stopID: stopID)
+    }
+
+    func skipPendingPlaceName() {
+        let stopID = savedPlacesController.placePendingName.flatMap { savedStopID(for: $0) }
+        savedPlacesController.skipNaming(stopID: stopID)
+    }
+
+    func cancelPendingPlaceName() {
+        savedPlacesController.cancelNaming()
+    }
+
+    /// Drops a pin from a map long-press and asks for an optional name.
+    func dropPin(at coordinate: CLLocationCoordinate2D) {
+        Task { @MainActor in
+            let place = await Self.placeForDroppedPin(at: coordinate)
+            selectPlace(place)
+            savedPlacesController.placePendingName = place
         }
     }
 
     func renameSavedPlace(id: String, to name: String) {
-        savedPlacesStore.rename(id: id, to: name)
+        savedPlacesController.rename(id: id, to: name)
     }
 
-    func deleteSavedPlace(id: String) {
-        savedPlacesStore.delete(id: id)
+    func requestDeleteSavedPlaces(ids: [String]) {
+        savedPlacesController.requestRemoval(ids: ids)
+    }
+
+    @discardableResult
+    func confirmPendingSavedPlaceRemoval() -> Bool {
+        savedPlacesController.confirmPendingRemoval()
+    }
+
+    func cancelPendingSavedPlaceRemoval() {
+        savedPlacesController.cancelPendingRemoval()
     }
 
     func moveSavedPlaces(from source: IndexSet, to destination: Int) {
-        savedPlacesStore.move(from: source, to: destination)
+        savedPlacesController.move(from: source, to: destination)
+    }
+
+    private static func placeForDroppedPin(at coordinate: CLLocationCoordinate2D) async -> RoutePlace {
+        let location = CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
+        var name = "Dropped pin"
+        var subtitle: String? = String(format: "%.5f, %.5f", coordinate.latitude, coordinate.longitude)
+        if let placemark = try? await CLGeocoder().reverseGeocodeLocation(location).first {
+            let street = [placemark.thoroughfare, placemark.subThoroughfare]
+                .compactMap { $0 }
+                .joined(separator: " ")
+            if let candidate = placemark.name?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !candidate.isEmpty {
+                name = candidate
+            } else if !street.isEmpty {
+                name = street
+            }
+            if !street.isEmpty {
+                subtitle = street
+            }
+        }
+        return RoutePlace.mapItem(
+            name: name,
+            subtitle: subtitle,
+            coordinate: coordinate,
+            nearestStopIndex: nil
+        )
     }
 
     /// Routes to a saved place through the normal destination flow, so saved

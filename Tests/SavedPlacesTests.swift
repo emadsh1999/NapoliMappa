@@ -100,6 +100,92 @@ final class SavedPlacesTests: XCTestCase {
         XCTAssertEqual(place.coordinate.longitude, 14.261, accuracy: 0.000_001)
     }
 
+    func testSaveWithNameSkipAndEmptyFallback() throws {
+        let store = try fixtureStore()
+        let savedStore = SavedPlacesStore(defaults: defaults)
+        let stop = RoutePlace.stop(store.stops[1], index: 1)
+
+        let named = savedStore.add(stop, stopID: store.stops[1].id, enteredName: "  Home  ")
+        XCTAssertEqual(named.name, "Home")
+
+        let address = RoutePlace.mapItem(
+            name: "",
+            subtitle: "Via Toledo 12",
+            coordinate: CLLocationCoordinate2D(latitude: 40.846, longitude: 14.249),
+            nearestStopIndex: nil
+        )
+        let skipped = savedStore.add(address, stopID: nil, enteredName: nil)
+        XCTAssertEqual(skipped.name, "Via Toledo 12")
+
+        let blank = RoutePlace.mapItem(
+            name: "Piazza Dante",
+            subtitle: nil,
+            coordinate: CLLocationCoordinate2D(latitude: 40.848, longitude: 14.250),
+            nearestStopIndex: nil
+        )
+        let empty = savedStore.add(blank, stopID: nil, enteredName: "   ")
+        XCTAssertEqual(empty.name, "Piazza Dante")
+
+        let longName = String(repeating: "N", count: 50)
+        savedStore.rename(id: named.id, to: longName)
+        XCTAssertEqual(savedStore.places.first?.name.count, SavedPlaceName.maximumLength)
+
+        let reloaded = SavedPlacesStore(defaults: defaults)
+        XCTAssertEqual(reloaded.places.map(\.name), ["NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN", "Via Toledo 12", "Piazza Dante"])
+    }
+
+    func testExistingSavedPlacesDecodeWithoutACustomNameField() throws {
+        let original = SavedPlace(
+            id: "legacy-1",
+            name: "Stazione",
+            subtitle: "Piazza Garibaldi",
+            latitude: 40.852,
+            longitude: 14.272,
+            stopID: "STOP:1"
+        )
+        let data = try JSONEncoder().encode([original])
+        defaults.set(data, forKey: SavedPlacesStore.storageKey)
+        let loaded = SavedPlacesStore(defaults: defaults)
+        XCTAssertEqual(loaded.places, [original])
+    }
+
+    @MainActor
+    func testDeleteWaitsForConfirmation() throws {
+        let store = try fixtureStore()
+        let controller = SavedPlacesController(store: SavedPlacesStore(defaults: defaults))
+        controller.placePendingName = RoutePlace.stop(store.stops[1], index: 1)
+        let first = try XCTUnwrap(controller.commitName(entered: "Work", stopID: store.stops[1].id))
+        controller.placePendingName = RoutePlace.stop(store.stops[2], index: 2)
+        let second = try XCTUnwrap(controller.commitName(entered: "Uni", stopID: store.stops[2].id))
+
+        XCTAssertFalse(controller.confirmPendingRemoval())
+        XCTAssertEqual(controller.places.count, 2)
+
+        controller.requestRemoval(ids: [first.id])
+        XCTAssertEqual(controller.pendingRemoval?.title, "Remove Work from saved places?")
+        XCTAssertEqual(controller.places.count, 2)
+
+        controller.cancelPendingRemoval()
+        XCTAssertNil(controller.pendingRemoval)
+        XCTAssertEqual(controller.places.count, 2)
+
+        controller.requestRemoval(ids: [first.id, second.id, "missing"])
+        XCTAssertEqual(controller.pendingRemoval?.title, "Remove 2 places?")
+        XCTAssertTrue(controller.confirmPendingRemoval())
+        XCTAssertTrue(controller.places.isEmpty)
+    }
+
+    @MainActor
+    func testSkipNamingKeepsTheDefaultName() throws {
+        let store = try fixtureStore()
+        let controller = SavedPlacesController(store: SavedPlacesStore(defaults: defaults))
+        controller.placePendingName = RoutePlace.stop(store.stops[2], index: 2)
+        controller.skipNaming(stopID: store.stops[2].id)
+        XCTAssertEqual(controller.places.count, 1)
+        XCTAssertEqual(controller.places.first?.name, store.stops[2].name)
+        XCTAssertNil(controller.placePendingName)
+    }
+
     func testDeepLinkRoundTrip() throws {
         let id = UUID().uuidString
         let url = try XCTUnwrap(SavedPlaceLink.url(for: id))

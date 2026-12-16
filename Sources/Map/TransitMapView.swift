@@ -50,6 +50,12 @@ struct TransitMapView: UIViewRepresentable {
             mapView.pointOfInterestFilter = .excludingAll
             mapView.showsCompass = true
             mapView.isRotateEnabled = false
+            let longPress = UILongPressGestureRecognizer(
+                target: self,
+                action: #selector(handleLongPress(_:))
+            )
+            longPress.minimumPressDuration = 0.45
+            mapView.addGestureRecognizer(longPress)
             mapView.setRegion(
                 MKCoordinateRegion(center: naplesCenter, latitudinalMeters: 5000, longitudinalMeters: 5000),
                 animated: false
@@ -58,7 +64,10 @@ struct TransitMapView: UIViewRepresentable {
             return mapView
         }
 
+        private weak var model: AppModel?
+
         func update(with model: AppModel) {
+            self.model = model
             updatePerson(model)
 
             focusVehicleID = model.focusVehicleID
@@ -343,6 +352,16 @@ struct TransitMapView: UIViewRepresentable {
             region.center = coordinate
             region.span = MKCoordinateSpan(latitudeDelta: 0.006, longitudeDelta: 0.006)
             mapView.setRegion(region, animated: true)
+        }
+
+        @objc private func handleLongPress(_ gesture: UILongPressGestureRecognizer) {
+            guard gesture.state == .began else { return }
+            let point = gesture.location(in: mapView)
+            let coordinate = mapView.convert(point, toCoordinateFrom: mapView)
+            let model = model
+            Task { @MainActor in
+                model?.dropPin(at: coordinate)
+            }
         }
 
         // MARK: - MKMapViewDelegate

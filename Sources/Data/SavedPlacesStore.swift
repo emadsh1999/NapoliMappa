@@ -25,13 +25,21 @@ final class SavedPlacesStore {
     }
 
     @discardableResult
-    func add(_ place: RoutePlace, stopID: String?) -> SavedPlace {
+    func add(_ place: RoutePlace, stopID: String?, enteredName: String? = nil) -> SavedPlace {
         if let existing = places.first(where: {
             $0.matches(stopID: stopID, coordinate: place.coordinate)
         }) {
             return existing
         }
-        let saved = SavedPlace(place: place, stopID: stopID)
+        let fallback = SavedPlaceName.fallback(placeName: place.name, addressLine: place.subtitle)
+        let name = SavedPlaceName.resolved(entered: enteredName ?? "", fallback: fallback)
+        let saved = SavedPlace(
+            name: name,
+            subtitle: place.subtitle,
+            latitude: place.coordinate.latitude,
+            longitude: place.coordinate.longitude,
+            stopID: stopID
+        )
         places.append(saved)
         commit()
         return saved
@@ -54,10 +62,11 @@ final class SavedPlacesStore {
     }
 
     func rename(id: String, to name: String) {
+        guard let index = places.firstIndex(where: { $0.id == id }) else { return }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty,
-              let index = places.firstIndex(where: { $0.id == id }) else { return }
-        places[index].name = trimmed
+        guard !trimmed.isEmpty else { return }
+        let limited = SavedPlaceName.resolved(entered: trimmed, fallback: places[index].name)
+        places[index].name = limited
         commit()
     }
 

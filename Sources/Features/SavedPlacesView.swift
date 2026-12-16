@@ -59,10 +59,11 @@ struct SavedPlacesView: View {
                                 model.moveSavedPlaces(from: source, to: destination)
                             }
                             .onDelete { offsets in
-                                for index in offsets {
-                                    guard model.savedPlaces.indices.contains(index) else { continue }
-                                    model.deleteSavedPlace(id: model.savedPlaces[index].id)
+                                let ids = offsets.compactMap { index -> String? in
+                                    guard model.savedPlaces.indices.contains(index) else { return nil }
+                                    return model.savedPlaces[index].id
                                 }
+                                model.requestDeleteSavedPlaces(ids: ids)
                             }
                         } footer: {
                             Text("Tap a place to get directions. Use Edit to reorder, or swipe to delete.")
@@ -82,6 +83,18 @@ struct SavedPlacesView: View {
                     }
                 }
             }
+            .confirmationDialog(
+                model.pendingSavedPlaceRemoval?.title ?? "Remove saved place?",
+                isPresented: removalBinding,
+                titleVisibility: .visible
+            ) {
+                Button("Remove", role: .destructive) {
+                    model.confirmPendingSavedPlaceRemoval()
+                }
+                Button("Cancel", role: .cancel) {
+                    model.cancelPendingSavedPlaceRemoval()
+                }
+            }
             .alert("Rename saved place", isPresented: renamingBinding) {
                 TextField("Name", text: $renameText)
                 Button("Save") {
@@ -97,6 +110,15 @@ struct SavedPlacesView: View {
                 Text("Use a short name you will recognise on the map.")
             }
         }
+    }
+
+    private var removalBinding: Binding<Bool> {
+        Binding(
+            get: { model.isShowingSavedPlaces && model.pendingSavedPlaceRemoval != nil },
+            set: { isPresented in
+                if !isPresented { model.cancelPendingSavedPlaceRemoval() }
+            }
+        )
     }
 
     private var renamingBinding: Binding<Bool> {
@@ -153,6 +175,62 @@ struct SavedPlacesView: View {
             .accessibilityLabel("Rename \(place.name)")
         }
         .padding(.vertical, 2)
+        .contextMenu {
+            Button("Rename") {
+                renameText = place.name
+                renaming = place
+            }
+            Button("Remove", role: .destructive) {
+                model.requestDeleteSavedPlaces(ids: [place.id])
+            }
+        }
+    }
+}
+
+/// Optional name for a place that is about to be saved. Skip, and Save with
+/// an empty field, both keep the place's own name.
+struct NameSavedPlaceSheet: View {
+    let fallbackName: String
+    let onSave: (String) -> Void
+    let onSkip: () -> Void
+    @State private var name = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Name this place")
+                .font(.title3.weight(.bold))
+            Text("Leave it blank to keep “\(fallbackName)”.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            TextField("Name", text: $name)
+                .textFieldStyle(.roundedBorder)
+                .submitLabel(.done)
+                .onSubmit { onSave(name) }
+
+            HStack(spacing: 8) {
+                ForEach(SavedPlaceName.suggestions, id: \.self) { suggestion in
+                    Button(suggestion) {
+                        name = suggestion
+                    }
+                    .buttonStyle(.bordered)
+                    .frame(minHeight: 44)
+                }
+            }
+
+            HStack(spacing: 12) {
+                Button("Skip") { onSkip() }
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .buttonStyle(.bordered)
+                Button("Save") { onSave(name) }
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(20)
+        .presentationDetents([.height(320)])
+        .presentationDragIndicator(.visible)
     }
 }
 

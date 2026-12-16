@@ -136,12 +136,23 @@ struct DestinationSearchView: View {
                     }
 
                     ForEach(search.suggestions) { suggestion in
-                        Button {
-                            choose(suggestion)
-                        } label: {
-                            suggestionRow(suggestion)
+                        HStack(spacing: 8) {
+                            Button {
+                                choose(suggestion)
+                            } label: {
+                                suggestionRow(suggestion)
+                            }
+                            .buttonStyle(.plain)
+
+                            Button {
+                                save(suggestion)
+                            } label: {
+                                Image(systemName: "bookmark")
+                                    .frame(width: 44, height: 44)
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("Save \(suggestion.title)")
                         }
-                        .buttonStyle(.plain)
                     }
                 }
             }
@@ -182,6 +193,18 @@ struct DestinationSearchView: View {
     private func chooseFirstSuggestion() {
         guard let first = search.suggestions.first else { return }
         choose(first)
+    }
+
+    private func save(_ suggestion: PlaceSuggestion) {
+        guard !isResolving else { return }
+        isResolving = true
+        Task { @MainActor in
+            if let place = await search.resolve(suggestion) {
+                model.selectPlace(place)
+                model.handleBookmark(place)
+            }
+            isResolving = false
+        }
     }
 
     private func choose(_ suggestion: PlaceSuggestion) {

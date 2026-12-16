@@ -47,6 +47,28 @@ struct MapScreen: View {
             .sheet(isPresented: $model.isShowingSettings) {
                 SettingsView(model: model)
             }
+            .sheet(item: placeNameBinding) { place in
+                NameSavedPlaceSheet(
+                    fallbackName: SavedPlaceName.fallback(
+                        placeName: place.name,
+                        addressLine: place.subtitle
+                    ),
+                    onSave: { model.commitPendingPlaceName(entered: $0) },
+                    onSkip: { model.skipPendingPlaceName() }
+                )
+            }
+            .confirmationDialog(
+                model.pendingSavedPlaceRemoval?.title ?? "Remove saved place?",
+                isPresented: savedRemovalBinding,
+                titleVisibility: .visible
+            ) {
+                Button("Remove", role: .destructive) {
+                    model.confirmPendingSavedPlaceRemoval()
+                }
+                Button("Cancel", role: .cancel) {
+                    model.cancelPendingSavedPlaceRemoval()
+                }
+            }
             .onOpenURL { url in
                 model.handleDeepLink(url)
             }
@@ -57,6 +79,22 @@ struct MapScreen: View {
                     }
                 }
             }
+    }
+
+    private var placeNameBinding: Binding<RoutePlace?> {
+        Binding(
+            get: { model.placePendingName },
+            set: { model.placePendingName = $0 }
+        )
+    }
+
+    private var savedRemovalBinding: Binding<Bool> {
+        Binding(
+            get: { !model.isShowingSavedPlaces && model.pendingSavedPlaceRemoval != nil },
+            set: { isPresented in
+                if !isPresented { model.cancelPendingSavedPlaceRemoval() }
+            }
+        )
     }
 
     // MARK: - Header
@@ -237,11 +275,12 @@ struct MapScreen: View {
 
                 if let place = model.searchedPlace {
                     Button {
-                        model.toggleSaved(place)
+                        model.handleBookmark(place)
                     } label: {
                         Image(systemName: model.isSaved(place) ? "bookmark.fill" : "bookmark")
                             .font(.title3)
                             .foregroundStyle(model.isSaved(place) ? Color.accentColor : .secondary)
+                            .frame(width: 44, height: 44)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(model.isSaved(place) ? "Remove saved place" : "Save place")
@@ -253,6 +292,7 @@ struct MapScreen: View {
                     Image(systemName: "xmark.circle.fill")
                         .font(.title3)
                         .foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear destination")
@@ -297,11 +337,12 @@ struct MapScreen: View {
 
                 if let place = model.destinationPlace {
                     Button {
-                        model.toggleSaved(place)
+                        model.handleBookmark(place)
                     } label: {
                         Image(systemName: model.isSaved(place) ? "bookmark.fill" : "bookmark")
                             .font(.title3)
                             .foregroundStyle(model.isSaved(place) ? Color.accentColor : .secondary)
+                            .frame(width: 44, height: 44)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(model.isSaved(place) ? "Remove saved place" : "Save place")
