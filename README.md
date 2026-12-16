@@ -347,8 +347,8 @@ artefacts (several stops packed into a few seconds) are rejected.
 
 The lookup tables (stop → trips, route directions, shapes and a coarse spatial
 grid of stops) are built once when the store loads. The remaining timetable
-walk runs in a detached task off the main actor, so opening the directions
-sheet stays responsive. On three fixed simulator journeys, planning fell
+walk runs on the concurrent executor through a `@concurrent` planner entry
+point, so opening the directions sheet stays responsive. On three fixed simulator journeys, planning fell
 from roughly 850–930 ms to 117–162 ms without changing the results; see
 `REPORT.md` for the measurements.
 
@@ -439,18 +439,20 @@ Sources/
   Models/     Stop, TransitRoute, Trip, Vehicle, TransitMode, DirectionsModels,
               TripProgress (five-phase current-leg model), Live Activity attributes
   Data/       TransitStore (bundled GTFS), TransitFreshness, location, realtime
-  Features/   AppModel, RoutePlanner, RaptorPlanner, SensibleRoutePolicy,
-              WalkingRouter (+ MapKit provider boundary), JourneyOverlayBuilder,
-              DirectionsView, DestinationSearchView, PlaceSearchModel, line
-              picker, trip planner, preference engine, Live Activity builder,
-              trip notification planner
+  Features/   AppModel, PersonalisationService, RoutePlanner, RaptorPlanner,
+              SensibleRoutePolicy, WalkingRouter (+ MapKit provider boundary),
+              JourneyOverlayBuilder, DirectionsView, DestinationSearchView,
+              PlaceSearchModel, line picker, trip planner, preference engine,
+              Live Activity builder, trip notification planner
   Watch/      shared watch payloads + phone WatchConnectivity bridge
 Resources/    Asset catalog, napoli_transit.json, PreferenceModel.mlmodel
-Tests/        Route-policy, freshness and holiday tests + fixture timetable
-scripts/      fetch_feeds.sh, build_transit_data.py, build_preference_model.py
-.github/      Weekly GTFS refresh workflow
+Tests/        XCTest + Swift Testing suites + fixture timetable
+UITests/      Launch-level UI smoke test
+scripts/      fetch_feeds.sh, build_transit_data.py, build_preference_model.py,
+              lint.sh
+.github/      CI and the weekly GTFS refresh workflow
 GTFS/         Downloaded feeds (git-ignored)
-docs/         Screenshots
+docs/         Screenshots and ARCHITECTURE.md
 ```
 
 ## Roadmap
