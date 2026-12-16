@@ -9,9 +9,21 @@ blue location dot, and the avatar gets tired while you wait.
 |---|---|---|
 | ![Journey](docs/shot-journey.png) | ![Car](docs/shot-car.png) | ![Bike](docs/shot-bike.png) |
 
-| Door-to-door itinerary | Destination search | Place card with Directions |
+| Door-to-door itinerary | Search card over the map | Place card with Directions |
 |---|---|---|
-| ![Transit](docs/shot-transit.png) | ![Search](docs/shot-search.png) | ![Place](docs/shot-place.png) |
+| ![Transit](docs/shot-transit.png) | ![Search](docs/shot-r6-step3-light.png) | ![Place](docs/shot-r6-step6-place.png) |
+
+| Station circles | 3D map and glass controls | Italian |
+|---|---|---|
+| ![Stations](docs/shot-r6-step5-light.png) | ![3D map](docs/shot-r6-step4-light-3d.png) | ![Italiano](docs/shot-r6-step7-italian.png) |
+
+| Glass controls, dark | Large Dynamic Type | Split view on iPad |
+|---|---|---|
+| ![Glass dark](docs/shot-r6-step6-dark.png) | ![Large text](docs/shot-r6-step6-large-text.png) | ![iPad](docs/shot-r6-step3-ipad.png) |
+
+| Optional saved-place name | Delete confirmation | Single card with a saved place |
+|---|---|---|
+| ![Name this place](docs/shot-r6-step1-naming-light.png) | ![Delete confirmation](docs/shot-r6-step1-delete-confirm-light.png) | ![Saved chip](docs/shot-r6-step3-idle-saved-light.png) |
 
 | Destination offers | Ride mode | Waiting (tired) |
 |---|---|---|
@@ -22,17 +34,57 @@ blue location dot, and the avatar gets tired while you wait.
 - **Real ANM + EAV data** — 2,437 stops, 122 routes, 22,921 trips (weekday,
   Saturday and Sunday profiles), preprocessed into an 8.2 MB bundle limited to
   the comune di Napoli and the Phlegraean corridor.
-- **Destination search** — type any address, POI or stop in Naples. Results come
-  from MapKit's local search biased to Naples; matching stop names from the
-  bundled feed are appended as secondary results. Picking a result pins it on
-  the map and shows a place card with one **Directions** button, like a normal
-  map app.
-- **Saved places** — bookmark a searched stop or address from the place card,
-  then rename, reorder or delete it from the saved-places sheet. Saved places
-  appear as chips on the map and route through the normal directions flow.
-  They are stored as JSON in App Group `group.com.emad.howtogo`, so widgets can
-  read the same list. The watch receives it over `WatchConnectivity`. The
-  `howtogo://route?saved=<id>` deep link opens directions to a saved place.
+- **One search card over the map** — a single bottom sheet (a side panel on
+  iPad and in landscape) replaces the old separate search and destination
+  sheets. At rest it shows saved-place chips, an **Add** chip and the Saved
+  list with **Edit** plus **Recent** searches; typing expands the sheet to show
+  MapKit results and stop matches from the bundled feed. Choosing a result or a
+  journey keeps the place card / directions UI inside the same sheet, and the
+  map stays interactive behind the medium detent. The map screen has exactly
+  one search field.
+- **Optional saved-place names** — tapping the bookmark on a search result or
+  place card offers a short naming sheet with **Home / Work / Uni** chips,
+  **Save** and **Skip**. Skipping or leaving the field empty keeps the place's
+  own name or address; entered names are trimmed and capped at 40 characters.
+  Saved places can be renamed, reordered, and removed from the Saved list or
+  place card. Every delete asks for confirmation first; deleting a batch asks
+  once (**Remove N places?**). They stay in App Group
+  `group.com.emad.howtogo` as JSON, so widgets read the same list, the watch
+  receives it over `WatchConnectivity`, and `howtogo://route?saved=<id>` still
+  opens directions to a saved place.
+- **Recent searches (72 hours)** — up to 30 recent destinations are kept newest
+  first on this iPhone only, outside the App Group so widgets and the watch
+  never see them. Searching an existing entry updates its date instead of
+  duplicating it; entries older than 72 hours are purged at launch, on read and
+  when the app returns to the foreground. The search card shows a **Recent**
+  section with relative age, swipe-to-delete and **Clear** with confirmation.
+  Settings explains the retention and **Delete my history** removes them too.
+- **2D/3D map controls and layers** — the top-right controls toggle between a
+  flat 2D map and a pitched (~60°) 3D map, pick Standard / Hybrid / Satellite,
+  recenter and open Saved/Settings. The choice is remembered across launches.
+  Rotate and tilt gestures are enabled; a custom compass resets north and the
+  built-in one is hidden. Journey fitting and trip-following keep working in
+  both modes.
+- **Station circles and line stops** — rail-like stations are drawn as white
+  circles with a coloured ring (segmented for multi-line interchanges, neutral
+  if no usable colour), with a mode icon for key stations, clustering and zoom
+  thresholds for labels. All rail-like stations and faint rail lines stay
+  visible. Picking a bus line shows all of its stops: boarding and alighting
+  stops large, stops in the current segment medium, the rest faded. Journey
+  legs colour their stops like the leg and label transfer walks. The map diffs
+  stops by visible region and does not rebuild annotations on the 15-second
+  vehicle poll.
+- **Liquid Glass with a material fallback (iOS 17+)** — on iOS 26 the custom
+  floating map controls, banners, place-card buttons and iPad side panel use
+  Liquid Glass (`glassEffect`, `GlassEffectContainer`, `.buttonStyle(.glass)`
+  / `.glassProminent`); on iOS 17–25 the same surfaces fall back to
+  `.ultraThinMaterial` with the same outline. Native sheets and toolbars keep
+  their own chrome, glass is never layered on glass, and Reduce Transparency
+  switches to an opaque fill while Increase Contrast strengthens outlines.
+- **English and Italian** — user-facing strings live in
+  `Resources/Localizable.xcstrings`; Round 6 additions (search card, naming,
+  deletion, recents, map controls, station labels, Settings notes) are
+  translated to Italian, with formatted strings using positional arguments.
 - **Home-screen widgets** — the small widget shows a MapKit snapshot with the
   nearest saved place; the medium widget adds up to three saved-place buttons
   that deep-link into directions. Widgets render only the app's last-known
@@ -121,7 +173,22 @@ blue location dot, and the avatar gets tired while you wait.
   providers, the five-phase multi-leg `TripProgress` state machine (GPS jitter,
   hysteresis and late buses), journey overlays, all-mode Live Activity payloads,
   per-leg notification plans, the watch payload and the Live Activity target
-  wiring.
+  wiring. Round 6 adds XCTest for recent searches (72-hour boundary, dedupe,
+  cap, persistence, Delete my history) and optional saved-place names /
+  confirmed deletion, plus Swift Testing for map-camera logic, station/stop
+  selection, view models and Italian localisation. The UI
+  tests launch the app, check the single search card, save a place with Skip
+  and confirm a delete.
+
+## Localisation
+
+The app is localised in English and Italian through
+`Resources/Localizable.xcstrings`. The Xcode project is generated with
+`SWIFT_EMIT_LOC_STRINGS: YES`, so `String(localized:)`, `LocalizedStringResource`
+and SwiftUI text literals are extracted into the string catalog. Formatted
+strings use positional arguments so Italian word order stays natural. The UI
+follows the device language; changing the simulator language is enough to see
+the Italian strings.
 
 ## Run it
 
@@ -198,9 +265,12 @@ xcrun simctl launch booted com.EmadShakerTamrin.HowToGo
 | `DEMO_TIRED=1` | Start in the tired waiting state |
 | `DEMO_RIDING=1` | Board the nearest vehicle on launch |
 | `DEMO_BOARD=1` | Board as soon as a vehicle appears (works with async live data) |
-| `DEMO_PICKER=1` / `DEMO_PLANNER=1` | Open the line picker / legacy destination sheet |
-| `DEMO_SEARCH=1` | Open the destination search sheet |
-| `DEMO_QUERY=Garibaldi` | Pre-fill the search field (with `DEMO_SEARCH`) |
+| `DEMO_PICKER=1` / `DEMO_PLANNER=1` | Open the line picker / open the search card (legacy alias) |
+| `DEMO_SEARCH=1` | Open the search card with the keyboard focused |
+| `DEMO_QUERY=Garibaldi` | Pre-fill the search field |
+| `DEMO_RESET_SAVED_PLACES=1` | Clear saved places at launch (UI-test/screenshot setup) |
+| `DEMO_REDUCE_TRANSPARENCY=1` | Force the opaque Reduce Transparency surface |
+| `DEMO_GLASS_FALLBACK=1` | Force the pre-iOS-26 material path on a newer simulator |
 | `DEMO_PLACE=Garibaldi` | Pin the first matching place and show its place card |
 | `DEMO_PREVIEW=1` | Render the SwiftUI preview state (fixed noon + simulated buses) |
 | `DEMO_TIME=08:00` | Plan as if it were this time today |
@@ -434,20 +504,30 @@ between otherwise similar options, but changing lines is penalised.
 ```
 WatchApp/     watchOS SwiftUI companion (trip + saved places)
 Sources/
-  App/        App entry, MapScreen, route-colour palette
-  Map/        MKMapView wrapper, person/vehicle/stop annotations, route overlays
+  App/        App entry, MapScreen, MapCardView (single search/directions
+              sheet), SearchViewModel, SavedPlacesViewModel, MapControlsModel,
+              GlassBackground (Liquid Glass + material fallback), route colours
+  Map/        MKMapView wrapper, person/vehicle annotations, station circles and
+              clustering (StationLayout, StopPlan, StationAnnotationView),
+              MapCameraHelper, route overlays and cased polyline renderer
   Models/     Stop, TransitRoute, Trip, Vehicle, TransitMode, DirectionsModels,
-              TripProgress (five-phase current-leg model), Live Activity attributes
-  Data/       TransitStore (bundled GTFS), TransitFreshness, location, realtime
-  Features/   AppModel, PersonalisationService, RoutePlanner, RaptorPlanner,
-              SensibleRoutePolicy, WalkingRouter (+ MapKit provider boundary),
-              JourneyOverlayBuilder, DirectionsView, DestinationSearchView,
-              PlaceSearchModel, line picker, trip planner, preference engine,
-              Live Activity builder, trip notification planner
+              RecentSearch, SavedPlace, TripProgress (current-leg model),
+              Live Activity attributes
+  Data/       TransitStore (bundled GTFS), TransitFreshness, RecentSearchesStore
+              (app container, 72 h), SavedPlacesStore (App Group), location,
+              realtime
+  Features/   AppModel (orchestrator), PersonalisationService, RoutePlanner,
+              RaptorPlanner, SensibleRoutePolicy, WalkingRouter (+ MapKit
+              provider boundary), JourneyOverlayBuilder, DirectionsView,
+              OffersView, SavedPlacesView, SavedPlacesController,
+              SavedPlaceNaming, SettingsView, PlaceSearchModel, LinePickerView,
+              preference engine, Live Activity builder, trip notification planner
   Watch/      shared watch payloads + phone WatchConnectivity bridge
-Resources/    Asset catalog, napoli_transit.json, PreferenceModel.mlmodel
+Resources/    Asset catalog, Localizable.xcstrings (EN + IT), napoli_transit.json,
+              PreferenceModel.mlmodel
 Tests/        XCTest + Swift Testing suites + fixture timetable
-UITests/      Launch-level UI smoke test
+UITests/      Launch-level UI tests (single search card, save with Skip, delete
+              confirmation)
 scripts/      fetch_feeds.sh, build_transit_data.py, build_preference_model.py,
               lint.sh
 .github/      CI and the weekly GTFS refresh workflow
@@ -485,6 +565,14 @@ docs/         Screenshots and ARCHITECTURE.md
 - [x] Real MapKit walking geometry for every access, transfer and egress walk
 - [x] Current-leg `TripProgress` model with auto-advance and manual focus
 - [x] Live Activity and per-leg reminders for buses, metro, rail, tram and funicular
+- [x] Optional saved-place names and confirmation before deleting saved places
+- [x] 72-hour recent searches (max 30, dedupe, swipe delete, Clear)
+- [x] Single map search card with detents, saved chips and iPad side panel
+- [x] 2D/3D toggle, map layers, custom compass and remembered camera mode
+- [x] Station circles, clustered rail stations and bus-line stop highlighting
+- [x] Liquid Glass on custom floating controls with an iOS 17 material fallback
+- [x] Search, saved-place and map-control view models injected via environment
+- [x] Italian translations for Round 6 strings and localisation tests
 - [ ] Turn-by-turn guidance and voice prompts
 - [ ] Service alerts and vehicle occupancy from the live feed
 - [ ] EAV bus realtime (no public BusOne feed today)
