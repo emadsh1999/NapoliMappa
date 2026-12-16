@@ -51,6 +51,17 @@
                ReferencedContainer = "container:HowToGo.xcodeproj">
             </BuildableReference>
          </TestableReference>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "834F80C68CB82D3B4ACDE1F1"
+               BuildableName = "HowToGoUITests.xctest"
+               BlueprintName = "HowToGoUITests"
+               ReferencedContainer = "container:HowToGo.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
       </Testables>
       <CommandLineArguments>
       </CommandLineArguments>

@@ -288,7 +288,7 @@ enum JourneyPlanner {
                     for (position, stopIndex) in direction.stopIndices.enumerated() where position < candidate.position {
                         guard let stop = store.stop(at: stopIndex) else { continue }
                         let d = distance(from: stop.coordinate, to: origin)
-                        if boarding == nil || d < boarding!.distance {
+                        if boarding.map({ d < $0.distance }) ?? true {
                             boarding = (stopIndex, d)
                         }
                     }
@@ -330,7 +330,7 @@ enum JourneyPlanner {
                         stopCount: destinationPositionInTrip - boardingPosition
                     )
 
-                    if bestOption == nil || totalMinutes < bestOption!.total {
+                    if bestOption.map({ totalMinutes < $0.total }) ?? true {
                         bestOption = (offer, totalMinutes)
                     }
                 }

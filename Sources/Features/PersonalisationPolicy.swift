@@ -193,7 +193,7 @@ struct PersonalisationPolicy {
 
         if canReorder, let habit, mode(of: suggested) == habit {
             let streak = habitStreak(decisions, mode: habit)
-            let due = realDecisions.count > 0
+            let due = !realDecisions.isEmpty
                 && realDecisions.count % explorationEveryDecisions == 0
                 && streak >= explorationAfterHabitStreak
             if due {

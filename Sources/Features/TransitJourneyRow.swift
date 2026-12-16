@@ -241,7 +241,7 @@ struct TransitItinerary: View {
                 if leg.kind == .ride {
                     HStack(spacing: 6) {
                         routeBadge(leg)
-                        Text(leg.headsign?.isEmpty == false ? "toward \(leg.headsign!)" : leg.title)
+                        Text(headsignText(for: leg))
                             .font(.caption.weight(.medium))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -336,6 +336,11 @@ struct TransitItinerary: View {
         case .trolleybus: return "bus.doubledecker.fill"
         default: return "bus.fill"
         }
+    }
+
+    private func headsignText(for leg: TransitJourneyLeg) -> String {
+        guard let headsign = leg.headsign, !headsign.isEmpty else { return leg.title }
+        return "toward \(headsign)"
     }
 
     private func iconColor(for leg: TransitJourneyLeg) -> Color {

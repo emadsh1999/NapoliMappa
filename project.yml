@@ -105,6 +105,20 @@ targets:
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"
 
+  HowToGoUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: HowToGo
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.EmadShakerTamrin.HowToGo.uitests
+        DEVELOPMENT_TEAM: CX3KTQP74T
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: HowToGo
+
   HowToGoTests:
     type: bundle.unit-test
     platform: iOS
@@ -141,3 +155,4 @@ schemes:
       gatherCoverageData: false
       targets:
         - HowToGoTests
+        - HowToGoUITests

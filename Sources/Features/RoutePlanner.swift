@@ -333,7 +333,7 @@ enum TransitJourneyPlanner {
                         )
                         guard totalMinutes <= maxTotalMinutes else { continue }
 
-                        if bestPick == nil || totalMinutes < bestPick!.minutes {
+                        if bestPick.map({ totalMinutes < $0.minutes }) ?? true {
                             bestPick = (boarding, ride, totalMinutes)
                         }
                     }
@@ -404,7 +404,7 @@ enum TransitJourneyPlanner {
                         transfers: []
                     )
 
-                    if bestOption == nil || totalMinutes < bestOption!.minutes {
+                    if bestOption.map({ totalMinutes < $0.minutes }) ?? true {
                         bestOption = (journey, totalMinutes)
                     }
                 }
@@ -532,7 +532,7 @@ enum TransitJourneyPlanner {
                             mask: mask,
                             maxWait: maxWaitMinutes * 60
                         ) else { continue }
-                        if firstPick == nil || ride.alighting.arrival < firstPick!.ride.alighting.arrival {
+                        if firstPick.map({ ride.alighting.arrival < $0.ride.alighting.arrival }) ?? true {
                             firstPick = (board, ride)
                         }
                     }
@@ -552,7 +552,7 @@ enum TransitJourneyPlanner {
                             mask: mask,
                             maxWait: maxWaitMinutes * 60
                         ) else { continue }
-                        if secondPick == nil || ride.alighting.arrival < secondPick!.ride.alighting.arrival {
+                        if secondPick.map({ ride.alighting.arrival < $0.ride.alighting.arrival }) ?? true {
                             secondPick = (alight, ride)
                         }
                     }

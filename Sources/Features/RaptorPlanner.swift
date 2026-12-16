@@ -85,7 +85,7 @@ enum RaptorPlanner {
                 rides: 0,
                 predecessor: .origin(distance: distance, minutes: minutes)
             )
-            if ready[stopIndex] == nil || arrival < ready[stopIndex]!.arrival {
+            if ready[stopIndex].map({ arrival < $0.arrival }) ?? true {
                 ready[stopIndex] = label
             }
         }
@@ -126,8 +126,7 @@ enum RaptorPlanner {
                         let boardTime = trip.stops[boardPosition].arrival
                         let stopGap = position - boardPosition
                         if entry.arrival - boardTime >= 20 * stopGap,
-                           arrived[entry.stopIndex] == nil
-                            || entry.arrival < arrived[entry.stopIndex]!.arrival {
+                           arrived[entry.stopIndex].map({ entry.arrival < $0.arrival }) ?? true {
                             arrived[entry.stopIndex] = Label(
                                 stopIndex: entry.stopIndex,
                                 arrival: entry.arrival,
@@ -180,7 +179,7 @@ enum RaptorPlanner {
                 let readyArrival = label.arrival + TransitJourneyPlanner.transferBuffer
                 guard readyArrival <= latestArrival else { continue }
 
-                if next[stopIndex] == nil || readyArrival < next[stopIndex]!.arrival {
+                if next[stopIndex].map({ readyArrival < $0.arrival }) ?? true {
                     next[stopIndex] = Label(
                         stopIndex: stopIndex,
                         arrival: readyArrival,
@@ -197,7 +196,7 @@ enum RaptorPlanner {
                     let minutes = TransitJourneyPlanner.walkingMinutes(neighbour.distance)
                     let arrival = readyArrival + minutes * 60
                     guard arrival <= latestArrival else { continue }
-                    if next[neighbour.index] == nil || arrival < next[neighbour.index]!.arrival {
+                    if next[neighbour.index].map({ arrival < $0.arrival }) ?? true {
                         next[neighbour.index] = Label(
                             stopIndex: neighbour.index,
                             arrival: arrival,

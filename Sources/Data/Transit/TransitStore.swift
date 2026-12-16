@@ -327,7 +327,7 @@ final class TransitStore: @unchecked Sendable {
         var best: (index: Int, distance: CLLocationDistance)?
         for (index, stop) in stops.enumerated() {
             let distance = target.distance(from: CLLocation(latitude: stop.latitude, longitude: stop.longitude))
-            if best == nil || distance < best!.distance {
+            if best.map({ distance < $0.distance }) ?? true {
                 best = (index, distance)
             }
         }
@@ -520,7 +520,7 @@ final class TransitStore: @unchecked Sendable {
         for trip in trips(routeIndex: routeIndex, direction: direction) where trip.dayMask & mask != 0 {
             guard let entry = trip.stops.first(where: { $0.stopIndex == stopIndex }),
                   entry.arrival >= seconds else { continue }
-            if best == nil || entry.arrival < best!.1 {
+            if best.map({ entry.arrival < $0.1 }) ?? true {
                 best = (trip, entry.arrival)
             }
         }
@@ -557,7 +557,7 @@ final class TransitStore: @unchecked Sendable {
             let stopGap = alightingPosition - boardingPosition
             guard alighting.arrival - boarding.arrival >= 20 * stopGap else { continue }
 
-            if best == nil || boarding.arrival < best!.boarding.arrival {
+            if best.map({ boarding.arrival < $0.boarding.arrival }) ?? true {
                 best = ScheduledRide(
                     trip: trip,
                     boarding: boarding,

@@ -302,8 +302,10 @@ actor WalkingRouter {
         let straightLine = distance(origin, destination)
         guard straightLine >= 20 else { return false }
 
-        guard distance(coordinates.first!, origin) <= 150,
-              distance(coordinates.last!, destination) <= 150 else { return false }
+        guard let first = coordinates.first,
+              let last = coordinates.last,
+              distance(first, origin) <= 150,
+              distance(last, destination) <= 150 else { return false }
 
         let pathLength = polylineLength(coordinates)
         // A walking route can double back, but three times the straight line

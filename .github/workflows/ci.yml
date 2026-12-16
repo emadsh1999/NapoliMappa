@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: macos-15
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Install tools
+        run: brew install xcodegen swiftlint
+
+      - name: Generate the Xcode project
+        run: xcodegen generate
+
+      - name: Lint
+        run: ./scripts/lint.sh
+
+      - name: Unit and UI tests
+        run: |
+          DEVICE_ID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          print(next(d["udid"] for runtime in devices.values() for d in runtime if "iPhone" in d["name"]))
+          ')
+          xcodebuild \
+            -project HowToGo.xcodeproj \
+            -scheme HowToGo \
+            -destination "platform=iOS Simulator,id=${DEVICE_ID}" \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            test
+
+      - name: Build the watch app
+        run: |
+          xcodebuild \
+            -project HowToGo.xcodeproj \
+            -scheme HowToGoWatch \
+            -destination 'generic/platform=watchOS Simulator' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            build
