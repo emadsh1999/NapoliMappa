@@ -29,4 +29,42 @@ final class MapSmokeUITests: XCTestCase {
             "there should only be one search control"
         )
     }
+
+    func testSaveWithSkipThenDeleteConfirmation() {
+        let app = XCUIApplication()
+        app.launchEnvironment["SKIP_LOCATION"] = "1"
+        // Start from an empty saved-place list so the naming sheet is shown.
+        app.launchEnvironment["DEMO_RESET_SAVED_PLACES"] = "1"
+        app.launch()
+
+        let searchField = app.textFields["Search places or addresses"].firstMatch
+        XCTAssertTrue(searchField.waitForExistence(timeout: 20))
+        searchField.tap()
+        searchField.typeText("Dante")
+
+        let saveSuggestion = app.buttons
+            .matching(NSPredicate(format: "label BEGINSWITH 'Save DANTE'"))
+            .firstMatch
+        XCTAssertTrue(saveSuggestion.waitForExistence(timeout: 10))
+        saveSuggestion.tap()
+
+        let skip = app.buttons["Skip"].firstMatch
+        XCTAssertTrue(skip.waitForExistence(timeout: 10), "saving should offer the optional name sheet")
+        skip.tap()
+
+        let removeSaved = app.buttons["Remove saved place"].firstMatch
+        XCTAssertTrue(removeSaved.waitForExistence(timeout: 10), "skipping should save the place with its default name")
+        removeSaved.tap()
+
+        let confirmation = app.staticTexts
+            .matching(NSPredicate(format: "label CONTAINS 'from saved places?'"))
+            .firstMatch
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 10), "deleting a saved place should ask first")
+        let remove = app.buttons["Remove"].firstMatch
+        XCTAssertTrue(remove.waitForExistence(timeout: 5))
+        remove.tap()
+
+        let savePlace = app.buttons["Save place"].firstMatch
+        XCTAssertTrue(savePlace.waitForExistence(timeout: 10), "confirming should remove the saved place")
+    }
 }

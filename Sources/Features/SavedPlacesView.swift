@@ -2,7 +2,8 @@ import SwiftUI
 
 /// Full saved-place management: route, rename, reorder and delete.
 struct SavedPlacesView: View {
-    @Bindable var model: AppModel
+    var model: AppModel
+    @Environment(SavedPlacesViewModel.self) private var savedPlacesModel
     @Environment(\.dismiss) private var dismiss
     @State private var renaming: SavedPlace?
     @State private var renameText = ""
@@ -10,7 +11,7 @@ struct SavedPlacesView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if model.savedPlaces.isEmpty {
+                if savedPlacesModel.places.isEmpty {
                     ContentUnavailableView(
                         "No saved places",
                         systemImage: "bookmark",
@@ -19,18 +20,18 @@ struct SavedPlacesView: View {
                 } else {
                     List {
                         Section {
-                            ForEach(model.savedPlaces) { place in
+                            ForEach(savedPlacesModel.places) { place in
                                 row(place)
                             }
                             .onMove { source, destination in
-                                model.moveSavedPlaces(from: source, to: destination)
+                                savedPlacesModel.move(from: source, to: destination)
                             }
                             .onDelete { offsets in
                                 let ids = offsets.compactMap { index -> String? in
-                                    guard model.savedPlaces.indices.contains(index) else { return nil }
-                                    return model.savedPlaces[index].id
+                                    guard savedPlacesModel.places.indices.contains(index) else { return nil }
+                                    return savedPlacesModel.places[index].id
                                 }
-                                model.requestDeleteSavedPlaces(ids: ids)
+                                savedPlacesModel.requestRemoval(ids: ids)
                             }
                         } footer: {
                             Text("Tap a place to get directions. Use Edit to reorder, or swipe to delete.")
@@ -45,28 +46,28 @@ struct SavedPlacesView: View {
                     Button("Done") { dismiss() }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    if !model.savedPlaces.isEmpty {
+                    if !savedPlacesModel.places.isEmpty {
                         EditButton()
                     }
                 }
             }
             .confirmationDialog(
-                model.pendingSavedPlaceRemoval?.title ?? "Remove saved place?",
+                savedPlacesModel.pendingRemoval?.title ?? String(localized: "Remove saved place?"),
                 isPresented: removalBinding,
                 titleVisibility: .visible
             ) {
                 Button("Remove", role: .destructive) {
-                    model.confirmPendingSavedPlaceRemoval()
+                    savedPlacesModel.confirmPendingRemoval()
                 }
                 Button("Cancel", role: .cancel) {
-                    model.cancelPendingSavedPlaceRemoval()
+                    savedPlacesModel.cancelPendingRemoval()
                 }
             }
             .alert("Rename saved place", isPresented: renamingBinding) {
                 TextField("Name", text: $renameText)
                 Button("Save") {
                     if let renaming {
-                        model.renameSavedPlace(id: renaming.id, to: renameText)
+                        savedPlacesModel.rename(id: renaming.id, to: renameText)
                     }
                     renaming = nil
                 }
@@ -81,9 +82,9 @@ struct SavedPlacesView: View {
 
     private var removalBinding: Binding<Bool> {
         Binding(
-            get: { model.isShowingSavedPlaces && model.pendingSavedPlaceRemoval != nil },
+            get: { savedPlacesModel.isShowingList && savedPlacesModel.pendingRemoval != nil },
             set: { isPresented in
-                if !isPresented { model.cancelPendingSavedPlaceRemoval() }
+                if !isPresented { savedPlacesModel.cancelPendingRemoval() }
             }
         )
     }
@@ -148,7 +149,7 @@ struct SavedPlacesView: View {
                 renaming = place
             }
             Button("Remove", role: .destructive) {
-                model.requestDeleteSavedPlaces(ids: [place.id])
+                savedPlacesModel.requestRemoval(ids: [place.id])
             }
         }
     }
@@ -202,5 +203,7 @@ struct NameSavedPlaceSheet: View {
 }
 
 #Preview("Saved places") {
-    SavedPlacesView(model: AppModel(preview: true))
+    let model = AppModel(preview: true)
+    SavedPlacesView(model: model)
+        .environment(model.savedPlacesModel)
 }

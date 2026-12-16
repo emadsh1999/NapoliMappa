@@ -10,10 +10,8 @@ struct MapCardView: View {
     @Binding var selectedDetent: PresentationDetent
     let isSideSheet: Bool
 
-    @State private var search: PlaceSearchModel
-    @State private var query = ""
-    @State private var isResolving = false
-    @State private var resolveFailed = false
+    @Environment(SearchViewModel.self) private var searchModel
+    @Environment(SavedPlacesViewModel.self) private var savedPlacesModel
     @State private var showClearRecentsConfirmation = false
     @State private var showDebugOffers = ProcessInfo.processInfo.environment["DEMO_OFFERS"] == "1"
     @State private var savedEditMode: EditMode = .inactive
@@ -26,8 +24,6 @@ struct MapCardView: View {
         _model = Bindable(wrappedValue: model)
         _selectedDetent = selectedDetent
         self.isSideSheet = isSideSheet
-        _search = State(initialValue: PlaceSearchModel(store: model.store))
-        _query = State(initialValue: ProcessInfo.processInfo.environment["DEMO_QUERY"] ?? "")
     }
 
     private enum Mode {
@@ -39,7 +35,7 @@ struct MapCardView: View {
     }
 
     private var mode: Mode {
-        if model.isShowingSearch { return .search }
+        if searchModel.isShowingSearch { return .search }
         if model.destinationPlace != nil {
             return model.isShowingDirections ? .directions : .destinationSummary
         }
@@ -49,7 +45,21 @@ struct MapCardView: View {
     }
 
     private var trimmedQuery: String {
-        query.trimmingCharacters(in: .whitespacesAndNewlines)
+        searchModel.trimmedQuery
+    }
+
+    private var queryBinding: Binding<String> {
+        Binding(
+            get: { searchModel.query },
+            set: { searchModel.query = $0 }
+        )
+    }
+
+    private var savedListBinding: Binding<Bool> {
+        Binding(
+            get: { savedPlacesModel.isShowingList },
+            set: { savedPlacesModel.isShowingList = $0 }
+        )
     }
 
     var body: some View {
@@ -72,7 +82,7 @@ struct MapCardView: View {
         .sheet(isPresented: $model.isShowingPicker) {
             LinePickerView(model: model, store: model.store)
         }
-        .sheet(isPresented: $model.isShowingSavedPlaces) {
+        .sheet(isPresented: savedListBinding) {
             SavedPlacesView(model: model)
         }
         .sheet(isPresented: $model.isShowingSettings) {
@@ -84,8 +94,8 @@ struct MapCardView: View {
                     placeName: place.name,
                     addressLine: place.subtitle
                 ),
-                onSave: { model.commitPendingPlaceName(entered: $0) },
-                onSkip: { model.skipPendingPlaceName() }
+                onSave: { savedPlacesModel.commitPendingName(entered: $0) },
+                onSkip: { savedPlacesModel.skipPendingName() }
             )
         }
         .sheet(isPresented: $showDebugOffers) {
@@ -96,22 +106,22 @@ struct MapCardView: View {
             }
         }
         .confirmationDialog(
-            model.pendingSavedPlaceRemoval?.title ?? "Remove saved place?",
+            savedPlacesModel.pendingRemoval?.title ?? String(localized: "Remove saved place?"),
             isPresented: savedRemovalBinding,
             titleVisibility: .visible
         ) {
             Button("Remove", role: .destructive) {
-                model.confirmPendingSavedPlaceRemoval()
+                savedPlacesModel.confirmPendingRemoval()
             }
             Button("Cancel", role: .cancel) {
-                model.cancelPendingSavedPlaceRemoval()
+                savedPlacesModel.cancelPendingRemoval()
             }
         }
         .alert("Rename saved place", isPresented: renamingBinding) {
             TextField("Name", text: $renameText)
             Button("Save") {
                 if let renaming {
-                    model.renameSavedPlace(id: renaming.id, to: renameText)
+                    savedPlacesModel.rename(id: renaming.id, to: renameText)
                 }
                 renaming = nil
             }
@@ -122,30 +132,29 @@ struct MapCardView: View {
             Text("Use a short name you will recognise on the map.")
         }
         .onAppear {
-            model.refreshRecentSearches()
-            if !query.isEmpty {
-                search.update(query: query, near: model.userCoordinate)
+            searchModel.refreshRecents()
+            if !searchModel.query.isEmpty {
+                searchModel.updateSuggestions(near: model.userCoordinate)
             }
             if model.isShowingDirections {
                 setDetent(.large)
-            } else if model.isShowingSearch {
+            } else if searchModel.isShowingSearch {
                 focusSearch(after: 350)
             }
         }
-        .onChange(of: query) { _, newValue in
-            resolveFailed = false
-            search.update(query: newValue, near: model.userCoordinate)
+        .onChange(of: searchModel.query) { _, newValue in
+            searchModel.resolveFailed = false
+            searchModel.updateSuggestions(near: model.userCoordinate)
             if newValue.trimmingCharacters(in: .whitespacesAndNewlines).count >= 2 {
                 setDetent(.large)
             }
         }
-        .onChange(of: model.isShowingSearch) { _, isShowing in
+        .onChange(of: searchModel.isShowingSearch) { _, isShowing in
             if isShowing {
                 setDetent(.large)
                 focusSearch(after: 350)
-            } else if !query.isEmpty {
-                query = ""
-                search.update(query: "", near: model.userCoordinate)
+            } else if !searchModel.query.isEmpty {
+                searchModel.resetQuery(near: model.userCoordinate)
                 searchFocused = false
             }
         }
@@ -162,16 +171,16 @@ struct MapCardView: View {
 
     private var placeNameBinding: Binding<RoutePlace?> {
         Binding(
-            get: { model.placePendingName },
-            set: { model.placePendingName = $0 }
+            get: { savedPlacesModel.placePendingName },
+            set: { savedPlacesModel.placePendingName = $0 }
         )
     }
 
     private var savedRemovalBinding: Binding<Bool> {
         Binding(
-            get: { !model.isShowingSavedPlaces && model.pendingSavedPlaceRemoval != nil },
+            get: { !savedPlacesModel.isShowingList && savedPlacesModel.pendingRemoval != nil },
             set: { isPresented in
-                if !isPresented { model.cancelPendingSavedPlaceRemoval() }
+                if !isPresented { savedPlacesModel.cancelPendingRemoval() }
             }
         )
     }
@@ -208,16 +217,13 @@ struct MapCardView: View {
     }
 
     private func resetSearch() {
-        query = ""
-        search.update(query: "", near: model.userCoordinate)
+        searchModel.resetQuery(near: model.userCoordinate)
     }
 
     private func cancelSearch() {
         resetSearch()
-        isResolving = false
-        resolveFailed = false
         searchFocused = false
-        model.closeSearch()
+        searchModel.close()
         setDetent(.medium)
     }
 
@@ -240,7 +246,7 @@ struct MapCardView: View {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(.secondary)
 
-                TextField("Search places or addresses", text: $query)
+                TextField("Search places or addresses", text: queryBinding)
                     .textInputAutocapitalization(.words)
                     .autocorrectionDisabled()
                     .submitLabel(.search)
@@ -248,9 +254,9 @@ struct MapCardView: View {
                     .onSubmit { chooseFirstSuggestion() }
                     .padding(.vertical, 8)
 
-                if !query.isEmpty {
+                if !searchModel.query.isEmpty {
                     Button {
-                        query = ""
+                        searchModel.query = ""
                         searchFocused = true
                     } label: {
                         Image(systemName: "xmark.circle.fill")
@@ -262,13 +268,13 @@ struct MapCardView: View {
                 }
             }
             .padding(.leading, 14)
-            .padding(.trailing, query.isEmpty ? 14 : 0)
+            .padding(.trailing, searchModel.query.isEmpty ? 14 : 0)
             .background(
                 Color(.secondarySystemBackground),
                 in: RoundedRectangle(cornerRadius: 14, style: .continuous)
             )
 
-            if searchFocused || !query.isEmpty || model.isShowingSearch {
+            if searchFocused || !searchModel.query.isEmpty || searchModel.isShowingSearch {
                 Button("Cancel") {
                     cancelSearch()
                 }
@@ -286,7 +292,7 @@ struct MapCardView: View {
             Section {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .top, spacing: 14) {
-                        ForEach(model.savedPlaces) { place in
+                        ForEach(savedPlacesModel.places) { place in
                             Button {
                                 chooseSavedPlace(place)
                             } label: {
@@ -311,7 +317,7 @@ struct MapCardView: View {
                 .listRowSeparator(.hidden)
             }
 
-            if model.savedPlaces.isEmpty && model.recentSearchItems.isEmpty {
+            if savedPlacesModel.places.isEmpty && searchModel.recentItems.isEmpty {
                 Section {
                     Text("Search for a street, landmark, station or neighbourhood in Naples.")
                         .font(.subheadline)
@@ -319,20 +325,20 @@ struct MapCardView: View {
                 }
             }
 
-            if !model.savedPlaces.isEmpty {
+            if !savedPlacesModel.places.isEmpty {
                 Section {
-                    ForEach(model.savedPlaces) { place in
+                    ForEach(savedPlacesModel.places) { place in
                         savedRow(place)
                     }
                     .onMove { source, destination in
-                        model.moveSavedPlaces(from: source, to: destination)
+                        savedPlacesModel.move(from: source, to: destination)
                     }
                     .onDelete { offsets in
                         let ids = offsets.compactMap { index -> String? in
-                            guard model.savedPlaces.indices.contains(index) else { return nil }
-                            return model.savedPlaces[index].id
+                            guard savedPlacesModel.places.indices.contains(index) else { return nil }
+                            return savedPlacesModel.places[index].id
                         }
-                        model.requestDeleteSavedPlaces(ids: ids)
+                        savedPlacesModel.requestRemoval(ids: ids)
                     }
                 } header: {
                     HStack {
@@ -350,9 +356,9 @@ struct MapCardView: View {
                 }
             }
 
-            if !model.recentSearchItems.isEmpty {
+            if !searchModel.recentItems.isEmpty {
                 Section {
-                    ForEach(model.recentSearchItems) { recent in
+                    ForEach(searchModel.recentItems) { recent in
                         Button {
                             chooseRecent(recent)
                         } label: {
@@ -361,7 +367,7 @@ struct MapCardView: View {
                         .buttonStyle(.plain)
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             Button(role: .destructive) {
-                                model.deleteRecentSearch(id: recent.id)
+                                searchModel.deleteRecent(id: recent.id)
                             } label: {
                                 Label("Delete", systemImage: "trash")
                             }
@@ -401,7 +407,7 @@ struct MapCardView: View {
             titleVisibility: .visible
         ) {
             Button("Clear", role: .destructive) {
-                model.clearRecentSearches()
+                searchModel.clearRecents()
             }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -498,7 +504,7 @@ struct MapCardView: View {
                 renaming = place
             }
             Button("Remove", role: .destructive) {
-                model.requestDeleteSavedPlaces(ids: [place.id])
+                savedPlacesModel.requestRemoval(ids: [place.id])
             }
         }
     }
@@ -514,7 +520,12 @@ struct MapCardView: View {
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.primary)
                 HStack(spacing: 6) {
-                    if let subtitle = recent.subtitle, !subtitle.isEmpty {
+                    // Stop subtitles are localised at render time so a recent
+                    // saved before a language switch follows the new locale.
+                    if recent.stopID != nil {
+                        Text("Transit stop")
+                            .lineLimit(1)
+                    } else if let subtitle = recent.subtitle, !subtitle.isEmpty {
                         Text(subtitle)
                             .lineLimit(1)
                     }
@@ -536,7 +547,7 @@ struct MapCardView: View {
 
     @ViewBuilder
     private var resultsContent: some View {
-        if isResolving {
+        if searchModel.isResolving {
             VStack(spacing: 12) {
                 ProgressView()
                 Text("Locating place…")
@@ -546,7 +557,7 @@ struct MapCardView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             List {
-                if resolveFailed {
+                if searchModel.resolveFailed {
                     Section {
                         Label("That place could not be opened. Try another result.", systemImage: "exclamationmark.triangle")
                             .font(.caption)
@@ -555,8 +566,8 @@ struct MapCardView: View {
                 }
 
                 Section {
-                    if search.suggestions.isEmpty {
-                        if search.isSearching {
+                    if searchModel.suggestions.isEmpty {
+                        if searchModel.isSearchingSuggestions {
                             HStack(spacing: 10) {
                                 ProgressView().controlSize(.small)
                                 Text("Searching…")
@@ -570,7 +581,7 @@ struct MapCardView: View {
                         }
                     }
 
-                    ForEach(search.suggestions) { suggestion in
+                    ForEach(searchModel.suggestions) { suggestion in
                         HStack(spacing: 8) {
                             Button {
                                 choose(suggestion)
@@ -643,46 +654,45 @@ struct MapCardView: View {
     private func chooseRecent(_ recent: RecentSearch) {
         searchFocused = false
         resetSearch()
-        model.chooseRecentSearch(recent)
+        let place = recent.routePlace(in: model.store)
+        searchModel.recordRecent(place)
+        model.selectPlace(place)
         setDetent(.medium)
     }
 
     private func chooseFirstSuggestion() {
-        guard let first = search.suggestions.first else { return }
+        guard let first = searchModel.suggestions.first else { return }
         choose(first)
     }
 
     private func save(_ suggestion: PlaceSuggestion) {
-        guard !isResolving else { return }
-        isResolving = true
+        guard searchModel.beginResolving() else { return }
         Task { @MainActor in
-            if let place = await search.resolve(suggestion) {
+            if let place = await searchModel.resolve(suggestion) {
                 model.selectPlace(place)
-                model.handleBookmark(place)
+                savedPlacesModel.handleBookmark(place)
                 resetSearch()
                 searchFocused = false
                 setDetent(.medium)
             }
-            isResolving = false
+            searchModel.finishResolving()
         }
     }
 
     private func choose(_ suggestion: PlaceSuggestion) {
-        guard !isResolving else { return }
-        isResolving = true
-        resolveFailed = false
+        guard searchModel.beginResolving() else { return }
         searchFocused = false
 
         Task { @MainActor in
-            if let place = await search.resolve(suggestion) {
-                model.recordRecentSearch(for: place)
+            if let place = await searchModel.resolve(suggestion) {
+                searchModel.recordRecent(place)
                 resetSearch()
                 searchFocused = false
                 model.selectPlace(place)
                 setDetent(.medium)
+                searchModel.finishResolving()
             } else {
-                isResolving = false
-                resolveFailed = true
+                searchModel.finishResolving(failed: true)
             }
         }
     }
@@ -713,16 +723,20 @@ struct MapCardView: View {
 
                     if let place = model.searchedPlace {
                         Button {
-                            model.handleBookmark(place)
+                            savedPlacesModel.handleBookmark(place)
                         } label: {
-                            Image(systemName: model.isSaved(place) ? "bookmark.fill" : "bookmark")
+                            Image(systemName: savedPlacesModel.isSaved(place) ? "bookmark.fill" : "bookmark")
                                 .font(.title3)
-                                .foregroundStyle(model.isSaved(place) ? Color.accentColor : .secondary)
+                                .foregroundStyle(savedPlacesModel.isSaved(place) ? Color.accentColor : .secondary)
                                 .frame(width: GlassButtonMetrics.circleIconSize, height: GlassButtonMetrics.circleIconSize)
                         }
                         .glassCircleButtonStyle(enabled: !isSideSheet)
                         .frame(minWidth: 44, minHeight: 44)
-                        .accessibilityLabel(model.isSaved(place) ? "Remove saved place" : "Save place")
+                        .accessibilityLabel(
+                            savedPlacesModel.isSaved(place)
+                                ? String(localized: "Remove saved place")
+                                : String(localized: "Save place")
+                        )
                     }
 
                     Button {
@@ -779,16 +793,20 @@ struct MapCardView: View {
 
                     if let place = model.destinationPlace {
                         Button {
-                            model.handleBookmark(place)
+                            savedPlacesModel.handleBookmark(place)
                         } label: {
-                            Image(systemName: model.isSaved(place) ? "bookmark.fill" : "bookmark")
+                            Image(systemName: savedPlacesModel.isSaved(place) ? "bookmark.fill" : "bookmark")
                                 .font(.title3)
-                                .foregroundStyle(model.isSaved(place) ? Color.accentColor : .secondary)
+                                .foregroundStyle(savedPlacesModel.isSaved(place) ? Color.accentColor : .secondary)
                                 .frame(width: GlassButtonMetrics.circleIconSize, height: GlassButtonMetrics.circleIconSize)
                         }
                         .glassCircleButtonStyle(enabled: !isSideSheet)
                         .frame(minWidth: 44, minHeight: 44)
-                        .accessibilityLabel(model.isSaved(place) ? "Remove saved place" : "Save place")
+                        .accessibilityLabel(
+                            savedPlacesModel.isSaved(place)
+                                ? String(localized: "Remove saved place")
+                                : String(localized: "Save place")
+                        )
                     }
 
                     Button {

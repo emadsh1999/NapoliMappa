@@ -169,11 +169,11 @@ final class RecentSearchesTests: XCTestCase {
         let base = baseDate
         let recents = RecentSearchesStore(defaults: defaults, now: { base })
         let model = AppModel(preview: true, recentSearches: recents)
-        model.recordRecentSearch(for: RoutePlace.stop(store.stops[1], index: 1))
-        XCTAssertEqual(model.recentSearchItems.count, 1)
+        model.searchModel.recordRecent(RoutePlace.stop(store.stops[1], index: 1))
+        XCTAssertEqual(model.searchModel.recentItems.count, 1)
 
         model.deletePersonalisationHistory()
-        XCTAssertTrue(model.recentSearchItems.isEmpty)
+        XCTAssertTrue(model.searchModel.recentItems.isEmpty)
         XCTAssertTrue(recents.items.isEmpty)
     }
 

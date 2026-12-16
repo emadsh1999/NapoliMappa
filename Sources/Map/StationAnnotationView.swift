@@ -250,7 +250,7 @@ final class StationClusterView: MKAnnotationView {
     func configure(count: Int, title: String?) {
         self.count = count
         countLabel.text = "\(count)"
-        accessibilityLabel = title ?? "\(count) stations"
+        accessibilityLabel = title ?? String(localized: "\(count) stations")
         isAccessibilityElement = true
         accessibilityTraits = .button
         setNeedsDisplay()
@@ -367,7 +367,7 @@ final class TransferWalkAnnotationView: MKAnnotationView {
     }
 
     func configure(minutes: Int) {
-        let text = "Walk \(minutes) min"
+        let text = String(localized: "Walk \(minutes) min")
         textLabel.text = text
         let size = textLabel.intrinsicContentSize
         let width = min(170, max(64, size.width + 32))

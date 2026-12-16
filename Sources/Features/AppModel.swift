@@ -47,15 +47,16 @@ final class AppModel {
     let store: TransitStore
     let history = TravelHistory()
     let personalisation = PersonalisationService()
-    let savedPlacesController: SavedPlacesController
-    /// Recent destination searches kept on this device only, outside the App
-    /// Group so widgets and the watch never read them.
-    let recentSearches: RecentSearchesStore
+    /// View models that own the search, recent-search, saved-place and map
+    /// control state. `MapScreen` injects them into the environment; the
+    /// planner still reads the saved list from here.
+    let searchModel: SearchViewModel
+    let savedPlacesModel: SavedPlacesViewModel
+    let mapControlsModel: MapControlsModel
 
     var scorer: PreferenceScorer { personalisation.scorer }
     var decisions: DecisionLog { personalisation.decisions }
-    private(set) var savedPlaces: [SavedPlace] = []
-    var isShowingSavedPlaces = false
+    var savedPlaces: [SavedPlace] { savedPlacesModel.places }
     var isShowingSettings = false
     /// Bumped by `PersonalisationService` whenever the decision log or
     /// personalisation settings change. The other personalisation getters read
@@ -93,7 +94,6 @@ final class AppModel {
     /// The place directions are currently computed for.
     var destinationPlace: RoutePlace?
     var directionsMode: TravelMode = .transit
-    var isShowingSearch = false
     var isShowingDirections = false
     var transitJourneys: [TransitJourney] = []
     var routePlans: [RoutePlan] = []
@@ -165,15 +165,24 @@ final class AppModel {
     private let tiredAfter: TimeInterval = 8
     private let realtimeInterval: TimeInterval = 15
 
-    init(preview: Bool = false, recentSearches: RecentSearchesStore? = nil) {
-        store = TransitStore.shared
-        self.recentSearches = recentSearches ?? RecentSearchesStore()
-        let savedController = SavedPlacesController(store: SavedPlacesStore())
-        savedPlacesController = savedController
-        savedPlaces = savedController.places
-        savedController.onPlacesChanged = { [weak self] places in
+    init(
+        preview: Bool = false,
+        recentSearches: RecentSearchesStore? = nil,
+        savedPlacesModel: SavedPlacesViewModel? = nil,
+        mapControlsModel: MapControlsModel? = nil
+    ) {
+        let transitStore = TransitStore.shared
+        store = transitStore
+        if ProcessInfo.processInfo.environment["DEMO_RESET_SAVED_PLACES"] == "1" {
+            // Debug/UI-test harness: start the saved-place flow from empty.
+            SavedPlaceStorage.save([], to: SavedPlacesStore.sharedDefaults)
+        }
+        searchModel = SearchViewModel(store: transitStore, recents: recentSearches)
+        let savedModel = savedPlacesModel ?? SavedPlacesViewModel(store: transitStore)
+        self.savedPlacesModel = savedModel
+        self.mapControlsModel = mapControlsModel ?? MapControlsModel()
+        savedModel.onPlacesChanged = { [weak self] places in
             guard let self else { return }
-            self.savedPlaces = places
             self.watchSession.publish(savedPlaces: places)
             WidgetCenter.shared.reloadTimelines(ofKind: SharedLocationStore.widgetKind)
         }
@@ -442,52 +451,15 @@ final class AppModel {
     }
 
     func openSearch() {
-        recentSearches.purgeExpired()
         isShowingPicker = false
         isShowingDirections = false
-        isShowingSearch = true
-    }
-
-    /// The search list reads this; the store has already dropped expired rows.
-    var recentSearchItems: [RecentSearch] {
-        recentSearches.items
-    }
-
-    func refreshRecentSearches() {
-        recentSearches.refresh()
-    }
-
-    /// Records a destination the rider picked from search. Only transit stops
-    /// keep a GTFS id; everything else is matched by coordinate.
-    func recordRecentSearch(for place: RoutePlace) {
-        let stopID: String? = place.isTransitStop
-            ? place.stopIndex.flatMap { store.stop(at: $0)?.id }
-            : nil
-        recentSearches.record(place, stopID: stopID)
-    }
-
-    func chooseRecentSearch(_ recent: RecentSearch) {
-        let place = recent.routePlace(in: store)
-        recordRecentSearch(for: place)
-        selectPlace(place)
-    }
-
-    func deleteRecentSearch(id: String) {
-        recentSearches.delete(id: id)
-    }
-
-    func clearRecentSearches() {
-        recentSearches.clear()
-    }
-
-    func closeSearch() {
-        isShowingSearch = false
+        searchModel.open()
     }
 
     /// Pins a search result on the map. No directions are calculated yet: the
     /// place card offers a single "Directions" button, like a normal map app.
     func selectPlace(_ place: RoutePlace) {
-        isShowingSearch = false
+        searchModel.close()
         isShowingDirections = false
         searchedPlace = place
         destinationPlace = nil
@@ -504,7 +476,7 @@ final class AppModel {
         searchedPlace = place
         destinationPlace = place
         resetDirectionResults()
-        isShowingSearch = false
+        searchModel.close()
         isShowingDirections = true
         planDirections()
     }
@@ -519,7 +491,7 @@ final class AppModel {
             return
         }
 
-        isShowingSearch = false
+        searchModel.close()
         isShowingPicker = false
         isShowingDirections = true
 
@@ -563,74 +535,13 @@ final class AppModel {
 
     // MARK: - Saved places
 
-    private func savedStopID(for place: RoutePlace) -> String? {
-        guard let index = place.stopIndex else { return nil }
-        return store.stop(at: index)?.id
-    }
-
-    var placePendingName: RoutePlace? {
-        get { savedPlacesController.placePendingName }
-        set { savedPlacesController.placePendingName = newValue }
-    }
-
-    var pendingSavedPlaceRemoval: SavedPlaceRemoval? {
-        savedPlacesController.pendingRemoval
-    }
-
-    func savedPlace(matching place: RoutePlace) -> SavedPlace? {
-        savedPlacesController.savedPlace(matching: place, stopID: savedStopID(for: place))
-    }
-
-    func isSaved(_ place: RoutePlace) -> Bool {
-        savedPlacesController.isSaved(place, stopID: savedStopID(for: place))
-    }
-
-    func handleBookmark(_ place: RoutePlace) {
-        savedPlacesController.handleBookmark(place, stopID: savedStopID(for: place))
-    }
-
-    func commitPendingPlaceName(entered: String) {
-        let stopID = savedPlacesController.placePendingName.flatMap { savedStopID(for: $0) }
-        _ = savedPlacesController.commitName(entered: entered, stopID: stopID)
-    }
-
-    func skipPendingPlaceName() {
-        let stopID = savedPlacesController.placePendingName.flatMap { savedStopID(for: $0) }
-        savedPlacesController.skipNaming(stopID: stopID)
-    }
-
-    func cancelPendingPlaceName() {
-        savedPlacesController.cancelNaming()
-    }
-
     /// Drops a pin from a map long-press and asks for an optional name.
     func dropPin(at coordinate: CLLocationCoordinate2D) {
         Task { @MainActor in
             let place = await Self.placeForDroppedPin(at: coordinate)
             selectPlace(place)
-            savedPlacesController.placePendingName = place
+            savedPlacesModel.beginNaming(place)
         }
-    }
-
-    func renameSavedPlace(id: String, to name: String) {
-        savedPlacesController.rename(id: id, to: name)
-    }
-
-    func requestDeleteSavedPlaces(ids: [String]) {
-        savedPlacesController.requestRemoval(ids: ids)
-    }
-
-    @discardableResult
-    func confirmPendingSavedPlaceRemoval() -> Bool {
-        savedPlacesController.confirmPendingRemoval()
-    }
-
-    func cancelPendingSavedPlaceRemoval() {
-        savedPlacesController.cancelPendingRemoval()
-    }
-
-    func moveSavedPlaces(from source: IndexSet, to destination: Int) {
-        savedPlacesController.move(from: source, to: destination)
     }
 
     private static func placeForDroppedPin(at coordinate: CLLocationCoordinate2D) async -> RoutePlace {
@@ -662,7 +573,7 @@ final class AppModel {
     /// Routes to a saved place through the normal destination flow, so saved
     /// stops also use their stable GTFS id after a feed refresh.
     func route(to savedPlace: SavedPlace) {
-        isShowingSavedPlaces = false
+        savedPlacesModel.close()
         let place = savedPlace.routePlace(in: store)
         setDestination(place)
         mapFocusToken += 1
@@ -670,8 +581,8 @@ final class AppModel {
 
     func openSavedPlaces() {
         isShowingPicker = false
-        isShowingSearch = false
-        isShowingSavedPlaces = true
+        searchModel.close()
+        savedPlacesModel.open()
     }
 
     @discardableResult
@@ -680,7 +591,7 @@ final class AppModel {
             return openFollowedTrip()
         }
         guard let id = SavedPlaceLink.savedPlaceID(from: url) else { return false }
-        guard let saved = savedPlaces.first(where: { $0.id == id }) else {
+        guard let saved = savedPlacesModel.places.first(where: { $0.id == id }) else {
             // Keep the link useful after a place was deleted: show the list
             // instead of silently doing nothing.
             openSavedPlaces()
@@ -696,9 +607,9 @@ final class AppModel {
     @discardableResult
     private func openFollowedTrip() -> Bool {
         guard let journey = selectedJourney else { return false }
-        isShowingSearch = false
+        searchModel.close()
         isShowingPicker = false
-        isShowingSavedPlaces = false
+        savedPlacesModel.close()
         isShowingDirections = false
 
         if let progress = tripProgress,
@@ -945,7 +856,7 @@ final class AppModel {
 
     func deletePersonalisationHistory() {
         personalisation.deleteHistory()
-        recentSearches.clear()
+        searchModel.clearRecents()
         rerankTransitJourneys()
     }
 
@@ -1507,7 +1418,7 @@ final class AppModel {
     ) {
         searchedPlace = nil
         destinationPlace = nil
-        isShowingSearch = false
+        searchModel.close()
         isShowingDirections = false
         transitJourneys = []
         scheduledTransitJourneys = []

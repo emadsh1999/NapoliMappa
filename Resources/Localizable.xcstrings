@@ -1,111 +1,1716 @@
 {
-  "sourceLanguage" : "en",
-  "strings" : {
-    "Best for you" : {
-      "localizations" : {
-        "it" : { "stringUnit" : { "state" : "translated", "value" : "Migliore per te" } }
+  "sourceLanguage": "en",
+  "strings": {
+    "%@ %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ %@"
+          }
+        }
       }
     },
-    "Cancel" : {
-      "localizations" : {
-        "it" : { "stringUnit" : { "state" : "translated", "value" : "Annulla" } }
+    "%@ · %@%@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · %@%@"
+          }
+        }
       }
     },
-    "Center on my location" : {
-      "localizations" : {
-        "it" : { "stringUnit" : { "state" : "translated", "value" : "Centra sulla mia posizione" } }
+    "%@ · in %lld min": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · tra %lld min"
+          }
+        }
       }
     },
-    "Delete my history" : {
-      "localizations" : {
-        "it" : { "stringUnit" : { "state" : "translated", "value" : "Elimina la mia cronologia" } }
+    "%@ → %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ → %@"
+          }
+        }
       }
     },
-    "Directions" : {
-      "localizations" : {
-        "it" : { "stringUnit" : { "state" : "translated", "value" : "Indicazioni" } }
+    "%@%@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@%@"
+          }
+        }
       }
     },
-    "Fastest" : {
-      "localizations" : {
-        "it" : { "stringUnit" : { "state" : "translated", "value" : "Più veloce" } }
+    "%lld min wait": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld min di attesa"
+          }
+        }
       }
     },
-    "Follow trip" : {
-      "localizations" : {
-        "it" : { "stringUnit" : { "state" : "translated", "value" : "Segui il viaggio" } }
+    "%lld min walk": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld min a piedi"
+          }
+        }
       }
     },
-    "Learning your preferences" : {
-      "localizations" : {
-        "it" : { "stringUnit" : { "state" : "translated", "value" : "Sto imparando le tue preferenze" } }
+    "%lld min · %lld stop%@ · get off at %@%@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld min · %2$lld fermate · scendi a %4$@%5$@"
+          }
+        }
       }
     },
-    "Map of Naples" : {
-      "localizations" : {
-        "it" : { "stringUnit" : { "state" : "translated", "value" : "Mappa di Napoli" } }
+    "%lld stations": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld stazioni"
+          }
+        }
       }
     },
-    "No route found" : {
-      "localizations" : {
-        "it" : { "stringUnit" : { "state" : "translated", "value" : "Nessun percorso trovato" } }
+    "%lld stop%@ away": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Distanza in fermate: %1$lld"
+          }
+        }
       }
     },
-    "Off: the app uses the sensible/fastest ranking only." : {
-      "localizations" : {
-        "it" : { "stringUnit" : { "state" : "translated", "value" : "Disattivato: l'app usa solo l'ordine sensato/più veloce." } }
+    "%lld stop%@ to %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fino a %2$@: %1$lld fermate"
+          }
+        }
       }
     },
-    "Personalisation" : {
-      "localizations" : {
-        "it" : { "stringUnit" : { "state" : "translated", "value" : "Personalizzazione" } }
+    "%lld stops · %lld min ride · %lld min walk": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld fermate · %lld min di corsa · %lld min a piedi"
+          }
+        }
       }
     },
-    "Reset what the app learned" : {
-      "localizations" : {
-        "it" : { "stringUnit" : { "state" : "translated", "value" : "Reimposta ciò che l'app ha imparato" } }
+    "%lld trips": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld viaggi"
+          }
+        }
       }
     },
-    "Saved places" : {
-      "localizations" : {
-        "it" : { "stringUnit" : { "state" : "translated", "value" : "Luoghi salvati" } }
+    "2D": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2D"
+          }
+        }
       }
     },
-    "Search destination" : {
-      "localizations" : {
-        "it" : { "stringUnit" : { "state" : "translated", "value" : "Cerca destinazione" } }
+    "3D": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3D"
+          }
+        }
       }
     },
-    "Settings" : {
-      "localizations" : {
-        "it" : { "stringUnit" : { "state" : "translated", "value" : "Impostazioni" } }
+    "Add": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggiungi"
+          }
+        }
       }
     },
-    "Settings and personalisation" : {
-      "localizations" : {
-        "it" : { "stringUnit" : { "state" : "translated", "value" : "Impostazioni e personalizzazione" } }
+    "All directions": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tutte le indicazioni"
+          }
+        }
       }
     },
-    "Show on map" : {
-      "localizations" : {
-        "it" : { "stringUnit" : { "state" : "translated", "value" : "Mostra sulla mappa" } }
+    "At your stop": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alla tua fermata"
+          }
+        }
       }
     },
-    "Start trip" : {
-      "localizations" : {
-        "it" : { "stringUnit" : { "state" : "translated", "value" : "Inizia il viaggio" } }
+    "At your stop — get off here": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sei alla tua fermata: scendi qui"
+          }
+        }
       }
     },
-    "Try another destination." : {
-      "localizations" : {
-        "it" : { "stringUnit" : { "state" : "translated", "value" : "Prova un'altra destinazione." } }
+    "BEST FOR YOU": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MIGLIORE PER TE"
+          }
+        }
       }
     },
-    "Where to?" : {
-      "localizations" : {
-        "it" : { "stringUnit" : { "state" : "translated", "value" : "Dove andare?" } }
+    "Best for you": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Migliore per te"
+          }
+        }
+      }
+    },
+    "Board": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sali"
+          }
+        }
+      }
+    },
+    "Board %@ at %@ · %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sali su %1$@ alle %2$@ · %3$@"
+          }
+        }
+      }
+    },
+    "Board at %@ · %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sali alle %1$@ · %2$@"
+          }
+        }
+      }
+    },
+    "Board at %@%@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sali alle %@%@"
+          }
+        }
+      }
+    },
+    "Browse bus lines": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sfoglia le linee bus"
+          }
+        }
+      }
+    },
+    "CURRENT": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ATTUALE"
+          }
+        }
+      }
+    },
+    "Cancel": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Annulla"
+          }
+        }
+      }
+    },
+    "Center on my location": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Centra sulla mia posizione"
+          }
+        }
+      }
+    },
+    "Change": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambia"
+          }
+        }
+      }
+    },
+    "Choices are stored only on this phone, with the exact GPS fix rounded to about 150 m. Nothing is uploaded and there is no analytics. Turning personalisation off stops learning and ignores the learned model.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le scelte sono salvate solo su questo telefono, con la posizione GPS esatta arrotondata a circa 150 m. Nulla viene caricato online e non c'è alcuna analisi. Disattivando la personalizzazione si interrompe l'apprendimento e si ignora il modello appreso."
+          }
+        }
+      }
+    },
+    "Choose a destination": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scegli una destinazione"
+          }
+        }
+      }
+    },
+    "Clear": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancella"
+          }
+        }
+      }
+    },
+    "Clear destination": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rimuovi destinazione"
+          }
+        }
+      }
+    },
+    "Clear recent searches?": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancellare le ricerche recenti?"
+          }
+        }
+      }
+    },
+    "Clear search": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancella ricerca"
+          }
+        }
+      }
+    },
+    "Close": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chiudi"
+          }
+        }
+      }
+    },
+    "Close directions": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chiudi indicazioni"
+          }
+        }
+      }
+    },
+    "Delete": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elimina"
+          }
+        }
+      }
+    },
+    "Delete all personalisation history?": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eliminare tutta la cronologia di personalizzazione?"
+          }
+        }
+      }
+    },
+    "Delete history": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elimina cronologia"
+          }
+        }
+      }
+    },
+    "Delete my history": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elimina la mia cronologia"
+          }
+        }
+      }
+    },
+    "Destination: %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Destinazione: %@"
+          }
+        }
+      }
+    },
+    "Direction": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Direzione"
+          }
+        }
+      }
+    },
+    "Directions": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Indicazioni"
+          }
+        }
+      }
+    },
+    "Directions to %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Indicazioni per %@"
+          }
+        }
+      }
+    },
+    "Done": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fine"
+          }
+        }
+      }
+    },
+    "Done editing saved places": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fine modifica luoghi salvati"
+          }
+        }
+      }
+    },
+    "Double-tap to see the step-by-step itinerary": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tocca due volte per vedere l'itinerario passo per passo"
+          }
+        }
+      }
+    },
+    "Edit": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifica"
+          }
+        }
+      }
+    },
+    "Edit saved places": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifica luoghi salvati"
+          }
+        }
+      }
+    },
+    "FASTEST": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PIÙ VELOCE"
+          }
+        }
+      }
+    },
+    "Fastest": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Più veloce"
+          }
+        }
+      }
+    },
+    "Finding the best routes…": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ricerca dei percorsi migliori…"
+          }
+        }
+      }
+    },
+    "Finding walking routes…": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ricerca dei percorsi a piedi…"
+          }
+        }
+      }
+    },
+    "Finding your location…": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ricerca della tua posizione…"
+          }
+        }
+      }
+    },
+    "Follow bus": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Segui il bus"
+          }
+        }
+      }
+    },
+    "Follow trip": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Segui il viaggio"
+          }
+        }
+      }
+    },
+    "Get off": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scendi"
+          }
+        }
+      }
+    },
+    "Get off in %lld stop%@ · about %lld min": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scendi tra %1$lld fermate · circa %3$lld min"
+          }
+        }
+      }
+    },
+    "Glass on Reduce Transparency is an opaque fill": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il vetro con Riduci trasparenza è un riempimento opaco"
+          }
+        }
+      }
+    },
+    "Home": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Casa"
+          }
+        }
+      }
+    },
+    "Hybrid": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ibrida"
+          }
+        }
+      }
+    },
+    "I'm waiting": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sto aspettando"
+          }
+        }
+      }
+    },
+    "LIVE": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LIVE"
+          }
+        }
+      }
+    },
+    "LIVE %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LIVE %@"
+          }
+        }
+      }
+    },
+    "LIVE %@ · vehicle %@ in %lld min at %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LIVE %1$@ · veicolo %2$@ tra %3$lld min a %4$@"
+          }
+        }
+      }
+    },
+    "Learning your preferences": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sto imparando le tue preferenze"
+          }
+        }
+      }
+    },
+    "Learning your preferences: %lld trips": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apprendimento delle tue preferenze: %lld viaggi"
+          }
+        }
+      }
+    },
+    "Learning your preferences: %lld trips. Until about %lld decisions, the sensible/fastest ranking leads.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apprendimento delle tue preferenze: %1$lld viaggi. Fino a circa %2$lld decisioni prevale l'ordine sensato/più veloce."
+          }
+        }
+      }
+    },
+    "Leave in %lld min": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parti tra %lld min"
+          }
+        }
+      }
+    },
+    "Leave it blank to keep “%@”.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lascia vuoto per mantenere “%@”."
+          }
+        }
+      }
+    },
+    "Leave now": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parti ora"
+          }
+        }
+      }
+    },
+    "Line or destination": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Linea o destinazione"
+          }
+        }
+      }
+    },
+    "Lines": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Linee"
+          }
+        }
+      }
+    },
+    "Live GPS comes from ANM surface buses. Lines without a live feed show timetable estimates.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il GPS live viene dai bus di superficie ANM. Le linee senza feed live mostrano stime da orario."
+          }
+        }
+      }
+    },
+    "Live GPS: ANM, published by BusOne Proxy": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPS live: ANM, pubblicato da BusOne Proxy"
+          }
+        }
+      }
+    },
+    "Locating place…": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Localizzazione del luogo…"
+          }
+        }
+      }
+    },
+    "Location is off — the map can't show where you are.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La posizione è disattivata: la mappa non può mostrarti dove sei."
+          }
+        }
+      }
+    },
+    "Map of Naples": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mappa di Napoli"
+          }
+        }
+      }
+    },
+    "Map style": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stile mappa"
+          }
+        }
+      }
+    },
+    "Name": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nome"
+          }
+        }
+      }
+    },
+    "Name this place": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dai un nome a questo luogo"
+          }
+        }
+      }
+    },
+    "Next stop: %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prossima fermata: %@"
+          }
+        }
+      }
+    },
+    "No GPS fix yet. Move near a window or check Settings.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ancora nessun segnale GPS. Avvicinati a una finestra o controlla Impostazioni."
+          }
+        }
+      }
+    },
+    "No direct line found": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessuna linea diretta trovata"
+          }
+        }
+      }
+    },
+    "No more trips today": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessun'altra corsa oggi"
+          }
+        }
+      }
+    },
+    "No places match “%@”.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessun luogo corrisponde a “%@”."
+          }
+        }
+      }
+    },
+    "No public transport route": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessun percorso con mezzi pubblici"
+          }
+        }
+      }
+    },
+    "No route found": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessun percorso trovato"
+          }
+        }
+      }
+    },
+    "No saved places": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessun luogo salvato"
+          }
+        }
+      }
+    },
+    "No trips scheduled for this line today.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessuna corsa programmata per questa linea oggi."
+          }
+        }
+      }
+    },
+    "Nothing sensible runs in the next hour. Try a car, a walk or a bike.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Niente di sensato nei prossimi 60 minuti. Prova con auto, a piedi o bici."
+          }
+        }
+      }
+    },
+    "Off: the app uses the sensible/fastest ranking only.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disattivato: l'app usa solo l'ordine sensato/più veloce."
+          }
+        }
+      }
+    },
+    "On board → %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A bordo → %@"
+          }
+        }
+      }
+    },
+    "PREFERRED": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PREFERITO"
+          }
+        }
+      }
+    },
+    "Personalisation": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Personalizzazione"
+          }
+        }
+      }
+    },
+    "Personalise route suggestions": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Personalizza i suggerimenti di percorso"
+          }
+        }
+      }
+    },
+    "Privacy": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privacy"
+          }
+        }
+      }
+    },
+    "Ranked from your past choices (%lld recorded trips).": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ordinati in base alle tue scelte passate (%lld viaggi registrati)."
+          }
+        }
+      }
+    },
+    "Ranked on-device with Core ML from your past choices (%lld recorded trips).": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ordinati sul dispositivo con Core ML in base alle tue scelte passate (%lld viaggi registrati)."
+          }
+        }
+      }
+    },
+    "Recent": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recenti"
+          }
+        }
+      }
+    },
+    "Recent searches are kept only on this iPhone, outside the widget and watch, for up to 72 hours (at most 30). They are removed by Delete my history.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le ricerche recenti restano solo su questo iPhone, fuori da widget e orologio, per un massimo di 72 ore (al massimo 30). Vengono rimosse con Elimina la mia cronologia."
+          }
+        }
+      }
+    },
+    "Remove": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rimuovi"
+          }
+        }
+      }
+    },
+    "Remove %@ from saved places?": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rimuovere %@ dai luoghi salvati?"
+          }
+        }
+      }
+    },
+    "Remove %lld places?": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rimuovere %lld luoghi?"
+          }
+        }
+      }
+    },
+    "Remove saved place": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rimuovi luogo salvato"
+          }
+        }
+      }
+    },
+    "Remove saved place?": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rimuovere il luogo salvato?"
+          }
+        }
+      }
+    },
+    "Rename": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rinomina"
+          }
+        }
+      }
+    },
+    "Rename %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rinomina %@"
+          }
+        }
+      }
+    },
+    "Rename saved place": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rinomina luogo salvato"
+          }
+        }
+      }
+    },
+    "Reset clears the learned preferences but keeps the trip history for the list. Delete removes every stored decision, the old travel history and your recent searches from this phone.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reimposta cancella le preferenze apprese ma conserva la cronologia dei viaggi per l'elenco. Elimina rimuove da questo telefono ogni decisione salvata, la vecchia cronologia di viaggio e le ricerche recenti."
+          }
+        }
+      }
+    },
+    "Reset learning": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reimposta apprendimento"
+          }
+        }
+      }
+    },
+    "Reset what the app learned": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reimposta ciò che l'app ha imparato"
+          }
+        }
+      }
+    },
+    "Reset what the app learned?": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reimpostare ciò che l'app ha imparato?"
+          }
+        }
+      }
+    },
+    "Riding — the map is following your vehicle.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In viaggio: la mappa segue il tuo mezzo."
+          }
+        }
+      }
+    },
+    "Satellite": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Satellite"
+          }
+        }
+      }
+    },
+    "Save": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salva"
+          }
+        }
+      }
+    },
+    "Save %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salva %@"
+          }
+        }
+      }
+    },
+    "Save place": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salva luogo"
+          }
+        }
+      }
+    },
+    "Saved": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvati"
+          }
+        }
+      }
+    },
+    "Saved place": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Luogo salvato"
+          }
+        }
+      }
+    },
+    "Saved places": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Luoghi salvati"
+          }
+        }
+      }
+    },
+    "Search destination": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerca destinazione"
+          }
+        }
+      }
+    },
+    "Search for a place and tap the bookmark to keep it here.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerca un luogo e tocca il segnalibro per tenerlo qui."
+          }
+        }
+      }
+    },
+    "Search for a place to save": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerca un luogo da salvare"
+          }
+        }
+      }
+    },
+    "Search for a place to see directions.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerca un luogo per vedere le indicazioni."
+          }
+        }
+      }
+    },
+    "Search for a street, landmark, station or neighbourhood in Naples.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerca una via, un monumento, una stazione o un quartiere di Napoli."
+          }
+        }
+      }
+    },
+    "Search places or addresses": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerca luoghi o indirizzi"
+          }
+        }
+      }
+    },
+    "Searching…": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ricerca in corso…"
+          }
+        }
+      }
+    },
+    "Sensible routes, with fewer changes preferred.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Percorsi sensati, con preferenza per meno cambi."
+          }
+        }
+      }
+    },
+    "Settings": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impostazioni"
+          }
+        }
+      }
+    },
+    "Settings and personalisation": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impostazioni e personalizzazione"
+          }
+        }
+      }
+    },
+    "Show on map": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra sulla mappa"
+          }
+        }
+      }
+    },
+    "Skip": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salta"
+          }
+        }
+      }
+    },
+    "Standard": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standard"
+          }
+        }
+      }
+    },
+    "Start trip": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inizia il viaggio"
+          }
+        }
+      }
+    },
+    "Still waiting… your avatar is getting sleepy 😴": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ancora in attesa… il tuo avatar ha sonno 😴"
+          }
+        }
+      }
+    },
+    "Stop following": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interrompi inseguimento"
+          }
+        }
+      }
+    },
+    "Stop waiting": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smetti di aspettare"
+          }
+        }
+      }
+    },
+    "Stops — pick where you'll wait": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fermate: scegli dove aspettare"
+          }
+        }
+      }
+    },
+    "Suggestions now use what you choose from this area, at this time of day.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ora i suggerimenti usano ciò che scegli in questa zona, a questa ora del giorno."
+          }
+        }
+      }
+    },
+    "Switch to 2D map": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passa alla mappa 2D"
+          }
+        }
+      }
+    },
+    "Switch to 3D map": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passa alla mappa 3D"
+          }
+        }
+      }
+    },
+    "Tap a place to get directions. Use Edit to reorder, or swipe to delete.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tocca un luogo per ottenere le indicazioni. Usa Modifica per riordinare o scorri per eliminare."
+          }
+        }
+      }
+    },
+    "That place could not be opened. Try another result.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non è stato possibile aprire quel luogo. Prova un altro risultato."
+          }
+        }
+      }
+    },
+    "The decision log keeps the options that were shown, which one you chose, the coarse origin/destination cell and the time. No names, addresses or exact coordinates are stored.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il registro delle decisioni conserva le opzioni mostrate, quella scelta, la cella approssimativa di origine/destinazione e l'ora. Nessun nome, indirizzo o coordinata esatta viene memorizzato."
+          }
+        }
+      }
+    },
+    "This removes every stored decision, old travel history and recent search from this iPhone. It cannot be undone.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo rimuove da questo iPhone ogni decisione salvata, la vecchia cronologia di viaggio e la ricerca recente. Non può essere annullato."
+          }
+        }
+      }
+    },
+    "This removes your recent searches from this iPhone.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo rimuove le tue ricerche recenti da questo iPhone."
+          }
+        }
+      }
+    },
+    "Toggle 2D/3D": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attiva/disattiva 2D/3D"
+          }
+        }
+      }
+    },
+    "Track this line": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Segui questa linea"
+          }
+        }
+      }
+    },
+    "Transfer to %@ at %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambia per %1$@ a %2$@"
+          }
+        }
+      }
+    },
+    "Transit data warning": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avviso sui dati del trasporto pubblico"
+          }
+        }
+      }
+    },
+    "Transit stop": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fermata del trasporto pubblico"
+          }
+        }
+      }
+    },
+    "Try a nearby stop or another destination.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prova una fermata vicina o un'altra destinazione."
+          }
+        }
+      }
+    },
+    "Try another destination.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prova un'altra destinazione."
+          }
+        }
+      }
+    },
+    "Uni": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uni"
+          }
+        }
+      }
+    },
+    "Use a short name you will recognise on the map.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa un nome breve che riconoscerai sulla mappa."
+          }
+        }
+      }
+    },
+    "Waiting at %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In attesa a %@"
+          }
+        }
+      }
+    },
+    "Waiting at the stop…": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In attesa alla fermata…"
+          }
+        }
+      }
+    },
+    "Walk %lld min": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld min a piedi"
+          }
+        }
+      }
+    },
+    "Where to?": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dove andare?"
+          }
+        }
+      }
+    },
+    "Work": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lavoro"
+          }
+        }
+      }
+    },
+    "You're at your stop — get off here": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sei alla tua fermata: scendi qui"
+          }
+        }
+      }
+    },
+    "Your trip history stays on this phone. New choices start teaching the model again.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La cronologia dei viaggi resta su questo telefono. Le nuove scelte ricominciano a insegnare al modello."
+          }
+        }
+      }
+    },
+    "· %lld min walk": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "· %lld min a piedi"
+          }
+        }
+      }
+    },
+    "· %lld transfer%@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "· %1$lld cambi"
+          }
+        }
+      }
+    },
+    "· leg %lld of %lld": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "· tratta %1$lld di %2$lld"
+          }
+        }
+      }
+    },
+    "· vehicle %@ in %lld min at %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "· veicolo %1$@ tra %2$lld min a %3$@"
+          }
+        }
+      }
+    },
+    "→": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "→"
+          }
+        }
+      }
+    },
+    "→ %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "→ %@"
+          }
+        }
       }
     }
   },
-  "version" : "1.0"
+  "version": "1.0"
 }

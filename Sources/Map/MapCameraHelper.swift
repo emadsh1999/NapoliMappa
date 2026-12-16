@@ -11,9 +11,9 @@ enum MapLayerOption: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .standard: return "Standard"
-        case .hybrid: return "Hybrid"
-        case .satellite: return "Satellite"
+        case .standard: return String(localized: "Standard")
+        case .hybrid: return String(localized: "Hybrid")
+        case .satellite: return String(localized: "Satellite")
         }
     }
 

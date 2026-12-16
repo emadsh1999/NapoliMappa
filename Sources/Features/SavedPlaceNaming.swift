@@ -4,7 +4,11 @@ import Foundation
 /// the place's own name or address, never a blank label.
 enum SavedPlaceName {
     static let maximumLength = 40
-    static let suggestions = ["Home", "Work", "Uni"]
+
+    /// Chip labels offered in the naming sheet, localised for the rider.
+    static var suggestions: [String] {
+        [String(localized: "Home"), String(localized: "Work"), String(localized: "Uni")]
+    }
 
     static func fallback(placeName: String, addressLine: String?) -> String {
         let name = placeName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -15,7 +19,7 @@ enum SavedPlaceName {
         if !address.isEmpty {
             return limit(address)
         }
-        return "Saved place"
+        return String(localized: "Saved place")
     }
 
     /// Empty or whitespace-only input uses `fallback`. The result is trimmed
@@ -50,9 +54,9 @@ struct SavedPlaceRemoval: Equatable {
 
         let title: String
         if unique.count == 1, let place = places.first(where: { $0.id == unique[0] }) {
-            title = "Remove \(place.name) from saved places?"
+            title = String(localized: "Remove \(place.name) from saved places?")
         } else {
-            title = "Remove \(unique.count) places?"
+            title = String(localized: "Remove \(unique.count) places?")
         }
         return SavedPlaceRemoval(ids: unique, title: title)
     }

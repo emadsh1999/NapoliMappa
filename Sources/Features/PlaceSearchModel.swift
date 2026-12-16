@@ -99,7 +99,7 @@ final class PlaceSearchModel: NSObject, MKLocalSearchCompleterDelegate {
             result.append(PlaceSuggestion(
                 id: "stop-\(stop.id)",
                 title: stop.name,
-                subtitle: "Transit stop",
+                subtitle: String(localized: "Transit stop"),
                 stopIndex: match.index,
                 completion: nil
             ))

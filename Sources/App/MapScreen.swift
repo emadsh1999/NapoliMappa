@@ -9,8 +9,6 @@ struct MapScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
-    @AppStorage(StorageKey.mapIs3D) private var isMap3D = false
-    @AppStorage(StorageKey.mapStyle) private var mapStyleRaw = MapLayerOption.standard.rawValue
     @Namespace private var glassNamespace
 
     init(model: AppModel? = nil) {
@@ -21,9 +19,7 @@ struct MapScreen: View {
         horizontalSizeClass == .regular || verticalSizeClass == .compact
     }
 
-    private var mapStyle: MapLayerOption {
-        MapLayerOption(rawValue: mapStyleRaw) ?? .standard
-    }
+    private var mapControls: MapControlsModel { model.mapControlsModel }
 
     var body: some View {
         Group {
@@ -33,12 +29,15 @@ struct MapScreen: View {
                 compactLayout
             }
         }
+        .environment(model.searchModel)
+        .environment(model.savedPlacesModel)
+        .environment(model.mapControlsModel)
         .onOpenURL { url in
             model.handleDeepLink(url)
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
-                model.refreshRecentSearches()
+                model.searchModel.refreshRecents()
             }
         }
     }
@@ -82,7 +81,7 @@ struct MapScreen: View {
     }
 
     private func mapContent(trailingInset: CGFloat) -> some View {
-        TransitMapView(model: model, is3D: isMap3D, style: mapStyle)
+        TransitMapView(model: model, is3D: mapControls.is3D, style: mapControls.style)
             .ignoresSafeArea()
             .accessibilityLabel("Map of Naples")
             .accessibilityIdentifier("map")
@@ -104,78 +103,7 @@ struct MapScreen: View {
     // MARK: - Header
 
     private var header: some View {
-        HStack(spacing: 8) {
-            Spacer(minLength: 0)
-
-            Button {
-                model.openSavedPlaces()
-            } label: {
-                mapControlIcon("bookmark.fill")
-                    .glassSurfaceID("map-saved", in: glassNamespace)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Saved places")
-
-            Menu {
-                Picker("Map style", selection: $mapStyleRaw) {
-                    ForEach(MapLayerOption.allCases) { option in
-                        Label(option.title, systemImage: option.symbolName)
-                            .tag(option.rawValue)
-                    }
-                }
-            } label: {
-                mapControlIcon(mapStyle.symbolName)
-                    .glassSurfaceID("map-style", in: glassNamespace)
-            }
-            .accessibilityLabel("Map style")
-            .accessibilityValue(mapStyle.title)
-
-            Button {
-                withAnimation(.snappy(duration: 0.25)) {
-                    isMap3D.toggle()
-                }
-            } label: {
-                Text(isMap3D ? "3D" : "2D")
-                    .font(.caption.weight(.bold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .frame(width: 44, height: 44)
-                    .glassBackground(Circle(), interactive: true)
-                    .glassSurfaceID("map-mode", in: glassNamespace)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(isMap3D ? "Switch to 2D map" : "Switch to 3D map")
-            .accessibilityValue(isMap3D ? "3D" : "2D")
-            .accessibilityIdentifier("map-mode-toggle")
-
-            Button {
-                model.recenterOnUser()
-            } label: {
-                mapControlIcon(model.hasLocationFix ? "location.fill" : "location")
-                    .glassSurfaceID("map-location", in: glassNamespace)
-            }
-            .buttonStyle(.plain)
-            .disabled(model.userCoordinate == nil)
-            .accessibilityLabel("Center on my location")
-
-            Button {
-                model.openSettings()
-            } label: {
-                mapControlIcon("gearshape.fill")
-                    .glassSurfaceID("map-settings", in: glassNamespace)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Settings and personalisation")
-        }
-    }
-
-    private func mapControlIcon(_ systemName: String) -> some View {
-        Image(systemName: systemName)
-            .font(.caption.weight(.semibold))
-            .frame(width: 44, height: 44)
-            .glassBackground(Circle(), interactive: true)
-            .contentShape(Circle())
+        MapHeaderControls(model: model, namespace: glassNamespace)
     }
 
     // MARK: - Data freshness
@@ -257,6 +185,95 @@ struct MapScreen: View {
         case .idle, .live, .demo:
             EmptyView()
         }
+    }
+}
+
+/// Floating map controls. Reads the map controls and saved places view
+/// models from the environment so the header does not own any of their state.
+private struct MapHeaderControls: View {
+    let model: AppModel
+    let namespace: Namespace.ID
+    @Environment(MapControlsModel.self) private var mapControls
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Spacer(minLength: 0)
+
+            Button {
+                model.openSavedPlaces()
+            } label: {
+                mapControlIcon("bookmark.fill")
+                    .glassSurfaceID("map-saved", in: namespace)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Saved places")
+
+            Menu {
+                Picker(
+                    "Map style",
+                    selection: Binding(
+                        get: { mapControls.style },
+                        set: { mapControls.style = $0 }
+                    )
+                ) {
+                    ForEach(MapLayerOption.allCases) { option in
+                        Label(option.title, systemImage: option.symbolName)
+                            .tag(option)
+                    }
+                }
+            } label: {
+                mapControlIcon(mapControls.style.symbolName)
+                    .glassSurfaceID("map-style", in: namespace)
+            }
+            .accessibilityLabel("Map style")
+            .accessibilityValue(mapControls.style.title)
+
+            Button {
+                withAnimation(.snappy(duration: 0.25)) {
+                    mapControls.toggle3D()
+                }
+            } label: {
+                Text(mapControls.modeTitle)
+                    .font(.caption.weight(.bold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .frame(width: 44, height: 44)
+                    .glassBackground(Circle(), interactive: true)
+                    .glassSurfaceID("map-mode", in: namespace)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(mapControls.modeToggleAccessibilityLabel)
+            .accessibilityValue(mapControls.modeTitle)
+            .accessibilityIdentifier("map-mode-toggle")
+
+            Button {
+                model.recenterOnUser()
+            } label: {
+                mapControlIcon(model.hasLocationFix ? "location.fill" : "location")
+                    .glassSurfaceID("map-location", in: namespace)
+            }
+            .buttonStyle(.plain)
+            .disabled(model.userCoordinate == nil)
+            .accessibilityLabel("Center on my location")
+
+            Button {
+                model.openSettings()
+            } label: {
+                mapControlIcon("gearshape.fill")
+                    .glassSurfaceID("map-settings", in: namespace)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Settings and personalisation")
+        }
+    }
+
+    private func mapControlIcon(_ systemName: String) -> some View {
+        Image(systemName: systemName)
+            .font(.caption.weight(.semibold))
+            .frame(width: 44, height: 44)
+            .glassBackground(Circle(), interactive: true)
+            .contentShape(Circle())
     }
 }
 
