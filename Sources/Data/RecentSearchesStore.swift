@@ -105,5 +105,7 @@ final class RecentSearchesStore {
         }
         guard let data = try? JSONEncoder().encode(items) else { return }
         defaults.set(data, forKey: Self.storageKey)
+        // Recents must survive an immediate relaunch (including force-quit).
+        defaults.synchronize()
     }
 }

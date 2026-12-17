@@ -44,6 +44,14 @@ struct LiveVehicle: Identifiable {
 @MainActor
 @Observable
 final class AppModel {
+    /// The app's single live model. `MapScreen`'s initializer can run many
+    /// times while SwiftUI builds and updates the root view; creating a fresh
+    /// model (store, location provider, reminder scheduler, recents) on every
+    /// init wasted work and could re-apply launch flags after the user acted.
+    static let shared = AppModel()
+
+    private static var didApplyLaunchReset = false
+
     let store: TransitStore
     let history = TravelHistory()
     let personalisation = PersonalisationService()
@@ -190,6 +198,11 @@ final class AppModel {
         searchModel = SearchViewModel(store: transitStore, recents: recentSearches)
         let savedModel = savedPlacesModel ?? SavedPlacesViewModel(store: transitStore)
         self.savedPlacesModel = savedModel
+        if ProcessInfo.processInfo.environment["DEMO_RESET_MAP_CONTROLS"] == "1" {
+            // Debug/UI-test harness: start every test from a flat standard map.
+            UserDefaults.standard.removeObject(forKey: StorageKey.mapIs3D)
+            UserDefaults.standard.removeObject(forKey: StorageKey.mapStyle)
+        }
         self.mapControlsModel = mapControlsModel ?? MapControlsModel()
         savedModel.onPlacesChanged = { [weak self] places in
             guard let self else { return }
@@ -198,6 +211,22 @@ final class AppModel {
         }
         personalisation.onTrainingCompleted = { [weak self] in
             self?.rerankTransitJourneys()
+        }
+
+        let launchEnvironment = ProcessInfo.processInfo.environment
+        if !preview, !Self.didApplyLaunchReset {
+            // Debug/UI-test harness flags apply only once per process, before
+            // the rider (or a UI test) starts changing state.
+            Self.didApplyLaunchReset = true
+            if launchEnvironment["DEMO_RESET_RECENTS"] == "1" {
+                searchModel.clearRecents()
+            }
+            if launchEnvironment["DEMO_SEED_SAVED_PLACES"] == "1" {
+                seedDemoSavedPlaces()
+            }
+            if launchEnvironment["DEMO_SAVED_LIST"] == "1" {
+                savedModel.open()
+            }
         }
 
         if preview || ProcessInfo.processInfo.environment["DEMO_PREVIEW"] == "1" {
@@ -2480,6 +2509,20 @@ final class AppModel {
     }
 
     // MARK: - Debug harness (env-var driven)
+
+    /// Two stable saved places for the saved-list UI tests and screenshots.
+    private func seedDemoSavedPlaces() {
+        let wanted = [("DANTE", "Dante"), ("GARIBALDI", "Garibaldi")]
+        for (needle, name) in wanted {
+            guard let index = store.stops.firstIndex(where: {
+                $0.name.caseInsensitiveCompare(needle) == .orderedSame
+            }) else { continue }
+            let stop = store.stops[index]
+            guard !savedPlacesModel.places.contains(where: { $0.stopID == stop.id }) else { continue }
+            savedPlacesModel.beginNaming(.stop(stop, index: index))
+            savedPlacesModel.commitPendingName(entered: name)
+        }
+    }
 
     private func applyDebugFlags() {
         let environment = ProcessInfo.processInfo.environment

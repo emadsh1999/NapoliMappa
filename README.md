@@ -13,6 +13,10 @@ blue location dot, and the avatar gets tired while you wait.
 |---|---|---|
 | ![Stations](docs/shot-r6-step5-light.jpg) | ![3D map](docs/shot-r6-step4-light-3d.jpg) | ![Place](docs/shot-r6-step6-place.jpg) |
 
+| Saved places: Edit mode | Saved places: swipe to delete |
+|---|---|
+| ![Saved list edit mode](docs/shot-r7-saved-edit.jpg) | ![Saved list swipe delete](docs/shot-r7-saved-swipe.jpg) |
+
 ## What works today
 
 - **Real ANM + EAV data** — 2,437 stops, 122 routes, 22,921 trips (weekday,

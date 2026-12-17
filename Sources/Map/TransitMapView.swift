@@ -9,6 +9,8 @@ struct TransitMapView: UIViewRepresentable {
     /// False while the app is inactive/backgrounded: realistic elevation is
     /// downgraded to flat to save GPU and battery, then restored on return.
     var isActive: Bool = true
+    /// Debug/UI-test viewport status (centre, pitch, heading, stop counts).
+    var onStatusChange: ((String) -> Void)?
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -19,6 +21,7 @@ struct TransitMapView: UIViewRepresentable {
     }
 
     func updateUIView(_ mapView: MKMapView, context: Context) {
+        context.coordinator.onStatusChange = onStatusChange
         context.coordinator.update(with: model, is3D: is3D, style: style, isActive: isActive)
     }
 
@@ -86,6 +89,11 @@ struct TransitMapView: UIViewRepresentable {
         private var lastIs3D: Bool?
         private var lastStyle: MapLayerOption?
         private var currentIs3D = false
+        var onStatusChange: ((String) -> Void)?
+        private var lastPublishedStatus: String?
+        #if DEBUG
+        private var pendingDemoHeading: Double?
+        #endif
 
         func makeMapView() -> MKMapView {
             mapView.delegate = self
@@ -104,6 +112,12 @@ struct TransitMapView: UIViewRepresentable {
                 MKCoordinateRegion(center: naplesCenter, latitudinalMeters: 5000, longitudinalMeters: 5000),
                 animated: false
             )
+            #if DEBUG
+            if let rawHeading = ProcessInfo.processInfo.environment["DEMO_MAP_HEADING"],
+               let heading = Double(rawHeading) {
+                pendingDemoHeading = heading
+            }
+            #endif
 
             // Keep MapKit's native compass, but as our own adaptive button
             // outside the built-in chrome, so it matches the glass controls
@@ -111,6 +125,7 @@ struct TransitMapView: UIViewRepresentable {
             let compass = MKCompassButton(mapView: mapView)
             compass.compassVisibility = .adaptive
             compass.translatesAutoresizingMaskIntoConstraints = false
+            compass.accessibilityIdentifier = "map-compass"
             mapView.addSubview(compass)
             NSLayoutConstraint.activate([
                 compass.leadingAnchor.constraint(equalTo: mapView.safeAreaLayoutGuide.leadingAnchor, constant: 16),
@@ -127,6 +142,27 @@ struct TransitMapView: UIViewRepresentable {
             self.model = model
             let effectiveIs3D = is3D && isActive
             syncMapConfiguration(is3D: effectiveIs3D, style: style)
+            #if DEBUG
+            if let heading = pendingDemoHeading {
+                pendingDemoHeading = nil
+                // The first update runs before MapKit has attached the view to
+                // a window, so apply the test heading on the next run loop.
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    let previous = self.mapView.camera
+                    self.mapView.setCamera(
+                        MapCameraHelper.centeredCamera(
+                            at: previous.centerCoordinate,
+                            distance: previous.centerCoordinateDistance,
+                            heading: heading,
+                            is3D: self.currentIs3D
+                        ),
+                        animated: false
+                    )
+                    self.publishStatus()
+                }
+            }
+            #endif
             updatePerson(model)
 
             focusVehicleID = model.focusVehicleID
@@ -176,6 +212,30 @@ struct TransitMapView: UIViewRepresentable {
                     didCenterOnUser = true
                     center(on: user, distance: 2_500, animated: true)
                 }
+            }
+            publishStatus()
+        }
+
+        private func publishStatus() {
+            guard let onStatusChange else { return }
+            let camera = mapView.camera
+            let status = String(
+                format: "center=%.5f,%.5f heading=%.1f pitch=%.1f span=%.4f stations=%d busStops=%d labels=%d",
+                camera.centerCoordinate.latitude,
+                camera.centerCoordinate.longitude,
+                camera.heading,
+                camera.pitch,
+                mapView.region.span.latitudeDelta,
+                stationAnnotations.count,
+                busStopAnnotations.count,
+                stopLabelAnnotations.count
+            )
+            guard status != lastPublishedStatus else { return }
+            lastPublishedStatus = status
+            // Called from updateUIView as well as delegate callbacks; hop to
+            // the next run loop so SwiftUI state is never mutated mid-update.
+            DispatchQueue.main.async {
+                onStatusChange(status)
             }
         }
 
@@ -489,6 +549,7 @@ struct TransitMapView: UIViewRepresentable {
                 )
             }
             reconcileStopLabels(visibleStations: visibleStations, visibleBusStops: visibleBusStops, span: span)
+            publishStatus()
         }
 
         private func reconcileStopLabels(
@@ -963,13 +1024,15 @@ struct TransitMapView: UIViewRepresentable {
         /// rider's chosen 3D pitch once the fit settles so fitting, following
         /// and 3D never fight each other.
         func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
-            guard currentIs3D else { return }
-            let targetPitch = MapCameraHelper.pitch(is3D: true)
-            guard abs(mapView.camera.pitch - targetPitch) > 0.5 else { return }
-            mapView.setCamera(
-                MapCameraHelper.camera(from: mapView.camera, is3D: true),
-                animated: false
-            )
+            if MapCameraHelper.needsPitchRestore(currentPitch: mapView.camera.pitch, is3D: currentIs3D) {
+                // A fit/region change flattened the camera; restore only the
+                // chosen 3D pitch, keeping the fitted centre and zoom.
+                mapView.setCamera(
+                    MapCameraHelper.camera(from: mapView.camera, is3D: true),
+                    animated: false
+                )
+            }
+            publishStatus()
         }
 
         func mapView(_ mapView: MKMapView, didSelect view: MKAnnotationView) {

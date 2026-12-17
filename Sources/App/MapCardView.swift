@@ -22,6 +22,9 @@ struct MapCardView: View {
     @State private var renameText = ""
     @FocusState private var searchFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Chip label column grows with Dynamic Type so short names are not split
+    /// mid-word and longer names wrap cleanly onto a second line.
+    @ScaledMetric(relativeTo: .caption2) private var chipLabelWidth: CGFloat = 76
 
     init(model: AppModel, selectedDetent: Binding<PresentationDetent>, isSideSheet: Bool) {
         _model = Bindable(wrappedValue: model)
@@ -444,8 +447,10 @@ struct MapCardView: View {
             Text(place.name)
                 .font(.caption2.weight(.medium))
                 .foregroundStyle(.primary)
-                .lineLimit(1)
-                .frame(width: 72)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: chipLabelWidth)
         }
         .frame(minWidth: 44, minHeight: 44)
         .contentShape(Rectangle())
@@ -462,7 +467,8 @@ struct MapCardView: View {
                 .font(.caption2.weight(.medium))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-                .frame(width: 72)
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(minWidth: chipLabelWidth)
         }
         .frame(minWidth: 44, minHeight: 44)
         .contentShape(Rectangle())

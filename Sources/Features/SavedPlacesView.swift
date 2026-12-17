@@ -22,6 +22,13 @@ struct SavedPlacesView: View {
                         Section {
                             ForEach(savedPlacesModel.places) { place in
                                 row(place)
+                                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                        Button(role: .destructive) {
+                                            savedPlacesModel.requestRemoval(ids: [place.id])
+                                        } label: {
+                                            Label("Delete", systemImage: "trash")
+                                        }
+                                    }
                             }
                             .onMove { source, destination in
                                 savedPlacesModel.move(from: source, to: destination)

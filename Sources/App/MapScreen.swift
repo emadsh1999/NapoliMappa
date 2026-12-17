@@ -10,9 +10,13 @@ struct MapScreen: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Namespace private var glassNamespace
+    #if DEBUG
+    @State private var debugStatus = ""
+    private let showsDebugStatus = ProcessInfo.processInfo.environment["DEMO_UI_STATUS"] == "1"
+    #endif
 
     init(model: AppModel? = nil) {
-        _model = State(initialValue: model ?? AppModel())
+        _model = State(initialValue: model ?? AppModel.shared)
     }
 
     private var usesSideSheet: Bool {
@@ -32,6 +36,9 @@ struct MapScreen: View {
         .environment(model.searchModel)
         .environment(model.savedPlacesModel)
         .environment(model.mapControlsModel)
+        .overlay(alignment: .bottomLeading) {
+            debugStatusOverlay
+        }
         .onOpenURL { url in
             model.handleDeepLink(url)
         }
@@ -82,7 +89,13 @@ struct MapScreen: View {
     }
 
     private func mapContent(trailingInset: CGFloat) -> some View {
-        TransitMapView(model: model, is3D: mapControls.is3D, style: mapControls.style, isActive: scenePhase == .active)
+        TransitMapView(
+            model: model,
+            is3D: mapControls.is3D,
+            style: mapControls.style,
+            isActive: scenePhase == .active,
+            onStatusChange: statusChangeHandler
+        )
             .ignoresSafeArea()
             .accessibilityLabel("Map of Naples")
             .accessibilityIdentifier("map")
@@ -99,6 +112,32 @@ struct MapScreen: View {
                 .padding(.top, 8)
                 .padding(.trailing, trailingInset)
             }
+    }
+
+    private var statusChangeHandler: ((String) -> Void)? {
+        #if DEBUG
+        guard showsDebugStatus else { return nil }
+        return { debugStatus = $0 }
+        #else
+        return nil
+        #endif
+    }
+
+    @ViewBuilder
+    private var debugStatusOverlay: some View {
+        #if DEBUG
+        if showsDebugStatus {
+            Text(debugStatus)
+                .font(.system(size: 7, weight: .regular, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.4)
+                .padding(2)
+                .allowsHitTesting(false)
+                .accessibilityIdentifier("map-debug-status")
+                .accessibilityLabel(debugStatus)
+        }
+        #endif
     }
 
     // MARK: - Header

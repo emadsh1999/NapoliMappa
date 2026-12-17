@@ -83,6 +83,15 @@ enum MapCameraHelper {
         return copy
     }
 
+    /// True when the map's camera pitch no longer matches the chosen 2D/3D
+    /// mode. MapKit resets pitch when a fitted rect or region is applied, so
+    /// the delegate restores only the pitch and leaves the fitted centre and
+    /// zoom alone.
+    static func needsPitchRestore(currentPitch: CGFloat, is3D: Bool) -> Bool {
+        guard is3D else { return false }
+        return abs(currentPitch - pitch(is3D: true)) > 0.5
+    }
+
     static func configuration(for style: MapLayerOption, is3D: Bool) -> MKMapConfiguration {
         let elevation = elevationStyle(is3D: is3D)
         switch style {
