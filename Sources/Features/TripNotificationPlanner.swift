@@ -1,18 +1,41 @@
 import Foundation
 
+/// The meaningful event a reminder represents. Arriving is the only kind
+/// allowed to be time-sensitive and to play a sound; leave and next-leg
+/// reminders are informational.
+enum TripNotificationKind: String, Equatable, Sendable {
+    case leave
+    case arriving
+    case nextLeg
+}
+
 /// One local reminder for one upcoming ride leg. Scheduled lines (metro, rail,
 /// tram, funicular, EAV, Trenitalia) say “scheduled” so a notification never
 /// pretends a live vehicle exists; live ANM buses can use the measured ETA.
 struct TripNotificationPlan: Equatable, Sendable {
     let identifier: String
+    let journeyID: String
     let legID: String
     /// 0-based ride-leg index; the UI/copy uses `legIndex + 1`.
     let legIndex: Int
     let legCount: Int
+    let kind: TripNotificationKind
     let title: String
     let body: String
     let fireDate: Date
     let isRealtime: Bool
+
+    var interruption: TripReminderInterruption {
+        kind == .arriving ? .timeSensitive : .active
+    }
+
+    var playsSound: Bool {
+        kind == .arriving
+    }
+
+    var threadIdentifier: String {
+        TripReminderScheduler.threadPrefix + journeyID
+    }
 }
 
 /// Pure planner shared by the app (which turns plans into
@@ -51,7 +74,7 @@ enum TripNotificationPlanner {
 
             let routeName = leg.routeShortName ?? route.shortName
             let boardingStop = leg.boardingStopIndex
-                .flatMap { store.stop(at: $0)?.name } ?? "the stop"
+                .flatMap { store.stop(at: $0)?.name } ?? String(localized: "the stop")
             let live = liveETA[leg.id]
             let scheduledDeparture = leg.departure ?? journey.departure
             let effectiveDeparture = live?.expected ?? scheduledDeparture
@@ -62,40 +85,68 @@ enum TripNotificationPlanner {
 
             // Already waiting: remind immediately. Otherwise remind at the
             // leave time, or immediately if that time has already passed.
+            // Anything before `now` is filtered by TripReminderScheduler and
+            // never reaches the notification centre.
             let fireDate = phase == .waitingAtStop
                 ? now.addingTimeInterval(5)
                 : max(now.addingTimeInterval(5), leaveDate)
+            let time = timeText(effectiveDeparture)
+            let suffix = live?.isRealtime == true ? "" : String(localized: " (scheduled)")
 
+            let kind: TripNotificationKind
             let title: String
             let body: String
             if phase == .waitingAtStop {
-                title = "\(routeName) arriving"
+                kind = .arriving
+                title = String(format: String(localized: "%@ arriving"), routeName)
                 if let live, live.isRealtime {
-                    body = "\(routeName) reaches \(boardingStop) in \(max(0, live.minutes)) min."
+                    body = String(
+                        format: String(localized: "%@ reaches %@ in %lld min."),
+                        routeName, boardingStop, max(0, live.minutes)
+                    )
                 } else {
-                    body = "\(routeName) is scheduled at \(boardingStop) at \(timeText(effectiveDeparture))."
+                    body = String(
+                        format: String(localized: "%@ is scheduled at %@ at %@."),
+                        routeName, boardingStop, time
+                    )
                 }
             } else if phase == .walkingToStop || phase == .transferWalk {
-                title = "Time to leave"
+                kind = .leave
+                title = String(localized: "Time to leave")
                 if walkMinutes > 0 {
-                    body = "Walk \(walkMinutes) min to \(boardingStop) for \(routeName) at \(timeText(effectiveDeparture))\(live?.isRealtime == true ? "" : " (scheduled)")."
+                    body = String(
+                        format: String(localized: "Walk %lld min to %@ for %@ at %@%@."),
+                        walkMinutes, boardingStop, routeName, time, suffix
+                    )
                 } else {
-                    body = "Head to \(boardingStop) for \(routeName) at \(timeText(effectiveDeparture))\(live?.isRealtime == true ? "" : " (scheduled)")."
+                    body = String(
+                        format: String(localized: "Head to %@ for %@ at %@%@."),
+                        boardingStop, routeName, time, suffix
+                    )
                 }
             } else {
-                title = "Next leg: \(routeName)"
+                kind = .nextLeg
+                title = String(format: String(localized: "Next leg: %@"), routeName)
                 if isCurrent {
-                    body = "Board \(routeName) at \(boardingStop) at \(timeText(effectiveDeparture))\(live?.isRealtime == true ? "" : " (scheduled)")."
+                    body = String(
+                        format: String(localized: "Board %@ at %@ at %@%@."),
+                        routeName, boardingStop, time, suffix
+                    )
                 } else {
-                    body = "Leg \(index + 1) of \(journey.rideLegs.count): board \(routeName) at \(boardingStop) at \(timeText(effectiveDeparture))\(live?.isRealtime == true ? "" : " (scheduled)")."
+                    body = String(
+                        format: String(localized: "Leg %lld of %lld: board %@ at %@ at %@%@."),
+                        index + 1, journey.rideLegs.count, routeName, boardingStop, time, suffix
+                    )
                 }
             }
 
             result.append(TripNotificationPlan(
                 identifier: identifier(for: leg.id),
+                journeyID: journey.id,
                 legID: leg.id,
                 legIndex: index,
                 legCount: journey.rideLegs.count,
+                kind: kind,
                 title: title,
                 body: body,
                 fireDate: fireDate,

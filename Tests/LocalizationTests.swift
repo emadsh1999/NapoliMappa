@@ -26,7 +26,12 @@ struct LocalizationTests {
             "Hybrid": "Ibrida",
             "Satellite": "Satellite",
             "Walk %lld min": "%lld min a piedi",
-            "%lld stations": "%lld stazioni"
+            "%lld stations": "%lld stazioni",
+            "Trip reminders": "Promemoria viaggio",
+            "Notifications": "Notifiche",
+            "Time to leave": "È ora di partire",
+            "%@ arriving": "%@ in arrivo",
+            "Next leg: %@": "Prossima tratta: %@"
         ]
         for (key, expected) in expectations {
             #expect(

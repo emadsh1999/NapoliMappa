@@ -13,6 +13,7 @@ enum StorageKey {
     static let lastKnownLocation = "last_known_location_v1"
     static let mapIs3D = "map_is_3d_v1"
     static let mapStyle = "map_style_v1"
+    static let tripRemindersEnabled = "trip_reminders_enabled_v1"
 }
 
 enum StorageGroup {

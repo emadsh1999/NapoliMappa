@@ -152,11 +152,11 @@ final class AppModel {
     @ObservationIgnored private var directionsTask: Task<Void, Never>?
     @ObservationIgnored private var locationRequestedAt: Date?
 
-    private let notificationCenter = UNUserNotificationCenter.current()
     @ObservationIgnored private var notificationsAuthorized = false
-    private static let leaveNotificationID = "howtogo.leave"
-    @ObservationIgnored private var scheduledNotificationIDs: [String] = []
-    @ObservationIgnored private var lastNotificationSignature: String?
+    private let reminders: TripReminderScheduler
+    /// Settings > Notifications. Defaults to on, but permission is only
+    /// requested the first time the rider explicitly follows a trip.
+    private(set) var tripRemindersEnabled = true
 
     @ObservationIgnored private var demoBaseDate: Date?
     @ObservationIgnored private var demoBaseWall: Date?
@@ -169,10 +169,15 @@ final class AppModel {
         preview: Bool = false,
         recentSearches: RecentSearchesStore? = nil,
         savedPlacesModel: SavedPlacesViewModel? = nil,
-        mapControlsModel: MapControlsModel? = nil
+        mapControlsModel: MapControlsModel? = nil,
+        reminderCenter: TripReminderCenter? = nil
     ) {
         let transitStore = TransitStore.shared
         store = transitStore
+        self.reminders = TripReminderScheduler(center: reminderCenter ?? SystemTripReminderCenter())
+        if let saved = UserDefaults.standard.object(forKey: StorageKey.tripRemindersEnabled) as? Bool {
+            self.tripRemindersEnabled = saved
+        }
         if ProcessInfo.processInfo.environment["DEMO_RESET_SAVED_PLACES"] == "1" {
             // Debug/UI-test harness: start the saved-place flow from empty.
             SavedPlaceStorage.save([], to: SavedPlacesStore.sharedDefaults)
@@ -624,6 +629,9 @@ final class AppModel {
     }
 
     private func resetDirectionResults() {
+        if isRiding, selectedJourney != nil {
+            cancelLeaveNotification()
+        }
         selectedJourney = nil
         selectedRoutePlan = nil
         focusedLegID = nil
@@ -769,6 +777,12 @@ final class AppModel {
     /// re-ranked option — resolves its own real MapKit walking geometry and
     /// starts focused on its first ride leg.
     func previewJourney(_ journey: TransitJourney) {
+        let journeyChanged = selectedJourney?.id != journey.id
+        if isRiding, journeyChanged {
+            // A journey change cancels every reminder for the old itinerary
+            // before the new leg set is scheduled.
+            cancelLeaveNotification()
+        }
         selectedJourney = journey
         selectedRoutePlan = nil
         routePlans = []
@@ -788,6 +802,9 @@ final class AppModel {
         applyFocusRouteFields(to: journey.rideLegs.first)
 
         refresh()
+        if isRiding, journeyChanged {
+            scheduleLeaveNotificationIfNeeded()
+        }
         mapFocusToken += 1
         refineWalkingRoutes(for: journey)
     }
@@ -847,6 +864,18 @@ final class AppModel {
     func setPersonalisationEnabled(_ enabled: Bool) {
         personalisation.setEnabled(enabled)
         rerankTransitJourneys()
+    }
+
+    func setTripRemindersEnabled(_ enabled: Bool) {
+        guard tripRemindersEnabled != enabled else { return }
+        tripRemindersEnabled = enabled
+        UserDefaults.standard.set(enabled, forKey: StorageKey.tripRemindersEnabled)
+        if enabled, isRiding {
+            requestNotificationPermissionIfNeeded()
+            scheduleLeaveNotificationIfNeeded()
+        } else if !enabled {
+            cancelLeaveNotification()
+        }
     }
 
     func resetPersonalisationLearning() {
@@ -1709,24 +1738,33 @@ final class AppModel {
     // MARK: - Local notifications
 
     private func requestNotificationPermissionIfNeeded() {
-        notificationCenter.requestAuthorization(options: [.alert, .sound]) { [weak self] granted, _ in
-            Task { @MainActor in
-                self?.notificationsAuthorized = granted
-                if granted {
-                    self?.scheduleLeaveNotificationIfNeeded()
-                }
+        guard tripRemindersEnabled else { return }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let granted = await self.reminders.requestAuthorization()
+            guard !Task.isCancelled else { return }
+            self.notificationsAuthorized = granted
+            if granted {
+                self.scheduleLeaveNotificationIfNeeded()
             }
         }
     }
 
-    /// One reminder for every upcoming ride leg. A live ANM bus leg can use
-    /// its measured ETA; scheduled metro/rail/tram/funicular/EAV legs say so.
-    /// Called when following starts, when progress advances, when permission is
-    /// granted and after every realtime poll. The signature check avoids
-    /// re-registering identical requests every second.
+    /// One reminder for every upcoming ride leg, only while the rider is
+    /// explicitly following a trip and reminders are enabled. The scheduler
+    /// keeps a fixed pending request per leg, ignores ETA drift under two
+    /// minutes and only replaces pending requests silently on bigger shifts
+    /// or a meaningful event change.
     private func scheduleLeaveNotificationIfNeeded() {
         let current = currentDate()
-        guard isRiding, notificationsAuthorized, let journey = selectedJourney else {
+        guard isRiding, tripRemindersEnabled, notificationsAuthorized,
+              let journey = selectedJourney else {
+            cancelLeaveNotification()
+            return
+        }
+        // Arriving at the destination is trip end: drop both pending and
+        // already-delivered reminders for this trip.
+        if tripProgress?.phase == .arrived {
             cancelLeaveNotification()
             return
         }
@@ -1749,41 +1787,11 @@ final class AppModel {
             liveETA: etas,
             now: current
         )
-        let signature = plans.map { plan -> String in
-            let fire = plan.fireDate.timeIntervalSince(current) > 60
-                ? "\(Int(plan.fireDate.timeIntervalSince1970 / 60))"
-                : "now"
-            return "\(plan.identifier)|\(plan.title)|\(plan.body)|\(fire)"
-        }.joined(separator: "\n")
-        guard signature != lastNotificationSignature else { return }
-        lastNotificationSignature = signature
-
-        let oldIDs = scheduledNotificationIDs + [Self.leaveNotificationID]
-        notificationCenter.removePendingNotificationRequests(withIdentifiers: oldIDs)
-        notificationCenter.removeDeliveredNotifications(withIdentifiers: oldIDs)
-        scheduledNotificationIDs = plans.map(\.identifier)
-
-        for plan in plans {
-            let content = UNMutableNotificationContent()
-            content.title = plan.title
-            content.body = plan.body
-            content.sound = .default
-            let delay = max(1, plan.fireDate.timeIntervalSince(current))
-            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: delay, repeats: false)
-            notificationCenter.add(UNNotificationRequest(
-                identifier: plan.identifier,
-                content: content,
-                trigger: trigger
-            ))
-        }
+        reminders.reconcile(plans: plans, now: current)
     }
 
     private func cancelLeaveNotification() {
-        let ids = scheduledNotificationIDs + [Self.leaveNotificationID]
-        notificationCenter.removePendingNotificationRequests(withIdentifiers: ids)
-        notificationCenter.removeDeliveredNotifications(withIdentifiers: ids)
-        scheduledNotificationIDs = []
-        lastNotificationSignature = nil
+        reminders.cancelAll()
     }
 
     /// Keeps the followed vehicle in step with `TripProgress`. When the trip

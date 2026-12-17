@@ -13,6 +13,23 @@ struct SettingsView: View {
             Form {
                 Section {
                     Toggle(
+                        "Trip reminders",
+                        isOn: Binding(
+                            get: { model.tripRemindersEnabled },
+                            set: { model.setTripRemindersEnabled($0) }
+                        )
+                    )
+                    Text("Remind me when to leave and when my vehicle is arriving, only for trips I am following.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } header: {
+                    Text("Notifications")
+                } footer: {
+                    Text("When you first follow a trip, iOS asks for notification permission. HowToGo uses it only for trip reminders you asked for: when to leave and when your vehicle is arriving. No marketing or other notifications are sent.")
+                }
+
+                Section {
+                    Toggle(
                         "Personalise route suggestions",
                         isOn: Binding(
                             get: { model.personalisationEnabled },
