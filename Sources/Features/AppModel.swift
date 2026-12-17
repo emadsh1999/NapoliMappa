@@ -145,52 +145,47 @@ final class AppModel {
     @ObservationIgnored private var overlayRevision = 0
 
     private let locationProvider = LocationProvider()
-    private let realtimeClient = ANMRealtimeClient()
-    private let liveActivity = TripLiveActivityController()
-    private let watchSession = PhoneWatchSession()
-    @ObservationIgnored private var realtimeSnapshot: ANMRealtimeSnapshot?
-    @ObservationIgnored private var realtimeError = false
-    @ObservationIgnored private var isFetchingRealtime = false
-    @ObservationIgnored private var lastRealtimeAttempt: Date?
+    private let watchSession: PhoneWatchSession
+    private let trip: TripCoordinator
+    private let realtime: RealtimeCoordinator
     @ObservationIgnored private var lastFocusVehicle: LiveVehicle?
     @ObservationIgnored private var focusMissingSince: Date?
 
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var refreshCadence: RefreshCadence = .idle
     @ObservationIgnored private var isSceneActive = true
-    @ObservationIgnored private var lastLiveActivityState: TripActivityAttributes.ContentState?
-    @ObservationIgnored private var lastLiveActivityUpdate: Date?
-    @ObservationIgnored private var realtimeRerankKey: Int?
     @ObservationIgnored private var waitingTask: Task<Void, Never>?
     @ObservationIgnored private var directionsTask: Task<Void, Never>?
     @ObservationIgnored private var locationRequestedAt: Date?
 
-    @ObservationIgnored private var notificationsAuthorized = false
-    private let reminders: TripReminderScheduler
     /// Settings > Notifications. Defaults to on, but permission is only
     /// requested the first time the rider explicitly follows a trip.
-    private(set) var tripRemindersEnabled = true
+    var tripRemindersEnabled: Bool { trip.remindersEnabled }
 
     @ObservationIgnored private var demoBaseDate: Date?
     @ObservationIgnored private var demoBaseWall: Date?
     @ObservationIgnored private var didAutoBoard = false
 
     private let tiredAfter: TimeInterval = 8
-    private let realtimeInterval: TimeInterval = 15
 
     init(
         preview: Bool = false,
         recentSearches: RecentSearchesStore? = nil,
         savedPlacesModel: SavedPlacesViewModel? = nil,
         mapControlsModel: MapControlsModel? = nil,
-        reminderCenter: TripReminderCenter? = nil
+        reminderCenter: TripReminderCenter? = nil,
+        realtime: RealtimeCoordinator? = nil
     ) {
         let transitStore = TransitStore.shared
         store = transitStore
-        self.reminders = TripReminderScheduler(center: reminderCenter ?? SystemTripReminderCenter())
-        if let saved = UserDefaults.standard.object(forKey: StorageKey.tripRemindersEnabled) as? Bool {
-            self.tripRemindersEnabled = saved
-        }
+        let watch = PhoneWatchSession()
+        self.watchSession = watch
+        self.trip = TripCoordinator(
+            reminders: TripReminderScheduler(center: reminderCenter ?? SystemTripReminderCenter()),
+            liveActivity: TripLiveActivityController(),
+            watchSession: watch
+        )
+        self.realtime = realtime ?? RealtimeCoordinator()
         if ProcessInfo.processInfo.environment["DEMO_RESET_SAVED_PLACES"] == "1" {
             // Debug/UI-test harness: start the saved-place flow from empty.
             SavedPlaceStorage.save([], to: SavedPlacesStore.sharedDefaults)
@@ -915,8 +910,7 @@ final class AppModel {
 
     func setTripRemindersEnabled(_ enabled: Bool) {
         guard tripRemindersEnabled != enabled else { return }
-        tripRemindersEnabled = enabled
-        UserDefaults.standard.set(enabled, forKey: StorageKey.tripRemindersEnabled)
+        trip.setRemindersEnabled(enabled)
         if enabled, isRiding {
             requestNotificationPermissionIfNeeded()
             scheduleLeaveNotificationIfNeeded()
@@ -1019,7 +1013,7 @@ final class AppModel {
         selectedStopIndex = leg.boardingStopIndex
         trackedDestinationIndex = leg.alightingStopIndex
         journeyRouteIndex = routeIndex
-        lastRealtimeAttempt = nil
+        realtime.resetAttempt()
     }
 
     private func applyFocus(
@@ -1129,7 +1123,7 @@ final class AppModel {
             for: leg,
             notBefore: notBefore,
             walkMinutesBefore: walkMinutesBefore,
-            from: realtimeSnapshot,
+            from: realtime.snapshot,
             reference: Date()
         )
     }
@@ -1141,24 +1135,15 @@ final class AppModel {
         from snapshot: ANMRealtimeSnapshot?,
         reference: Date
     ) -> LiveBusArrival? {
-        guard let leg, leg.kind == .ride,
-              let routeIndex = leg.routeIndex,
-              let direction = leg.direction,
-              let boardingStopIndex = leg.boardingStopIndex else { return nil }
-        let lowerBound = notBefore ?? now
-        // Only claim a live bus the rider could actually board. A feed entry
-        // hours after the scheduled departure belongs to a different run.
-        let deadline = lowerBound.addingTimeInterval(45 * 60)
-        return liveArrivals(
-            routeIndex: routeIndex,
-            direction: direction,
-            boardingStopIndex: boardingStopIndex,
-            from: snapshot,
-            reference: reference
-        ).first { arrival in
-            arrival.expected >= lowerBound.addingTimeInterval(-30)
-                && arrival.expected <= deadline
-        }?.withLeaveIn(walkMinutes: walkMinutesBefore)
+        LiveArrivalCalculator.arrival(
+            for: leg,
+            notBefore: notBefore,
+            walkMinutesBefore: walkMinutesBefore,
+            snapshot: snapshot,
+            reference: reference,
+            defaultLowerBound: now,
+            store: store
+        )
     }
 
     /// The live bus the rider can actually catch after walking to the stop.
@@ -1287,107 +1272,14 @@ final class AppModel {
         direction: Int,
         boardingStopIndex: Int
     ) -> [LiveBusArrival] {
-        liveArrivals(
+        LiveArrivalCalculator.arrivals(
             routeIndex: routeIndex,
             direction: direction,
             boardingStopIndex: boardingStopIndex,
-            from: realtimeSnapshot,
-            reference: Date()
+            snapshot: realtime.snapshot,
+            reference: Date(),
+            store: store
         )
-    }
-
-    private func liveArrivals(
-        routeIndex: Int,
-        direction: Int,
-        boardingStopIndex: Int,
-        from snapshot: ANMRealtimeSnapshot?,
-        reference: Date
-    ) -> [LiveBusArrival] {
-        guard let route = store.route(at: routeIndex),
-              LiveCapability.supports(route),
-              let snapshot,
-              let boardingStop = store.stop(at: boardingStopIndex) else { return [] }
-
-        let externalRouteID = route.id.hasPrefix("ANM:") ? String(route.id.dropFirst(4)) : route.id
-        let feedStopID = boardingStop.id.hasPrefix("ANM:") ? String(boardingStop.id.dropFirst(4)) : boardingStop.id
-
-        var result: [LiveBusArrival] = []
-        for vehicle in snapshot.vehicles where vehicle.routeID == externalRouteID {
-            if let vehicleDirection = vehicle.direction, vehicleDirection != direction { continue }
-            guard let tripID = vehicle.tripID,
-                  let trip = store.trip(externalID: tripID),
-                  let boardingPosition = trip.stops.firstIndex(where: { $0.stopIndex == boardingStopIndex }) else { continue }
-
-            // Drop buses that have already left the boarding stop.
-            if let currentStopID = vehicle.currentStopID,
-               let currentPosition = trip.stops.firstIndex(where: { stopID(for: $0.stopIndex) == currentStopID }),
-               currentPosition > boardingPosition {
-                continue
-            }
-
-            let scheduled = TransitClock.date(
-                secondsSinceMidnight: trip.stops[boardingPosition].arrival,
-                on: reference
-            )
-
-            // Trip updates can be minutes behind the vehicle feed, and their
-            // absolute times may already be in the past. The measured stop
-            // sequence is the freshest delay signal; trip updates are only a
-            // fallback.
-            let measuredDelay: TimeInterval = {
-                if let sequence = vehicle.currentStopSequence,
-                   sequence >= 1,
-                   sequence <= trip.stops.count {
-                    let current = TransitClock.date(
-                        secondsSinceMidnight: trip.stops[sequence - 1].arrival,
-                        on: reference
-                    )
-                    return reference.timeIntervalSince(current)
-                }
-                if let update = snapshot.stopUpdates[tripID]?[feedStopID] {
-                    if let time = update.time {
-                        return time.timeIntervalSince(scheduled)
-                    }
-                    if let delay = update.delay {
-                        return TimeInterval(delay)
-                    }
-                }
-                return 0
-            }()
-
-            // Ignore absurd measurements (wrong service day, parked bus, …).
-            let delay = min(max(measuredDelay, -300), 2_700)
-            let expected = scheduled.addingTimeInterval(delay)
-
-            guard expected.timeIntervalSince(reference) > -120 else { continue }
-            let minutes = max(0, Int((expected.timeIntervalSince(reference) / 60).rounded()))
-            // current_stop_sequence is 1-based and identifies the stop the
-            // vehicle is working towards. The gap to the boarding stop is how
-            // many stops the rider still has to watch the bus pass.
-            let stopsAway: Int? = {
-                guard let sequence = vehicle.currentStopSequence, sequence >= 1 else { return nil }
-                return max(0, boardingPosition - (sequence - 1))
-            }()
-            result.append(LiveBusArrival(
-                id: "live-\(vehicle.id)",
-                vehicleID: vehicle.id,
-                vehicleLabel: vehicle.label,
-                expected: expected,
-                minutes: minutes,
-                routeShortName: route.shortName,
-                boardingStopName: boardingStop.name,
-                isRealtime: true,
-                stopsAway: stopsAway,
-                leaveInMinutes: nil
-            ))
-        }
-
-        return result.sorted { $0.expected < $1.expected }
-    }
-
-    private func stopID(for stopIndex: Int) -> String? {
-        guard let stop = store.stop(at: stopIndex) else { return nil }
-        return stop.id.hasPrefix("ANM:") ? String(stop.id.dropFirst(4)) : stop.id
     }
 
     /// Resolves real MapKit geometry for every access, transfer and egress
@@ -1546,7 +1438,7 @@ final class AppModel {
         trackedDestinationIndex = destinationStopIndex
         resetRideState()
         isShowingPicker = false
-        lastRealtimeAttempt = nil
+        realtime.resetAttempt()
         refresh()
     }
 
@@ -1556,7 +1448,7 @@ final class AppModel {
         selectedStopIndex = nil
         trackedDestinationIndex = nil
         focusedLegID = nil
-        realtimeSnapshot = nil
+        realtime.reset()
         feedStatus = .none
         cancelWalkingRefinement(clearCache: true)
         resetRideState()
@@ -1738,52 +1630,19 @@ final class AppModel {
         lastAutomaticProgressKey = nil
         manualFocusedLegID = nil
         cancelLeaveNotification()
-        liveActivity.end()
-        lastLiveActivityState = nil
-        lastLiveActivityUpdate = nil
-        watchSession.publish(trip: nil)
+        trip.endLiveActivity()
         locationProvider.endTripTracking()
     }
 
-    /// Called after every refresh and when riding starts. The activity follows
-    /// the `TripProgress` current leg for every mode; scheduled rail/metro/tram/
-    /// funicular/EAV services get a “scheduled” card instead of live data.
+    /// Called after every refresh and when riding starts. The coordinator owns
+    /// the throttled ActivityKit lifecycle; the model decides when the trip has
+    /// reached its destination so background location can stop.
     private func refreshLiveActivity(at current: Date) {
-        guard let trip = tripActivity(at: current) else {
-            let wasShowingTrip = lastLiveActivityState != nil
-            liveActivity.end()
-            lastLiveActivityState = nil
-            lastLiveActivityUpdate = nil
-            if wasShowingTrip {
-                watchSession.publish(trip: nil)
-            }
-            return
-        }
-
-        if liveActivity.isActive {
-            // ActivityKit updates are expensive and rate-limited. Update on a
-            // meaningful state change, otherwise at most every 15 seconds.
-            let changed = TripActivityChange.isMeaningful(
-                from: lastLiveActivityState,
-                to: trip.state
-            )
-            let elapsed = lastLiveActivityUpdate.map { current.timeIntervalSince($0) } ?? .infinity
-            guard changed || elapsed >= 15 else { return }
-            liveActivity.update(state: trip.state, staleDate: trip.staleDate)
-        } else {
-            liveActivity.start(
-                attributes: trip.attributes,
-                state: trip.state,
-                staleDate: trip.staleDate
-            )
-        }
-        lastLiveActivityState = trip.state
-        lastLiveActivityUpdate = current
-        watchSession.publish(trip: WatchTripSnapshot(
-            journeyID: trip.attributes.journeyID,
-            state: trip.state
-        ))
-        if trip.state.phase == .arrived {
+        let arrived = trip.updateLiveActivity(
+            payload: activityPayload(at: current),
+            at: current
+        )
+        if arrived {
             // Keep the arrival card visible but stop using background location.
             locationProvider.endTripTracking()
         }
@@ -1792,9 +1651,7 @@ final class AppModel {
     /// Builds the one payload both the Live Activity and the watch render from
     /// the current `TripProgress` leg. Any ride mode is allowed; only a current
     /// ANM surface bus can supply live ETA/stops-away data.
-    private func tripActivity(
-        at current: Date
-    ) -> (attributes: TripActivityAttributes, state: TripActivityAttributes.ContentState, staleDate: Date)? {
+    private func activityPayload(at current: Date) -> TripActivityPayload? {
         guard isRiding,
               let journey = selectedJourney,
               let progress = tripProgress,
@@ -1812,38 +1669,25 @@ final class AppModel {
             notBefore: earliestCatch(for: ride, in: journey),
             walkMinutesBefore: walkMinutesBefore(ride, in: journey)
         )
-        guard let attributes = TripActivityBuilder.attributes(
-            for: journey,
-            store: store,
-            originName: "Your location",
-            destinationName: destinationName
-        ),
-        let state = TripActivityBuilder.state(
-            for: journey,
+        return TripCoordinator.activityPayload(
+            journey: journey,
             progress: progress,
             store: store,
+            destinationName: destinationName,
             live: live,
             stopsRemaining: rideProgress?.stopsRemaining,
-            destinationName: destinationName,
             at: current
-        ) else { return nil }
-
-        return (
-            attributes,
-            state,
-            TripActivityBuilder.staleDate(for: journey, now: current)
         )
     }
 
     // MARK: - Local notifications
 
     private func requestNotificationPermissionIfNeeded() {
-        guard tripRemindersEnabled else { return }
+        guard trip.remindersEnabled else { return }
         Task { @MainActor [weak self] in
             guard let self else { return }
-            let granted = await self.reminders.requestAuthorization()
+            let granted = await self.trip.requestAuthorizationIfNeeded()
             guard !Task.isCancelled else { return }
-            self.notificationsAuthorized = granted
             if granted {
                 self.scheduleLeaveNotificationIfNeeded()
             }
@@ -1857,7 +1701,7 @@ final class AppModel {
     /// or a meaningful event change.
     private func scheduleLeaveNotificationIfNeeded() {
         let current = currentDate()
-        guard isRiding, tripRemindersEnabled, notificationsAuthorized,
+        guard isRiding, trip.remindersEnabled, trip.notificationsAuthorized,
               let journey = selectedJourney else {
             cancelLeaveNotification()
             return
@@ -1880,18 +1724,18 @@ final class AppModel {
             }
         }
 
-        let plans = TripNotificationPlanner.plans(
-            for: journey,
+        let plans = TripCoordinator.notificationPlans(
+            journey: journey,
             progress: tripProgress,
             store: store,
             liveETA: etas,
             now: current
         )
-        reminders.reconcile(plans: plans, now: current)
+        trip.reconcileReminders(plans: plans, now: current)
     }
 
     private func cancelLeaveNotification() {
-        reminders.cancelAll()
+        trip.cancelReminders()
     }
 
     /// Keeps the followed vehicle in step with `TripProgress`. When the trip
@@ -2016,7 +1860,7 @@ final class AppModel {
                 }
                 vehicles.append(lastFocusVehicle)
                 if let since = focusMissingSince,
-                   Date().timeIntervalSince(since) > realtimeInterval * 3 {
+                   Date().timeIntervalSince(since) > realtime.interval * 3 {
                     isRiding = false
                     self.focusVehicleID = nil
                     self.lastFocusVehicle = nil
@@ -2043,7 +1887,7 @@ final class AppModel {
 
         var result: [LiveVehicle] = []
 
-        if LiveCapability.supports(route), let snapshot = realtimeSnapshot {
+        if LiveCapability.supports(route), let snapshot = realtime.snapshot {
             let externalRouteID = route.id.hasPrefix("ANM:") ? String(route.id.dropFirst(4)) : route.id
             let onRoute = snapshot.vehicles.filter { $0.routeID == externalRouteID }
             for vehicle in onRoute where vehicle.direction == nil || vehicle.direction == direction.direction {
@@ -2097,9 +1941,9 @@ final class AppModel {
 
         if !LiveCapability.supports(route) {
             feedStatus = .timetable
-        } else if isFetchingRealtime && realtimeSnapshot == nil {
+        } else if realtime.isFetching && realtime.snapshot == nil {
             feedStatus = .connecting
-        } else if realtimeError {
+        } else if realtime.lastError {
             feedStatus = .error
         } else {
             feedStatus = .timetable
@@ -2114,7 +1958,7 @@ final class AppModel {
     /// rider cannot catch it, so drawing it as "their" bus would be misleading.
     private func appendJourneyVehicles() {
         guard let journey = selectedJourney,
-              let snapshot = realtimeSnapshot else { return }
+              let snapshot = realtime.snapshot else { return }
 
         var seen = Set(vehicles.map(\.id))
         let now = Date()
@@ -2220,110 +2064,76 @@ final class AppModel {
         stopIndex: Int,
         current: Date
     ) -> Date {
-        let scheduled = TransitClock.date(secondsSinceMidnight: scheduledSeconds, on: current)
-        guard let snapshot = realtimeSnapshot,
-              !trip.externalID.isEmpty,
-              let stop = store.stop(at: stopIndex),
-              stop.id.hasPrefix("ANM:"),
-              let updates = snapshot.stopUpdates[trip.externalID] else {
-            return scheduled
-        }
-
-        let feedStopID = String(stop.id.dropFirst(4))
-        guard let update = updates[feedStopID] else { return scheduled }
-        if let time = update.time {
-            return time
-        }
-        if let delay = update.delay {
-            return scheduled.addingTimeInterval(TimeInterval(delay))
-        }
-        return scheduled
+        LiveArrivalCalculator.arrivalDate(
+            for: trip,
+            scheduledSeconds: scheduledSeconds,
+            stopIndex: stopIndex,
+            current: current,
+            snapshot: realtime.snapshot,
+            store: store
+        )
     }
 
     // MARK: - Realtime polling
 
     private func requestRealtimeIfNeeded() {
-        // Never poll in the background unless a trip is being followed; an
-        // idle backgrounded app should do no network or join work.
-        guard isSceneActive || isRiding else { return }
-        let wall = Date()
-        guard !isFetchingRealtime else { return }
-        if let last = lastRealtimeAttempt, wall.timeIntervalSince(last) < realtimeInterval { return }
-
-        lastRealtimeAttempt = wall
-        isFetchingRealtime = true
-        if realtimeSnapshot == nil && feedStatus == .none {
-            feedStatus = .connecting
-        }
-
-        Task { [weak self] in
-            guard let self else { return }
-            do {
-                let snapshot = try await self.realtimeClient.fetch()
-                let previousKey = self.realtimeRerankKey
-                self.realtimeSnapshot = snapshot
-                self.realtimeError = false
-                self.lastFeedUpdate = snapshot.fetchedAt
-                #if DEBUG
-                // Joining GTFS-RT trips to the bundle is CPU work and does
-                // not belong on the main actor at 15-second cadence.
-                let store = self.store
-                Task.detached(priority: .utility) {
-                    ANMRealtimeClient.logJoinStats(snapshot: snapshot, store: store)
+        // The coordinator never polls in the background unless a trip is being
+        // followed, so an idle backgrounded app does no network or join work.
+        realtime.pollIfNeeded(
+            now: Date(),
+            isSceneActive: isSceneActive,
+            isRiding: isRiding,
+            rerankKey: { [weak self] snapshot in
+                self?.realtimeRerankKey(for: snapshot) ?? 0
+            },
+            onFinish: { [weak self] outcome in
+                guard let self else { return }
+                switch outcome {
+                case .snapshot(let snapshot, let rerankKeyChanged):
+                    self.lastFeedUpdate = snapshot.fetchedAt
+                    #if DEBUG
+                    // Joining GTFS-RT trips to the bundle is CPU work and does
+                    // not belong on the main actor at 15-second cadence.
+                    let store = self.store
+                    Task.detached(priority: .utility) {
+                        ANMRealtimeClient.logJoinStats(snapshot: snapshot, store: store)
+                    }
+                    #endif
+                    // Re-rank only when a live ETA that affects the list moved
+                    // by at least 30 s; a new poll id with the same prediction
+                    // is a no-op for the planner.
+                    if rerankKeyChanged {
+                        self.rerankTransitJourneys()
+                    }
+                    self.scheduleLeaveNotificationIfNeeded()
+                case .failure:
+                    break
                 }
-                #endif
-                let newKey = self.realtimeRerankKey(for: snapshot)
-                self.realtimeRerankKey = newKey
-                // Re-rank only when a live ETA that affects the list moved by
-                // at least 30 s; a new poll id with the same prediction is a
-                // no-op for the planner.
-                if newKey != previousKey {
-                    self.rerankTransitJourneys()
-                }
-                self.scheduleLeaveNotificationIfNeeded()
-            } catch {
-                self.realtimeError = true
+                self.refresh()
             }
-            self.isFetchingRealtime = false
-            self.refresh()
+        )
+        if realtime.isFetching && realtime.snapshot == nil && feedStatus == .none {
+            feedStatus = .connecting
         }
     }
 
     /// Cheap signature of the live ETAs that actually affect re-ranking
     /// (single-ride bus journeys). Expected times are bucketed to 30 seconds.
     private func realtimeRerankKey(for snapshot: ANMRealtimeSnapshot?) -> Int {
-        guard let snapshot else { return 0 }
-        var hasher = Hasher()
-        for journey in scheduledTransitJourneys {
-            guard journey.rideLegs.count == 1,
-                  let ride = journey.rideLegs.first,
-                  let routeIndex = ride.routeIndex,
-                  let route = store.route(at: routeIndex),
-                  LiveCapability.supports(route),
-                  let scheduledDeparture = ride.departure else {
-                hasher.combine(journey.id)
-                continue
-            }
-            let walkMinutes = journey.legs.first?.minutes ?? 0
-            let walkReady = now.addingTimeInterval(TimeInterval(walkMinutes * 60))
-            let earliest = max(walkReady, scheduledDeparture.addingTimeInterval(-600))
-            let arrival = liveArrival(
-                for: ride,
-                notBefore: earliest,
+        RealtimeRerankSignature.make(
+            journeys: scheduledTransitJourneys,
+            store: store,
+            now: now,
+            snapshot: snapshot
+        ) { [self] leg, notBefore, walkMinutes in
+            liveArrival(
+                for: leg,
+                notBefore: notBefore,
                 walkMinutesBefore: walkMinutes,
                 from: snapshot,
                 reference: now
             )
-            hasher.combine(journey.id)
-            if let arrival {
-                let bucket = Int((arrival.expected.timeIntervalSince1970 / 30).rounded())
-                hasher.combine(bucket)
-                hasher.combine(arrival.id)
-            } else {
-                hasher.combine(0)
-            }
         }
-        return hasher.finalize()
     }
 
     /// Starts, slows or stops the model clock. There is no timer at all when

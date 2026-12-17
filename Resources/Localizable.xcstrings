@@ -1860,6 +1860,46 @@
           }
         }
       }
+    },
+    "Central station": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stazione centrale"
+          }
+        }
+      }
+    },
+    "Interchange": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interscambio"
+          }
+        }
+      }
+    },
+    "Local stop": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fermata locale"
+          }
+        }
+      }
+    },
+    "Main station": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stazione principale"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -1,6 +1,6 @@
 import Foundation
 import CoreLocation
-import CoreML
+@preconcurrency import CoreML
 
 // MARK: - Travel history (on-device personalisation)
 
@@ -13,7 +13,8 @@ struct TravelEvent: Codable {
     let mode: String
 }
 
-final class TravelHistory: @unchecked Sendable {
+@MainActor
+final class TravelHistory {
     private let storageKey = StorageKey.travelHistory
     private let defaults: UserDefaults
     private(set) var events: [TravelEvent] = []
@@ -125,7 +126,7 @@ struct PreferenceFeatures {
     }
 }
 
-final class PreferenceScorer: @unchecked Sendable {
+final class PreferenceScorer: Sendable {
     // Keep in sync with the generated model; used as a fallback.
     private static let weights: [Double] = [
         0.0, 0.0, 0.1, 1.1, 1.5, 1.0, 0.5, -0.9, -0.6, -0.7, -0.5, 0.6,

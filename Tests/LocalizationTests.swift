@@ -41,6 +41,23 @@ struct LocalizationTests {
         }
     }
 
+    @Test("Round 7 station classification labels are localised in Italian")
+    func stationLabelsLocalised() throws {
+        let italian = try italianBundle()
+        let expectations = [
+            "Central station": "Stazione centrale",
+            "Interchange": "Interscambio",
+            "Local stop": "Fermata locale",
+            "Main station": "Stazione principale"
+        ]
+        for (key, expected) in expectations {
+            #expect(
+                italian.localizedString(forKey: key, value: nil, table: nil) == expected,
+                "Italian translation missing for \(key)"
+            )
+        }
+    }
+
     @Test("Saved-place removal titles format correctly in Italian")
     func removalTitleFormatting() throws {
         let italian = try italianBundle()

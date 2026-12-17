@@ -147,7 +147,7 @@ struct ScheduledRide {
 ///
 /// Every lookup table is built once in `init` and only read afterwards, so the
 /// store can safely be handed to a background planning task.
-final class TransitStore: @unchecked Sendable {
+final class TransitStore: Sendable {
     static let shared: TransitStore = {
         guard let url = Bundle.main.url(forResource: "napoli_transit", withExtension: "json"),
               let store = try? TransitStore(contentsOf: url) else {
