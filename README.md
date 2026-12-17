@@ -5,29 +5,13 @@ any place, compare car, walk, bike and transit, and see live ANM buses on the
 route you are about to take. The map uses a little person avatar instead of the
 blue location dot, and the avatar gets tired while you wait.
 
-| Transit journey with a live bus | Car directions | Bike directions |
+| Transit journey with a live bus | Door-to-door itinerary | Search card over the map |
 |---|---|---|
-| ![Journey](docs/shot-journey.png) | ![Car](docs/shot-car.png) | ![Bike](docs/shot-bike.png) |
+| ![Journey](docs/shot-journey.jpg) | ![Transit](docs/shot-transit.jpg) | ![Search](docs/shot-r6-step3-light.jpg) |
 
-| Door-to-door itinerary | Search card over the map | Place card with Directions |
+| Station circles | 3D map and glass controls | Place card with Directions |
 |---|---|---|
-| ![Transit](docs/shot-transit.png) | ![Search](docs/shot-r6-step3-light.png) | ![Place](docs/shot-r6-step6-place.png) |
-
-| Station circles | 3D map and glass controls | Italian |
-|---|---|---|
-| ![Stations](docs/shot-r6-step5-light.png) | ![3D map](docs/shot-r6-step4-light-3d.png) | ![Italiano](docs/shot-r6-step7-italian.png) |
-
-| Glass controls, dark | Large Dynamic Type | Split view on iPad |
-|---|---|---|
-| ![Glass dark](docs/shot-r6-step6-dark.png) | ![Large text](docs/shot-r6-step6-large-text.png) | ![iPad](docs/shot-r6-step3-ipad.png) |
-
-| Optional saved-place name | Delete confirmation | Single card with a saved place |
-|---|---|---|
-| ![Name this place](docs/shot-r6-step1-naming-light.png) | ![Delete confirmation](docs/shot-r6-step1-delete-confirm-light.png) | ![Saved chip](docs/shot-r6-step3-idle-saved-light.png) |
-
-| Destination offers | Ride mode | Waiting (tired) |
-|---|---|---|
-| ![Offers](docs/shot-offers.png) | ![Riding](docs/shot-riding.png) | ![Tired](docs/shot-tired.png) |
+| ![Stations](docs/shot-r6-step5-light.jpg) | ![3D map](docs/shot-r6-step4-light-3d.jpg) | ![Place](docs/shot-r6-step6-place.jpg) |
 
 ## What works today
 

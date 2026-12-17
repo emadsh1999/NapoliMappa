@@ -112,7 +112,7 @@ struct ViewModelTests {
         let controls = MapControlsModel(defaults: defaults)
         #expect(!controls.is3D)
         #expect(controls.style == .standard)
-        #expect(controls.modeTitle == "2D")
+        #expect(controls.modeTitle == "3D", "flat map button offers the mode it will switch to")
         #expect(controls.modeToggleAccessibilityLabel == String(localized: "Switch to 3D map"))
 
         controls.toggle3D()
@@ -124,7 +124,7 @@ struct ViewModelTests {
         let relaunched = MapControlsModel(defaults: defaults)
         #expect(relaunched.is3D)
         #expect(relaunched.style == .hybrid)
-        #expect(relaunched.modeTitle == "3D")
+        #expect(relaunched.modeTitle == "2D", "3D map button offers the mode it will switch to")
         #expect(relaunched.modeToggleAccessibilityLabel == String(localized: "Switch to 2D map"))
 
         relaunched.set3D(false)

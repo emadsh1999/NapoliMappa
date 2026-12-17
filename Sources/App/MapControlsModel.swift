@@ -24,9 +24,10 @@ final class MapControlsModel {
         self.style = MapLayerOption(rawValue: rawStyle) ?? .standard
     }
 
-    /// Label inside the round toggle: "2D" or "3D".
+    /// Label inside the round toggle: the mode tapping it will switch to
+    /// ("3D" while the map is flat, "2D" while it is pitched).
     var modeTitle: String {
-        is3D ? String(localized: "3D") : String(localized: "2D")
+        is3D ? String(localized: "2D") : String(localized: "3D")
     }
 
     /// Accessibility label describing what tapping the toggle will do.

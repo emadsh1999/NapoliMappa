@@ -7,6 +7,19 @@ enum GlassSurfaceKind {
     case clear
 }
 
+#if DEBUG
+/// Debug-only environment switches, evaluated once per process.
+private enum GlassDemoFlags {
+    static let reduceTransparency = ProcessInfo.processInfo.environment["DEMO_REDUCE_TRANSPARENCY"] == "1"
+    static let forceFallback = ProcessInfo.processInfo.environment["DEMO_GLASS_FALLBACK"] == "1"
+}
+#else
+private enum GlassDemoFlags {
+    static let reduceTransparency = false
+    static let forceFallback = false
+}
+#endif
+
 /// Preview/test hook that forces the pre-iOS-26 material path even on a newer
 /// simulator, so both code paths can be inspected side by side.
 private struct GlassFallbackKey: EnvironmentKey {
@@ -53,13 +66,14 @@ struct GlassBackground<S: InsettableShape>: ViewModifier {
 
     /// Debug-harness switches (same family as `DEMO_*` in `AppModel`) so the
     /// Reduce Transparency and pre-iOS-26 fallback paths can be screenshotted
-    /// on a simulator whose Settings app does not expose them.
+    /// on a simulator whose Settings app does not expose them. Read once at
+    /// launch and compiled out of release builds.
     private static var demoReduceTransparency: Bool {
-        ProcessInfo.processInfo.environment["DEMO_REDUCE_TRANSPARENCY"] == "1"
+        GlassDemoFlags.reduceTransparency
     }
 
     private static var demoForceFallback: Bool {
-        ProcessInfo.processInfo.environment["DEMO_GLASS_FALLBACK"] == "1"
+        GlassDemoFlags.forceFallback
     }
 
     private var outlineColor: Color {

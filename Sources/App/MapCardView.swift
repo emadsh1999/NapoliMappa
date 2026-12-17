@@ -13,6 +13,9 @@ struct MapCardView: View {
     @Environment(SearchViewModel.self) private var searchModel
     @Environment(SavedPlacesViewModel.self) private var savedPlacesModel
     @State private var showClearRecentsConfirmation = false
+    /// Captured when the card appears; recent ages are static text rather
+    /// than a live-updating relative date that ticks every minute.
+    @State private var recentAgeReference = Date()
     @State private var showDebugOffers = ProcessInfo.processInfo.environment["DEMO_OFFERS"] == "1"
     @State private var savedEditMode: EditMode = .inactive
     @State private var renaming: SavedPlace?
@@ -78,7 +81,17 @@ struct MapCardView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(isSideSheet ? Color.clear : Color(.systemBackground))
+        .background {
+            if isSideSheet {
+                Color.clear
+            } else if #available(iOS 26.0, *) {
+                // Let the system sheet's Liquid Glass material show through;
+                // both lists already hide their scroll content background.
+                Color.clear
+            } else {
+                Color(.systemBackground)
+            }
+        }
         .sheet(isPresented: $model.isShowingPicker) {
             LinePickerView(model: model, store: model.store)
         }
@@ -132,6 +145,7 @@ struct MapCardView: View {
             Text("Use a short name you will recognise on the map.")
         }
         .onAppear {
+            recentAgeReference = Date()
             searchModel.refreshRecents()
             if !searchModel.query.isEmpty {
                 searchModel.updateSuggestions(near: model.userCoordinate)
@@ -400,6 +414,7 @@ struct MapCardView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
+        .onAppear { recentAgeReference = Date() }
         .environment(\.editMode, $savedEditMode)
         .confirmationDialog(
             "Clear recent searches?",
@@ -529,7 +544,8 @@ struct MapCardView: View {
                         Text(subtitle)
                             .lineLimit(1)
                     }
-                    Text(recent.searchedAt, style: .relative)
+                    Text(RecentAgeFormatter.string(for: recent.searchedAt, relativeTo: recentAgeReference))
+                        .lineLimit(1)
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
