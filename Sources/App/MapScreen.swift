@@ -36,6 +36,7 @@ struct MapScreen: View {
             model.handleDeepLink(url)
         }
         .onChange(of: scenePhase) { _, phase in
+            model.setSceneActive(phase == .active)
             if phase == .active {
                 model.searchModel.refreshRecents()
             }
@@ -81,7 +82,7 @@ struct MapScreen: View {
     }
 
     private func mapContent(trailingInset: CGFloat) -> some View {
-        TransitMapView(model: model, is3D: mapControls.is3D, style: mapControls.style)
+        TransitMapView(model: model, is3D: mapControls.is3D, style: mapControls.style, isActive: scenePhase == .active)
             .ignoresSafeArea()
             .accessibilityLabel("Map of Naples")
             .accessibilityIdentifier("map")

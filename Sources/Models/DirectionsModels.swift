@@ -80,14 +80,14 @@ struct RoutePlace: Identifiable, Sendable {
 
 // MARK: - MapKit route plan (car / walk / bike)
 
-struct RouteStep: Identifiable {
+struct RouteStep: Identifiable, Sendable {
     let id: Int
     let instruction: String
     let distanceMeters: Double
     let symbol: String
 }
 
-struct RoutePlan: Identifiable {
+struct RoutePlan: Identifiable, Sendable {
     let id: String
     let mode: TravelMode
     let distanceMeters: Double

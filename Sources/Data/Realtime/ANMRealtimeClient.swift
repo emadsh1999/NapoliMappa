@@ -3,7 +3,7 @@ import CoreLocation
 
 // MARK: - Public models
 
-struct RealtimeVehicle {
+struct RealtimeVehicle: Sendable {
     let id: String
     let routeID: String
     let direction: Int?
@@ -18,12 +18,12 @@ struct RealtimeVehicle {
     let currentStopID: String?
 }
 
-struct RealtimeStopUpdate {
+struct RealtimeStopUpdate: Sendable {
     let delay: Int?
     let time: Date?
 }
 
-struct ANMRealtimeSnapshot {
+struct ANMRealtimeSnapshot: Sendable {
     let vehicles: [RealtimeVehicle]
     /// trip_id → stop_id → predicted arrival/delay
     let stopUpdates: [String: [String: RealtimeStopUpdate]]

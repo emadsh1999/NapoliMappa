@@ -320,6 +320,10 @@ final class StationIndex {
     }
     private static let stationCellSize = 0.01
     private let stationGrid: [StationCell: [Int]]
+    private let minStationLatCell: Int
+    private let maxStationLatCell: Int
+    private let minStationLonCell: Int
+    private let maxStationLonCell: Int
 
     /// stop index → station index, or -1 when the stop is not a rail stop.
     private let stopStationIndex: [Int]
@@ -352,6 +356,10 @@ final class StationIndex {
             grid[cell, default: []].append(stationIndex)
         }
         self.stationGrid = grid
+        self.minStationLatCell = grid.keys.map(\.latitude).min() ?? 0
+        self.maxStationLatCell = grid.keys.map(\.latitude).max() ?? 0
+        self.minStationLonCell = grid.keys.map(\.longitude).min() ?? 0
+        self.maxStationLonCell = grid.keys.map(\.longitude).max() ?? 0
 
         // Terminal stops: first or last stop of any rail-like direction.
         // Computed once here instead of walking the timetable on camera moves.
@@ -414,9 +422,20 @@ final class StationIndex {
         let maxLonCell = Int(floor(maxLongitude / Self.stationCellSize))
         guard maxLatCell >= minLatCell, maxLonCell >= minLonCell else { return [] }
 
+        // Clamp the query to the populated grid bounds. At launch MapKit can
+        // briefly report a world-sized region; iterating 18,000 × 36,000 empty
+        // cells there pinned the main thread for seconds.
+        let lowerLat = max(minLatCell, minStationLatCell)
+        let upperLat = min(maxLatCell, maxStationLatCell)
+        let lowerLon = max(minLonCell, minStationLonCell)
+        let upperLon = min(maxLonCell, maxStationLonCell)
+        guard lowerLat <= upperLat, lowerLon <= upperLon else { return [] }
+        let latRange = lowerLat...upperLat
+        let lonRange = lowerLon...upperLon
+
         var result: [Int] = []
-        for latitudeCell in minLatCell...maxLatCell {
-            for longitudeCell in minLonCell...maxLonCell {
+        for latitudeCell in latRange {
+            for longitudeCell in lonRange {
                 let cell = StationCell(latitude: latitudeCell, longitude: longitudeCell)
                 guard let indices = stationGrid[cell] else { continue }
                 for stationIndex in indices {

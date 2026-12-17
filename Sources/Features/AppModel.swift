@@ -148,6 +148,11 @@ final class AppModel {
     @ObservationIgnored private var focusMissingSince: Date?
 
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
+    @ObservationIgnored private var refreshCadence: RefreshCadence = .idle
+    @ObservationIgnored private var isSceneActive = true
+    @ObservationIgnored private var lastLiveActivityState: TripActivityAttributes.ContentState?
+    @ObservationIgnored private var lastLiveActivityUpdate: Date?
+    @ObservationIgnored private var realtimeRerankKey: Int?
     @ObservationIgnored private var waitingTask: Task<Void, Never>?
     @ObservationIgnored private var directionsTask: Task<Void, Never>?
     @ObservationIgnored private var locationRequestedAt: Date?
@@ -280,8 +285,6 @@ final class AppModel {
             locationProvider.start()
         }
 
-        startRefreshLoop()
-
         applyDebugFlags()
         refresh()
 
@@ -303,7 +306,22 @@ final class AppModel {
 
     func recenterOnUser() {
         guard userCoordinate != nil else { return }
+        locationProvider.refreshIdleLocation()
         recenterToken &+= 1
+    }
+
+    /// Called by `MapScreen` when the scene phase changes. Leaving the
+    /// foreground stops the model clock and realtime polling unless a trip is
+    /// being followed; returning refreshes once and takes a fresh coarse fix.
+    func setSceneActive(_ active: Bool) {
+        guard isSceneActive != active else { return }
+        isSceneActive = active
+        if active {
+            locationProvider.refreshIdleLocation()
+            refresh()
+        } else {
+            updateRefreshLoop()
+        }
     }
 
     private func updateLocationTimeout() {
@@ -1078,6 +1096,22 @@ final class AppModel {
         notBefore: Date? = nil,
         walkMinutesBefore: Int = 0
     ) -> LiveBusArrival? {
+        liveArrival(
+            for: leg,
+            notBefore: notBefore,
+            walkMinutesBefore: walkMinutesBefore,
+            from: realtimeSnapshot,
+            reference: Date()
+        )
+    }
+
+    private func liveArrival(
+        for leg: TransitJourneyLeg?,
+        notBefore: Date?,
+        walkMinutesBefore: Int,
+        from snapshot: ANMRealtimeSnapshot?,
+        reference: Date
+    ) -> LiveBusArrival? {
         guard let leg, leg.kind == .ride,
               let routeIndex = leg.routeIndex,
               let direction = leg.direction,
@@ -1089,7 +1123,9 @@ final class AppModel {
         return liveArrivals(
             routeIndex: routeIndex,
             direction: direction,
-            boardingStopIndex: boardingStopIndex
+            boardingStopIndex: boardingStopIndex,
+            from: snapshot,
+            reference: reference
         ).first { arrival in
             arrival.expected >= lowerBound.addingTimeInterval(-30)
                 && arrival.expected <= deadline
@@ -1222,14 +1258,29 @@ final class AppModel {
         direction: Int,
         boardingStopIndex: Int
     ) -> [LiveBusArrival] {
+        liveArrivals(
+            routeIndex: routeIndex,
+            direction: direction,
+            boardingStopIndex: boardingStopIndex,
+            from: realtimeSnapshot,
+            reference: Date()
+        )
+    }
+
+    private func liveArrivals(
+        routeIndex: Int,
+        direction: Int,
+        boardingStopIndex: Int,
+        from snapshot: ANMRealtimeSnapshot?,
+        reference: Date
+    ) -> [LiveBusArrival] {
         guard let route = store.route(at: routeIndex),
               LiveCapability.supports(route),
-              let snapshot = realtimeSnapshot,
+              let snapshot,
               let boardingStop = store.stop(at: boardingStopIndex) else { return [] }
 
         let externalRouteID = route.id.hasPrefix("ANM:") ? String(route.id.dropFirst(4)) : route.id
         let feedStopID = boardingStop.id.hasPrefix("ANM:") ? String(boardingStop.id.dropFirst(4)) : boardingStop.id
-        let reference = Date()
 
         var result: [LiveBusArrival] = []
         for vehicle in snapshot.vehicles where vehicle.routeID == externalRouteID {
@@ -1587,6 +1638,7 @@ final class AppModel {
         } else {
             avatarTired = false
         }
+        updateRefreshLoop()
     }
 
     func toggleRiding() {
@@ -1597,6 +1649,7 @@ final class AppModel {
             focusMissingSince = nil
             cancelLeaveNotification()
             stopRideTracking()
+            updateRefreshLoop()
             return
         }
         if let journey = selectedJourney, !LiveCapability.supportsTripActivity(journey) {
@@ -1641,6 +1694,7 @@ final class AppModel {
         requestNotificationPermissionIfNeeded()
         scheduleLeaveNotificationIfNeeded()
         startRideTracking()
+        updateRefreshLoop()
     }
 
     // MARK: - Live Activity
@@ -1656,6 +1710,8 @@ final class AppModel {
         manualFocusedLegID = nil
         cancelLeaveNotification()
         liveActivity.end()
+        lastLiveActivityState = nil
+        lastLiveActivityUpdate = nil
         watchSession.publish(trip: nil)
         locationProvider.endTripTracking()
     }
@@ -1665,12 +1721,25 @@ final class AppModel {
     /// funicular/EAV services get a “scheduled” card instead of live data.
     private func refreshLiveActivity(at current: Date) {
         guard let trip = tripActivity(at: current) else {
+            let wasShowingTrip = lastLiveActivityState != nil
             liveActivity.end()
-            watchSession.publish(trip: nil)
+            lastLiveActivityState = nil
+            lastLiveActivityUpdate = nil
+            if wasShowingTrip {
+                watchSession.publish(trip: nil)
+            }
             return
         }
 
         if liveActivity.isActive {
+            // ActivityKit updates are expensive and rate-limited. Update on a
+            // meaningful state change, otherwise at most every 15 seconds.
+            let changed = TripActivityChange.isMeaningful(
+                from: lastLiveActivityState,
+                to: trip.state
+            )
+            let elapsed = lastLiveActivityUpdate.map { current.timeIntervalSince($0) } ?? .infinity
+            guard changed || elapsed >= 15 else { return }
             liveActivity.update(state: trip.state, staleDate: trip.staleDate)
         } else {
             liveActivity.start(
@@ -1679,6 +1748,8 @@ final class AppModel {
                 staleDate: trip.staleDate
             )
         }
+        lastLiveActivityState = trip.state
+        lastLiveActivityUpdate = current
         watchSession.publish(trip: WatchTripSnapshot(
             journeyID: trip.attributes.journeyID,
             state: trip.state
@@ -1867,6 +1938,7 @@ final class AppModel {
 
     func refresh() {
         updateLocationTimeout()
+        defer { updateRefreshLoop() }
 
         let current = currentDate()
         now = current
@@ -2142,6 +2214,9 @@ final class AppModel {
     // MARK: - Realtime polling
 
     private func requestRealtimeIfNeeded() {
+        // Never poll in the background unless a trip is being followed; an
+        // idle backgrounded app should do no network or join work.
+        guard isSceneActive || isRiding else { return }
         let wall = Date()
         guard !isFetchingRealtime else { return }
         if let last = lastRealtimeAttempt, wall.timeIntervalSince(last) < realtimeInterval { return }
@@ -2156,13 +2231,26 @@ final class AppModel {
             guard let self else { return }
             do {
                 let snapshot = try await self.realtimeClient.fetch()
+                let previousKey = self.realtimeRerankKey
                 self.realtimeSnapshot = snapshot
                 self.realtimeError = false
                 self.lastFeedUpdate = snapshot.fetchedAt
                 #if DEBUG
-                ANMRealtimeClient.logJoinStats(snapshot: snapshot, store: self.store)
+                // Joining GTFS-RT trips to the bundle is CPU work and does
+                // not belong on the main actor at 15-second cadence.
+                let store = self.store
+                Task.detached(priority: .utility) {
+                    ANMRealtimeClient.logJoinStats(snapshot: snapshot, store: store)
+                }
                 #endif
-                self.rerankTransitJourneys()
+                let newKey = self.realtimeRerankKey(for: snapshot)
+                self.realtimeRerankKey = newKey
+                // Re-rank only when a live ETA that affects the list moved by
+                // at least 30 s; a new poll id with the same prediction is a
+                // no-op for the planner.
+                if newKey != previousKey {
+                    self.rerankTransitJourneys()
+                }
                 self.scheduleLeaveNotificationIfNeeded()
             } catch {
                 self.realtimeError = true
@@ -2172,16 +2260,81 @@ final class AppModel {
         }
     }
 
-    private func startRefreshLoop() {
+    /// Cheap signature of the live ETAs that actually affect re-ranking
+    /// (single-ride bus journeys). Expected times are bucketed to 30 seconds.
+    private func realtimeRerankKey(for snapshot: ANMRealtimeSnapshot?) -> Int {
+        guard let snapshot else { return 0 }
+        var hasher = Hasher()
+        for journey in scheduledTransitJourneys {
+            guard journey.rideLegs.count == 1,
+                  let ride = journey.rideLegs.first,
+                  let routeIndex = ride.routeIndex,
+                  let route = store.route(at: routeIndex),
+                  LiveCapability.supports(route),
+                  let scheduledDeparture = ride.departure else {
+                hasher.combine(journey.id)
+                continue
+            }
+            let walkMinutes = journey.legs.first?.minutes ?? 0
+            let walkReady = now.addingTimeInterval(TimeInterval(walkMinutes * 60))
+            let earliest = max(walkReady, scheduledDeparture.addingTimeInterval(-600))
+            let arrival = liveArrival(
+                for: ride,
+                notBefore: earliest,
+                walkMinutesBefore: walkMinutes,
+                from: snapshot,
+                reference: now
+            )
+            hasher.combine(journey.id)
+            if let arrival {
+                let bucket = Int((arrival.expected.timeIntervalSince1970 / 30).rounded())
+                hasher.combine(bucket)
+                hasher.combine(arrival.id)
+            } else {
+                hasher.combine(0)
+            }
+        }
+        return hasher.finalize()
+    }
+
+    /// Starts, slows or stops the model clock. There is no timer at all when
+    /// the map is idle, which is the primary idle-battery guarantee.
+    private func updateRefreshLoop() {
+        let cadence = RefreshLoopPolicy.cadence(
+            isRiding: isRiding,
+            tripArrived: tripProgress?.phase == .arrived,
+            isWaiting: isWaiting,
+            hasRouteActivity: selectedRouteIndex != nil
+                || selectedJourney != nil
+                || directionsOverlay != nil
+                || isShowingDirections,
+            isSceneActive: isSceneActive
+        )
+        guard cadence != refreshCadence || (cadence != .idle && refreshTask == nil) else { return }
+        refreshTask?.cancel()
+        refreshTask = nil
+        refreshCadence = cadence
+        guard let interval = cadence.interval else {
+            #if DEBUG
+            AppLog.refreshSignposter.emitEvent("Refresh loop idle")
+            #endif
+            return
+        }
+        #if DEBUG
+        AppLog.refreshSignposter.emitEvent("Refresh loop active")
+        #endif
         refreshTask = Task { [weak self] in
             while !Task.isCancelled {
                 do {
-                    try await Task.sleep(for: .seconds(1))
+                    try await Task.sleep(for: .seconds(interval))
                 } catch {
                     return
                 }
                 guard let self else { return }
+                guard self.refreshCadence == cadence else { return }
+                let tick = AppLog.refreshSignposter.beginInterval("Refresh tick")
                 self.refresh()
+                AppLog.refreshSignposter.endInterval("Refresh tick", tick)
             }
         }
     }

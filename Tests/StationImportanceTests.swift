@@ -140,6 +140,17 @@ struct StationImportanceTests {
         #expect(index.stationIndices(
             minLatitude: 0, maxLatitude: 0.001, minLongitude: 0, maxLongitude: 0.001
         ).isEmpty)
+
+        // MapKit can report a world-sized region before the camera settles.
+        // The query must clamp to the populated grid instead of scanning
+        // hundreds of millions of empty 0.01° cells.
+        let start = ContinuousClock.now
+        let world = index.stationIndices(
+            minLatitude: -90, maxLatitude: 90, minLongitude: -180, maxLongitude: 180
+        )
+        let elapsed = ContinuousClock.now - start
+        #expect(world.count == index.stations.count)
+        #expect(elapsed < .milliseconds(100), "world-sized query must stay bounded by the station grid")
     }
 
     @Test("Higher-priority station wins a label collision and duplicate station names appear only once")

@@ -4,6 +4,64 @@ import MapKit
 
 // MARK: - Car / walk / bike routing (MapKit)
 
+/// Small actor cache around `MKDirections`. Re-opening the same destination
+/// or toggling modes should not hit MapKit again within the cache window, and
+/// two identical requests share one in-flight calculation.
+actor MapKitRouteCache {
+    static let shared = MapKitRouteCache()
+    static let lifetime: TimeInterval = 10 * 60
+
+    struct Key: Hashable, Sendable {
+        let fromLatitude: Int
+        let fromLongitude: Int
+        let toLatitude: Int
+        let toLongitude: Int
+        let mode: String
+
+        init(from origin: CLLocationCoordinate2D, to destination: CLLocationCoordinate2D, mode: TravelMode) {
+            fromLatitude = Int((origin.latitude * 10_000).rounded())
+            fromLongitude = Int((origin.longitude * 10_000).rounded())
+            toLatitude = Int((destination.latitude * 10_000).rounded())
+            toLongitude = Int((destination.longitude * 10_000).rounded())
+            self.mode = mode.rawValue
+        }
+    }
+
+    private struct Entry {
+        let plan: RoutePlan
+        let storedAt: Date
+    }
+
+    private var cache: [Key: Entry] = [:]
+    private var inFlight: [Key: Task<RoutePlan, Error>] = [:]
+    private let now: @Sendable () -> Date
+    private let lifetime: TimeInterval
+
+    init(now: @escaping @Sendable () -> Date = Date.init, lifetime: TimeInterval = MapKitRouteCache.lifetime) {
+        self.now = now
+        self.lifetime = lifetime
+    }
+
+    func plan(for key: Key, compute: @escaping @Sendable () async throws -> RoutePlan) async throws -> RoutePlan {
+        if let entry = cache[key], now().timeIntervalSince(entry.storedAt) < lifetime {
+            return entry.plan
+        }
+        if let existing = inFlight[key] {
+            return try await existing.value
+        }
+        let task = Task { try await compute() }
+        inFlight[key] = task
+        defer { inFlight[key] = nil }
+        let plan = try await task.value
+        cache[key] = Entry(plan: plan, storedAt: now())
+        return plan
+    }
+
+    func removeAll() {
+        cache.removeAll()
+    }
+}
+
 enum MapKitRouteProvider {
     enum RouteError: LocalizedError {
         case unsupportedMode
@@ -18,6 +76,18 @@ enum MapKitRouteProvider {
     }
 
     static func plan(
+        from origin: CLLocationCoordinate2D,
+        to destination: CLLocationCoordinate2D,
+        mode: TravelMode
+    ) async throws -> RoutePlan {
+        guard mode.mapKitType != nil else { throw RouteError.unsupportedMode }
+        let key = MapKitRouteCache.Key(from: origin, to: destination, mode: mode)
+        return try await MapKitRouteCache.shared.plan(for: key) {
+            try await calculate(from: origin, to: destination, mode: mode)
+        }
+    }
+
+    private static func calculate(
         from origin: CLLocationCoordinate2D,
         to destination: CLLocationCoordinate2D,
         mode: TravelMode

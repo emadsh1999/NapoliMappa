@@ -6,6 +6,9 @@ struct TransitMapView: UIViewRepresentable {
     @Bindable var model: AppModel
     let is3D: Bool
     let style: MapLayerOption
+    /// False while the app is inactive/backgrounded: realistic elevation is
+    /// downgraded to flat to save GPU and battery, then restored on return.
+    var isActive: Bool = true
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -16,7 +19,7 @@ struct TransitMapView: UIViewRepresentable {
     }
 
     func updateUIView(_ mapView: MKMapView, context: Context) {
-        context.coordinator.update(with: model, is3D: is3D, style: style)
+        context.coordinator.update(with: model, is3D: is3D, style: style, isActive: isActive)
     }
 
     final class Coordinator: NSObject, MKMapViewDelegate {
@@ -74,7 +77,10 @@ struct TransitMapView: UIViewRepresentable {
         private var selectedStopKey: StopKey?
         private var baseRailLines: [MKPolyline] = []
         private var baseRailColors: [ObjectIdentifier: UIColor] = [:]
-        private var didAddBaseRailLines = false
+        private var didBuildBaseRailLines = false
+        private var baseRailLinesVisible = false
+        private var lastFollowCoordinate: CLLocationCoordinate2D?
+        private var lastFollowAt: Date?
 
         private var compassButton: MKCompassButton?
         private var lastIs3D: Bool?
@@ -117,9 +123,10 @@ struct TransitMapView: UIViewRepresentable {
 
         private weak var model: AppModel?
 
-        func update(with model: AppModel, is3D: Bool, style: MapLayerOption) {
+        func update(with model: AppModel, is3D: Bool, style: MapLayerOption, isActive: Bool) {
             self.model = model
-            syncMapConfiguration(is3D: is3D, style: style)
+            let effectiveIs3D = is3D && isActive
+            syncMapConfiguration(is3D: effectiveIs3D, style: style)
             updatePerson(model)
 
             focusVehicleID = model.focusVehicleID
@@ -152,19 +159,23 @@ struct TransitMapView: UIViewRepresentable {
                let focusVehicleID,
                let annotation = vehicleAnnotations[focusVehicleID] {
                 follow(annotation.coordinate)
-            } else if model.recenterToken != lastRecenterToken {
-                lastRecenterToken = model.recenterToken
-                if let user = model.userCoordinate {
+            } else {
+                lastFollowCoordinate = nil
+                lastFollowAt = nil
+                if model.recenterToken != lastRecenterToken {
+                    lastRecenterToken = model.recenterToken
+                    if let user = model.userCoordinate {
+                        didCenterOnUser = true
+                        center(on: user, distance: 2_500, animated: true)
+                    }
+                } else if let user = model.userCoordinate,
+                          !didCenterOnUser,
+                          model.selectedDirection == nil,
+                          model.directionsOverlay == nil,
+                          model.pinnedPlace == nil {
                     didCenterOnUser = true
                     center(on: user, distance: 2_500, animated: true)
                 }
-            } else if let user = model.userCoordinate,
-                      !didCenterOnUser,
-                      model.selectedDirection == nil,
-                      model.directionsOverlay == nil,
-                      model.pinnedPlace == nil {
-                didCenterOnUser = true
-                center(on: user, distance: 2_500, animated: true)
             }
         }
 
@@ -198,25 +209,47 @@ struct TransitMapView: UIViewRepresentable {
         // MARK: - Station annotations and base rail lines
 
         private func updateBaseRailLines(model: AppModel) {
-            guard !didAddBaseRailLines else { return }
-            didAddBaseRailLines = true
-            let interval = AppLog.mapSignposter.beginInterval("Add rail base lines")
-            defer { AppLog.mapSignposter.endInterval("Add rail base lines", interval) }
+            if !didBuildBaseRailLines {
+                didBuildBaseRailLines = true
+                let interval = AppLog.mapSignposter.beginInterval("Build rail base lines")
+                defer { AppLog.mapSignposter.endInterval("Build rail base lines", interval) }
 
-            var added = 0
-            for (routeIndex, route) in model.store.routes.enumerated()
-            where StationLayout.isRailLikeMode(route.mode) {
-                let color = RouteColor.forRoute(route).uiColor.withAlphaComponent(0.32)
-                for direction in model.store.directions(for: routeIndex) where direction.shape.count > 1 {
-                    var coordinates = direction.shape
+                let directions = model.store.routes.indices.map { model.store.directions(for: $0) }
+                let shapes = BaseRailLineBuilder.shapes(
+                    routes: model.store.routes,
+                    directions: directions
+                )
+                for shape in shapes {
+                    guard let route = model.store.route(at: shape.routeIndex) else { continue }
+                    var coordinates = shape.coordinates
                     let polyline = MKPolyline(coordinates: &coordinates, count: coordinates.count)
                     baseRailLines.append(polyline)
-                    baseRailColors[ObjectIdentifier(polyline)] = color
-                    mapView.addOverlay(polyline, level: .aboveRoads)
-                    added += 1
+                    baseRailColors[ObjectIdentifier(polyline)] = RouteColor.forRoute(route)
+                        .uiColor
+                        .withAlphaComponent(0.32)
+                }
+                AppLog.map.debug(
+                    "Built \(self.baseRailLines.count, privacy: .public) simplified rail base lines"
+                )
+            }
+            syncBaseRailVisibility(span: mapView.region.span.latitudeDelta)
+        }
+
+        /// Base rail geometry is only drawn at street/medium zoom. At a wide
+        /// regional view it is both illegible and expensive to rasterise.
+        private func syncBaseRailVisibility(span: Double) {
+            let shouldShow = span <= 0.12
+            guard shouldShow != baseRailLinesVisible else { return }
+            baseRailLinesVisible = shouldShow
+            if shouldShow {
+                for line in baseRailLines {
+                    mapView.addOverlay(line, level: .aboveRoads)
+                }
+            } else {
+                for line in baseRailLines {
+                    mapView.removeOverlay(line)
                 }
             }
-            AppLog.map.debug("Added \(added, privacy: .public) faint rail base lines")
         }
 
         private func updateStationAnnotationsIfNeeded(model: AppModel) {
@@ -882,7 +915,21 @@ struct TransitMapView: UIViewRepresentable {
         }
 
         private func follow(_ coordinate: CLLocationCoordinate2D) {
-            center(on: coordinate, distance: 800, animated: true)
+            let now = Date()
+            if let lastCoordinate = lastFollowCoordinate {
+                let moved = CLLocation(latitude: lastCoordinate.latitude, longitude: lastCoordinate.longitude)
+                    .distance(from: CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude))
+                let elapsed = now.timeIntervalSince(lastFollowAt ?? .distantPast)
+                // Re-centre only after a real move and at most every 2.5 s.
+                // Copying the camera preserves the rider's zoom and 3D pitch.
+                guard moved >= 6, elapsed >= 2.5 else { return }
+            }
+            lastFollowCoordinate = coordinate
+            lastFollowAt = now
+            mapView.setCamera(
+                MapCameraHelper.camera(from: mapView.camera, centeredAt: coordinate),
+                animated: true
+            )
         }
 
         @objc private func handleLongPress(_ gesture: UILongPressGestureRecognizer) {
@@ -898,15 +945,31 @@ struct TransitMapView: UIViewRepresentable {
         // MARK: - Map interaction
 
         func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) {
-            // Panning and pinch-zoom fire this on every frame. Coalesce to one
-            // visible-region diff per ~120 ms instead of filtering per frame.
-            regionUpdateWorkItem?.cancel()
+            // Panning and pinch-zoom fire this on every frame. While a diff is
+            // already queued, ignore frames instead of allocating/cancelling a
+            // work item per frame; resolution stays about 150 ms.
+            guard regionUpdateWorkItem == nil else { return }
             let work = DispatchWorkItem { [weak self] in
                 guard let self else { return }
+                self.regionUpdateWorkItem = nil
+                self.syncBaseRailVisibility(span: self.mapView.region.span.latitudeDelta)
                 self.updateVisibleStopAnnotations()
             }
             regionUpdateWorkItem = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
+        }
+
+        /// A fitted region resets the camera pitch on MapKit. Re-apply the
+        /// rider's chosen 3D pitch once the fit settles so fitting, following
+        /// and 3D never fight each other.
+        func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
+            guard currentIs3D else { return }
+            let targetPitch = MapCameraHelper.pitch(is3D: true)
+            guard abs(mapView.camera.pitch - targetPitch) > 0.5 else { return }
+            mapView.setCamera(
+                MapCameraHelper.camera(from: mapView.camera, is3D: true),
+                animated: false
+            )
         }
 
         func mapView(_ mapView: MKMapView, didSelect view: MKAnnotationView) {

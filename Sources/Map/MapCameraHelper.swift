@@ -71,6 +71,18 @@ enum MapCameraHelper {
         )
     }
 
+    /// Moves the look-at centre while preserving the rider's zoom, heading
+    /// and chosen pitch. Used by the throttled follow camera so it never
+    /// resets a 3D view or fights a pinch-zoom.
+    static func camera(from current: MKMapCamera, centeredAt coordinate: CLLocationCoordinate2D) -> MKMapCamera {
+        let copy = (current.copy() as? MKMapCamera) ?? MKMapCamera()
+        copy.centerCoordinate = coordinate
+        copy.centerCoordinateDistance = current.centerCoordinateDistance
+        copy.heading = current.heading
+        copy.pitch = current.pitch
+        return copy
+    }
+
     static func configuration(for style: MapLayerOption, is3D: Bool) -> MKMapConfiguration {
         let elevation = elevationStyle(is3D: is3D)
         switch style {

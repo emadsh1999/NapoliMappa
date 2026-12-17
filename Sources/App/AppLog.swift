@@ -15,20 +15,26 @@ enum AppLog {
     static let trip = Logger(subsystem: subsystem, category: "trip")
     static let map = Logger(subsystem: subsystem, category: "map")
 
+    /// All Instruments intervals use the `PointsOfInterest` category so the
+    /// Points of Interest template shows them directly.
     static let plannerSignposter = OSSignposter(
         subsystem: subsystem,
-        category: "planner"
+        category: "PointsOfInterest"
     )
     static let walkingSignposter = OSSignposter(
         subsystem: subsystem,
-        category: "walking"
+        category: "PointsOfInterest"
     )
     static let dataSignposter = OSSignposter(
         subsystem: subsystem,
-        category: "data"
+        category: "PointsOfInterest"
     )
     static let mapSignposter = OSSignposter(
         subsystem: subsystem,
-        category: "map"
+        category: "PointsOfInterest"
+    )
+    static let refreshSignposter = OSSignposter(
+        subsystem: subsystem,
+        category: "PointsOfInterest"
     )
 }
