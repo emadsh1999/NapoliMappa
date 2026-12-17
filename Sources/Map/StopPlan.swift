@@ -13,6 +13,7 @@ struct MapStopPlan: Equatable {
         let mode: TransitMode?
         let modeSymbol: String
         let modeName: String
+        let importance: StationImportance
     }
 
     struct BusEntry: Equatable {
@@ -125,7 +126,8 @@ enum StopPlanBuilder {
                 lineNames: station.lineIDs,
                 mode: station.primaryMode,
                 modeSymbol: presentation.symbol,
-                modeName: presentation.name
+                modeName: presentation.name,
+                importance: index.importance(forStation: position)
             )
         }
 
@@ -210,9 +212,7 @@ enum StopPlanBuilder {
             return (isInterchange ? "arrow.triangle.swap" : "mappin", isInterchange ? "Interchange" : "Station")
         }
         switch mode {
-        case .metro:
-            return ("tram.fill", mode.displayName)
-        case .rail:
+        case .metro, .rail:
             return ("train.side.front.car", mode.displayName)
         case .funicular:
             return ("cablecar.fill", mode.displayName)

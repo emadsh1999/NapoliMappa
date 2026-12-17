@@ -150,7 +150,10 @@ final class StationAnnotationView: StopCircleAnnotationView {
 
     override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
         super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
-        clusteringIdentifier = "station-cluster"
+        // Zoom importance already reduces the station set; clustering would
+        // hide the remaining main stations at city level, so it stays off.
+        clusteringIdentifier = nil
+        collisionMode = .circle
     }
 
     required init?(coder: NSCoder) {
@@ -163,9 +166,10 @@ final class BusStopAnnotationView: StopCircleAnnotationView {
 
     override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
         super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
-        // Every stop of the chosen line must stay visible, so bus stops are not
-        // clustered away the way rail stations can be when zoomed out.
+        // Every stop of the chosen line must stay visible, so bus stops are
+        // never clustered away; collisionMode is a circle from the base view.
         clusteringIdentifier = nil
+        collisionMode = .circle
     }
 
     required init?(coder: NSCoder) {

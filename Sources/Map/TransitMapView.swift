@@ -53,6 +53,20 @@ struct TransitMapView: UIViewRepresentable {
         private var stationIndex: StationIndex?
         private var stopPlan: MapStopPlan = .empty
         private var hasBuiltStopPlan = false
+        /// Cheap inputs that can change the stop plan. Live vehicles and the
+        /// 1-second clock are deliberately absent so a refresh tick never
+        /// rebuilds the plan or filters stations.
+        private struct StopPlanInput: Equatable {
+            let selectedRouteIndex: Int?
+            let selectedDirectionID: String?
+            let journeyID: String?
+            let focusedLegID: String?
+            let selectedStopIndex: Int?
+            let trackedDestinationIndex: Int?
+        }
+        private var lastStopPlanInput: StopPlanInput?
+        private var regionUpdateWorkItem: DispatchWorkItem?
+        private var lastRegionSpan: Double?
         private var stationAnnotations: [Int: StationAnnotation] = [:]
         private var busStopAnnotations: [Int: BusStopAnnotation] = [:]
         private var stopLabelAnnotations: [String: StopLabelAnnotation] = [:]
@@ -115,7 +129,7 @@ struct TransitMapView: UIViewRepresentable {
             updateStop(model.selectedStop)
             updateDestination(place: model.pinnedPlace, trackedStop: model.trackedDestination)
             updateRoute(direction: model.selectedDirection, autoFit: model.directionsOverlay == nil)
-            updateStationAnnotations(model: model)
+            updateStationAnnotationsIfNeeded(model: model)
             let previousOverlayID = drawnOverlayID
             updateDirectionsOverlay(model.directionsOverlay)
             let overlayDidChange = previousOverlayID != model.directionsOverlay?.id
@@ -205,6 +219,20 @@ struct TransitMapView: UIViewRepresentable {
             AppLog.map.debug("Added \(added, privacy: .public) faint rail base lines")
         }
 
+        private func updateStationAnnotationsIfNeeded(model: AppModel) {
+            let input = StopPlanInput(
+                selectedRouteIndex: model.selectedRouteIndex,
+                selectedDirectionID: model.selectedDirection?.id,
+                journeyID: model.selectedJourney?.id,
+                focusedLegID: model.focusedLegID,
+                selectedStopIndex: model.selectedStopIndex,
+                trackedDestinationIndex: model.trackedDestinationIndex
+            )
+            guard !hasBuiltStopPlan || input != lastStopPlanInput else { return }
+            lastStopPlanInput = input
+            updateStationAnnotations(model: model)
+        }
+
         private func updateStationAnnotations(model: AppModel) {
             let interval = AppLog.mapSignposter.beginInterval("Update stop plan")
             defer { AppLog.mapSignposter.endInterval("Update stop plan", interval) }
@@ -270,20 +298,50 @@ struct TransitMapView: UIViewRepresentable {
         // MARK: - Visible-region diffing
 
         /// Spatial diff: only annotations whose coordinates enter or leave the
-        /// visible map rect are added or removed. Existing annotations are
-        /// restyled in place when the plan changes, so a vehicle poll never
-        /// rebuilds the station layer.
+        /// visible map rect and pass the current zoom importance threshold are
+        /// added or removed. Existing annotations are restyled in place when
+        /// the plan changes, so a vehicle poll never rebuilds the station layer.
         private func updateVisibleStopAnnotations(forceUpdate: Bool = false) {
             guard hasBuiltStopPlan, let index = stationIndex else { return }
-            let rect = mapView.visibleMapRect
+            let region = mapView.region
+            let span = region.span.latitudeDelta
+            lastRegionSpan = span
+            let halfLat = region.span.latitudeDelta / 2
+            let halfLon = region.span.longitudeDelta / 2
+            let minLat = region.center.latitude - halfLat
+            let maxLat = region.center.latitude + halfLat
+            let minLon = region.center.longitude - halfLon
+            let maxLon = region.center.longitude + halfLon
+            let minimumScore = StationImportancePolicy.minimumScore(forLatitudinalDelta: span)
 
-            let visibleStations = stopPlan.stations.filter { entry in
-                guard index.stations.indices.contains(entry.stationIndex) else { return false }
-                return rect.contains(MKMapPoint(index.stations[entry.stationIndex].coordinate))
+            let entriesByStation = Dictionary(
+                uniqueKeysWithValues: stopPlan.stations.map { ($0.stationIndex, $0) }
+            )
+            let visibleStations: [MapStopPlan.StationEntry] = index.stationIndices(
+                minLatitude: minLat,
+                maxLatitude: maxLat,
+                minLongitude: minLon,
+                maxLongitude: maxLon
+            ).compactMap { stationIndex in
+                guard let entry = entriesByStation[stationIndex] else { return nil }
+                let forced = entry.role == .boarding || entry.role == .alighting || entry.isSelected
+                guard forced || entry.importance.score >= minimumScore else { return nil }
+                return entry
             }
+
             let visibleBusStops = stopPlan.busStops.filter { entry in
                 guard index.data.stops.indices.contains(entry.stopIndex) else { return false }
-                return rect.contains(MKMapPoint(index.data.stops[entry.stopIndex].coordinate))
+                let coordinate = index.data.stops[entry.stopIndex].coordinate
+                guard coordinate.latitude >= minLat, coordinate.latitude <= maxLat,
+                      coordinate.longitude >= minLon, coordinate.longitude <= maxLon else {
+                    return false
+                }
+                // Outside stops stay faded at close zoom and disappear at
+                // city/medium zoom unless the rider taps one explicitly.
+                if entry.layer == .busFaded, selectedStopKey != .bus(entry.stopIndex), span > 0.03 {
+                    return false
+                }
+                return true
             }
             let desiredStations = Set(visibleStations.map(\.stationIndex))
             let desiredBusStops = Set(visibleBusStops.map(\.stopIndex))
@@ -331,6 +389,7 @@ struct TransitMapView: UIViewRepresentable {
                     annotation.isSelected = entry.isSelected
                     annotation.modeSymbol = entry.modeSymbol
                     annotation.modeName = entry.modeName
+                    annotation.importance = entry.importance
                     if forceUpdate,
                        let view = mapView.view(for: annotation) as? StationAnnotationView {
                         configure(stationAnnotation: annotation, view: view)
@@ -346,7 +405,8 @@ struct TransitMapView: UIViewRepresentable {
                         role: entry.role,
                         isSelected: entry.isSelected,
                         modeSymbol: entry.modeSymbol,
-                        modeName: entry.modeName
+                        modeName: entry.modeName,
+                        importance: entry.importance
                     )
                     stationAnnotations[entry.stationIndex] = annotation
                     mapView.addAnnotation(annotation)
@@ -395,19 +455,21 @@ struct TransitMapView: UIViewRepresentable {
                     "Visible stop diff: +\(newStations, privacy: .public) stations, -\(staleStations.count, privacy: .public), +\(newBusStops, privacy: .public) bus, -\(staleBusStops.count, privacy: .public)"
                 )
             }
-            reconcileStopLabels(visibleStations: visibleStations, visibleBusStops: visibleBusStops)
+            reconcileStopLabels(visibleStations: visibleStations, visibleBusStops: visibleBusStops, span: span)
         }
 
         private func reconcileStopLabels(
             visibleStations: [MapStopPlan.StationEntry],
-            visibleBusStops: [MapStopPlan.BusEntry]
+            visibleBusStops: [MapStopPlan.BusEntry],
+            span: Double
         ) {
             guard let index = stationIndex else { return }
-            let span = mapView.region.span.latitudeDelta
             let showsStationLabels = span <= 0.06
             let showsBusLabels = span <= 0.03
 
-            var desired: [String: (coordinate: CLLocationCoordinate2D, text: String, isKey: Bool)] = [:]
+            var candidates: [MapLabelCandidate] = []
+            var values: [String: (coordinate: CLLocationCoordinate2D, text: String, isKey: Bool)] = [:]
+
             if showsStationLabels {
                 for entry in visibleStations {
                     guard index.stations.indices.contains(entry.stationIndex) else { continue }
@@ -415,11 +477,19 @@ struct TransitMapView: UIViewRepresentable {
                     let name = station.stopIndices
                         .compactMap { index.data.stops.indices.contains($0) ? index.data.stops[$0].name : nil }
                         .first ?? "Station"
-                    let isKey = entry.role == .boarding
+                    let emphasized = entry.role == .boarding
                         || entry.role == .alighting
                         || entry.isSelected
                         || selectedStopKey == .station(entry.stationIndex)
-                    desired["station-\(entry.stationIndex)"] = (station.coordinate, name, isKey)
+                    let isKey = emphasized || entry.importance.tier.rawValue >= StationImportance.Tier.interchange.rawValue
+                    let id = "station-\(entry.stationIndex)"
+                    let point = mapView.convert(station.coordinate, toPointTo: mapView)
+                    let width = min(230, max(30, CGFloat(name.count) * 6.2 + 14))
+                    let rect = CGRect(x: point.x - width / 2, y: point.y + 14, width: width, height: 20)
+                    let roleBonus = entry.role.priority * 10
+                    let priority = entry.importance.score + roleBonus + (isKey ? 30 : 0)
+                    candidates.append(MapLabelCandidate(id: id, text: name, priority: priority, rect: rect))
+                    values[id] = (station.coordinate, name, isKey)
                 }
             }
             if showsBusLabels {
@@ -428,13 +498,18 @@ struct TransitMapView: UIViewRepresentable {
                     let isTapped = selectedStopKey == .bus(entry.stopIndex)
                     guard entry.layer != .busFaded || isTapped else { continue }
                     let stop = index.data.stops[entry.stopIndex]
-                    desired["bus-\(entry.stopIndex)"] = (
-                        stop.coordinate,
-                        stop.name,
-                        entry.layer == .busLarge || isTapped
-                    )
+                    let id = "bus-\(entry.stopIndex)"
+                    let point = mapView.convert(stop.coordinate, toPointTo: mapView)
+                    let width = min(230, max(30, CGFloat(stop.name.count) * 6.2 + 14))
+                    let rect = CGRect(x: point.x - width / 2, y: point.y + 12, width: width, height: 18)
+                    let priority = entry.layer.priority * 30 + entry.role.priority * 10 + (isTapped ? 100 : 0)
+                    candidates.append(MapLabelCandidate(id: id, text: stop.name, priority: priority, rect: rect))
+                    values[id] = (stop.coordinate, stop.name, entry.layer == .busLarge || isTapped)
                 }
             }
+
+            let visibleLabelIDs = MapLabelPlanner.visibleLabelIDs(from: candidates)
+            let desired = values.filter { visibleLabelIDs.contains($0.key) }
 
             for id in stopLabelAnnotations.keys where desired[id] == nil {
                 if let annotation = stopLabelAnnotations.removeValue(forKey: id) {
@@ -470,30 +545,38 @@ struct TransitMapView: UIViewRepresentable {
             let emphasized = annotation.role == .boarding
                 || annotation.role == .alighting
                 || annotation.isSelected
-            let isKeyStation = emphasized || annotation.isTapped || annotation.lines.count > 1
             let diameter: CGFloat
             if annotation.isTapped {
                 diameter = 26
             } else if emphasized {
                 diameter = 22
+            } else if annotation.importance.tier == .local {
+                diameter = 16
             } else {
-                diameter = 17
+                diameter = 18
             }
             let lineWidth: CGFloat = annotation.isTapped ? 3.6 : (emphasized ? 3.2 : 2.8)
+            let primaryColor = annotation.ringColors.first?.uiColor ?? .secondaryLabel
             view.configure(
                 ringColors: annotation.ringColors.map(\.uiColor),
                 diameter: diameter,
                 lineWidth: lineWidth,
-                icon: isKeyStation ? annotation.modeSymbol : nil,
-                iconTint: .label,
+                icon: annotation.modeSymbol,
+                iconTint: primaryColor,
                 faded: false
             )
+            view.clusteringIdentifier = nil
+            view.collisionMode = .circle
             view.canShowCallout = true
             view.detailCalloutAccessoryView = StationCalloutView(
                 lines: annotation.lines,
                 modeName: annotation.modeName
             )
-            view.displayPriority = (annotation.isTapped || emphasized) ? .required : .defaultHigh
+            // Main stations win collisions with local stops and bus labels;
+            // only the selected/boarding station is forced visible.
+            view.displayPriority = (annotation.isTapped || emphasized)
+                ? .required
+                : (annotation.importance.tier >= .interchange ? .defaultHigh : .defaultLow)
             view.zPriority = annotation.isTapped
                 ? .max
                 : (emphasized ? .defaultSelected : .defaultUnselected)
@@ -528,13 +611,15 @@ struct TransitMapView: UIViewRepresentable {
                 diameter: diameter,
                 lineWidth: lineWidth,
                 icon: showsIcon ? "bus.fill" : nil,
-                iconTint: .label,
+                iconTint: annotation.color.uiColor,
                 faded: faded
             )
+            view.clusteringIdentifier = nil
+            view.collisionMode = .circle
             view.canShowCallout = true
             view.displayPriority = (annotation.isTapped || annotation.layer == .busLarge)
                 ? .required
-                : .defaultHigh
+                : (annotation.layer == .busFaded ? .defaultLow : .defaultHigh)
             view.zPriority = annotation.isTapped ? .max : .defaultUnselected
             view.accessibilityLabel = "\(annotation.title ?? "Stop"), \(annotation.subtitle ?? annotation.lineName)"
             view.accessibilityTraits = .button
@@ -813,7 +898,15 @@ struct TransitMapView: UIViewRepresentable {
         // MARK: - Map interaction
 
         func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) {
-            updateVisibleStopAnnotations()
+            // Panning and pinch-zoom fire this on every frame. Coalesce to one
+            // visible-region diff per ~120 ms instead of filtering per frame.
+            regionUpdateWorkItem?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.updateVisibleStopAnnotations()
+            }
+            regionUpdateWorkItem = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
         }
 
         func mapView(_ mapView: MKMapView, didSelect view: MKAnnotationView) {
@@ -883,7 +976,7 @@ struct TransitMapView: UIViewRepresentable {
                 let view = (mapView.dequeueReusableAnnotationView(withIdentifier: StationAnnotationView.reuseIdentifier) as? StationAnnotationView)
                     ?? StationAnnotationView(annotation: station, reuseIdentifier: StationAnnotationView.reuseIdentifier)
                 view.annotation = station
-                view.clusteringIdentifier = "station-cluster"
+                view.clusteringIdentifier = nil
                 configure(stationAnnotation: station, view: view)
                 return view
             }

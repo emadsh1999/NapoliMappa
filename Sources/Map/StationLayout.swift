@@ -309,7 +309,17 @@ enum StationLayout {
 final class StationIndex {
     let data: StationData
     let stations: [Station]
+    /// Precomputed importance score for each station, in the same order.
+    let importance: [StationImportance]
     private let stationRouteIndices: [Set<Int>]
+    /// Coarse 0.01° grid (roughly 1.1 km) so visible-region diffs never scan
+    /// every station on every camera frame.
+    private struct StationCell: Hashable {
+        let latitude: Int
+        let longitude: Int
+    }
+    private static let stationCellSize = 0.01
+    private let stationGrid: [StationCell: [Int]]
 
     /// stop index → station index, or -1 when the stop is not a rail stop.
     private let stopStationIndex: [Int]
@@ -321,16 +331,56 @@ final class StationIndex {
             routeIndicesByStop: store.routeIndicesByStop
         )
         self.data = data
-        self.stations = StationLayout.stations(in: data)
-        self.stationRouteIndices = self.stations.map { Set($0.lines.map(\.routeIndex)) }
+        let stations = StationLayout.stations(in: data)
+        self.stations = stations
+        self.stationRouteIndices = stations.map { Set($0.lines.map(\.routeIndex)) }
 
         var mapping = Array(repeating: -1, count: store.stops.count)
-        for (stationIndex, station) in self.stations.enumerated() {
+        for (stationIndex, station) in stations.enumerated() {
             for stopIndex in station.stopIndices {
                 mapping[stopIndex] = stationIndex
             }
         }
         self.stopStationIndex = mapping
+
+        var grid: [StationCell: [Int]] = [:]
+        for (stationIndex, station) in stations.enumerated() {
+            let cell = StationCell(
+                latitude: Int(floor(station.coordinate.latitude / Self.stationCellSize)),
+                longitude: Int(floor(station.coordinate.longitude / Self.stationCellSize))
+            )
+            grid[cell, default: []].append(stationIndex)
+        }
+        self.stationGrid = grid
+
+        // Terminal stops: first or last stop of any rail-like direction.
+        // Computed once here instead of walking the timetable on camera moves.
+        var terminalStopIndices = Set<Int>()
+        for (routeIndex, route) in store.routes.enumerated() where StationLayout.isRailLikeMode(route.mode) {
+            for direction in store.directions(for: routeIndex) {
+                if let first = direction.stopIndices.first { terminalStopIndices.insert(first) }
+                if let last = direction.stopIndices.last { terminalStopIndices.insert(last) }
+            }
+        }
+        self.importance = stations.map { station in
+            let names = station.stopIndices.compactMap { stopIndex -> String? in
+                data.stops.indices.contains(stopIndex) ? data.stops[stopIndex].name : nil
+            }
+            let isTerminal = station.stopIndices.contains { terminalStopIndices.contains($0) }
+            let modes = Set(station.lines.map(\.mode))
+            let isCentral = StationImportancePolicy.isCentral(names: names, modes: modes)
+            return StationImportancePolicy.importance(
+                lines: station.lines,
+                isTerminal: isTerminal,
+                isCentral: isCentral
+            )
+        }
+    }
+
+    func importance(forStation stationIndex: Int) -> StationImportance {
+        importance.indices.contains(stationIndex)
+            ? importance[stationIndex]
+            : StationImportancePolicy.importance(lines: [], isTerminal: false, isCentral: false)
     }
 
     func station(for stopIndex: Int) -> Station? {
@@ -348,6 +398,37 @@ final class StationIndex {
 
     func routeIndices(forStation stationIndex: Int) -> Set<Int> {
         stationRouteIndices.indices.contains(stationIndex) ? stationRouteIndices[stationIndex] : []
+    }
+
+    /// Station indices whose coordinates lie inside the given latitude and
+    /// longitude bounds, using the prebuilt grid instead of a full scan.
+    func stationIndices(
+        minLatitude: Double,
+        maxLatitude: Double,
+        minLongitude: Double,
+        maxLongitude: Double
+    ) -> [Int] {
+        let minLatCell = Int(floor(minLatitude / Self.stationCellSize))
+        let maxLatCell = Int(floor(maxLatitude / Self.stationCellSize))
+        let minLonCell = Int(floor(minLongitude / Self.stationCellSize))
+        let maxLonCell = Int(floor(maxLongitude / Self.stationCellSize))
+        guard maxLatCell >= minLatCell, maxLonCell >= minLonCell else { return [] }
+
+        var result: [Int] = []
+        for latitudeCell in minLatCell...maxLatCell {
+            for longitudeCell in minLonCell...maxLonCell {
+                let cell = StationCell(latitude: latitudeCell, longitude: longitudeCell)
+                guard let indices = stationGrid[cell] else { continue }
+                for stationIndex in indices {
+                    let coordinate = stations[stationIndex].coordinate
+                    if coordinate.latitude >= minLatitude, coordinate.latitude <= maxLatitude,
+                       coordinate.longitude >= minLongitude, coordinate.longitude <= maxLongitude {
+                        result.append(stationIndex)
+                    }
+                }
+            }
+        }
+        return result.sorted()
     }
 
     func isRailStop(_ stopIndex: Int) -> Bool {

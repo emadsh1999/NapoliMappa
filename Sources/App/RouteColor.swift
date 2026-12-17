@@ -67,8 +67,16 @@ struct RouteColor: Hashable {
 
     /// Resolves the colour for a route. Stable across launches, unlike
     /// `Hashable.hashValue`, which is seeded per process.
+    ///
+    /// Naples' rail-like lines use fixed official colours even when the GTFS
+    /// feed publishes white (trams) or a bright yellow that the generic
+    /// too-light guard would otherwise replace with a hash colour.
     static func forRoute(_ route: TransitRoute?) -> RouteColor {
         guard let route else { return palette[0] }
+        if let officialHex = officialRailColorHex(for: route),
+           let official = RouteColor(hex: officialHex) {
+            return official
+        }
         if let hex = route.colorHex,
            let published = RouteColor(hex: hex),
            !published.isTooLight {
@@ -77,6 +85,43 @@ struct RouteColor: Hashable {
         let key = route.shortName.isEmpty ? route.id : route.shortName
         let index = Int(stableHash(key) % UInt32(palette.count))
         return palette[index]
+    }
+
+    /// Official Naples line colours used by the map, station rings and line
+    /// chips. L1 yellow, L2 green, L6 blue, ANM funiculars orange; EAV
+    /// Circumvesuviana red, Cumana/Circumflegrea blue; ANM trams green.
+    static func officialRailColorHex(for route: TransitRoute) -> String? {
+        guard StationLayout.isRailLikeMode(route.mode) else { return nil }
+        let name = route.shortName.uppercased()
+        switch route.mode {
+        case .metro:
+            switch name {
+            case "L1": return "F8E414"
+            case "L2": return "00843D"
+            case "L6": return "179ED6"
+            default: return nil
+            }
+        case .funicular:
+            return "F89329"
+        case .tram:
+            return "009A44"
+        case .rail:
+            if route.agency?.uppercased() == "EAV" {
+                switch name {
+                case "1", "1.", "4", "6", "8":
+                    return "E30613"
+                case "5", "5.", "9", "9.":
+                    return "0072BC"
+                case "2":
+                    return "6A3D9A"
+                default:
+                    return "E30613"
+                }
+            }
+            return nil
+        case .bus, .trolleybus, .ferry:
+            return nil
+        }
     }
 
     static func forRouteIndex(_ index: Int?, store: TransitStore) -> RouteColor? {

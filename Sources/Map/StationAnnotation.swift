@@ -15,6 +15,7 @@ final class StationAnnotation: NSObject, MKAnnotation {
     var isTapped = false
     var modeSymbol: String
     var modeName: String
+    var importance: StationImportance
 
     init(
         coordinate: CLLocationCoordinate2D,
@@ -26,7 +27,8 @@ final class StationAnnotation: NSObject, MKAnnotation {
         role: StopRole,
         isSelected: Bool,
         modeSymbol: String,
-        modeName: String
+        modeName: String,
+        importance: StationImportance
     ) {
         self.coordinate = coordinate
         self.stationIndex = stationIndex
@@ -38,6 +40,7 @@ final class StationAnnotation: NSObject, MKAnnotation {
         self.isSelected = isSelected
         self.modeSymbol = modeSymbol
         self.modeName = modeName
+        self.importance = importance
         super.init()
     }
 }
