@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Settings > Personalisation. All learning is local; the copy says so
-/// explicitly and the destructive actions are confirmed.
+/// Settings for reminders, on-device route preferences and the Privacy sheet.
+/// All learning is local; destructive actions are confirmed.
 struct SettingsView: View {
     @Bindable var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -11,6 +11,18 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section("Privacy") {
+                    NavigationLink {
+                        PrivacyView()
+                    } label: {
+                        Label("Privacy", systemImage: "hand.raised.fill")
+                    }
+                    .accessibilityIdentifier("settings-privacy-link")
+                    Text("See what stays on this iPhone and exactly what leaves it.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
                 Section {
                     Toggle(
                         "Trip reminders",
@@ -37,33 +49,13 @@ struct SettingsView: View {
                         )
                     )
 
-                    if model.personalisationEnabled {
-                        HStack {
-                            Text("Learning your preferences")
-                            Spacer()
-                            Text("\(model.personalisationDecisionCount) trips")
-                                .foregroundStyle(.secondary)
-                        }
-                        .font(.subheadline)
-
-                        if model.isLearningPreferences {
-                            Text("Learning your preferences: \(model.personalisationDecisionCount) trips. Until about \(PersonalisationPolicy.learningDisplayThreshold) decisions, the sensible/fastest ranking leads.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        } else {
-                            Text("Suggestions now use what you choose from this area, at this time of day.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    } else {
-                        Text("Off: the app uses the sensible/fastest ranking only.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                    Text("When on, choices you make between suggested routes on this iPhone can move one option to the top. Every option stays in the list. When off, the sensible/fastest order is used and nothing new is learned.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 } header: {
                     Text("Personalisation")
                 } footer: {
-                    Text("Choices are stored only on this phone, with the exact GPS fix rounded to about 150 m. Nothing is uploaded and there is no analytics. Turning personalisation off stops learning and ignores the learned model.")
+                    Text("Choices are processed only on this iPhone, with the exact GPS fix rounded to about 150 m. Nothing is uploaded and there is no analytics.")
                 }
 
                 Section {
@@ -74,14 +66,7 @@ struct SettingsView: View {
                         showDelete = true
                     }
                 } footer: {
-                    Text("Reset clears the learned preferences but keeps the trip history for the list. Delete removes every stored decision, the old travel history and your recent searches from this phone.")
-                }
-
-                Section("Privacy") {
-                    Text("The decision log keeps the options that were shown, which one you chose, the coarse origin/destination cell and the time. No names, addresses or exact coordinates are stored.")
-                        .font(.caption)
-                    Text("Recent searches are kept only on this iPhone, outside the widget and watch, for up to 72 hours (at most 30). They are removed by Delete my history.")
-                        .font(.caption)
+                    Text("Reset clears the learned preferences but keeps the trip history for the list. Delete removes every stored decision, the old travel history and your recent searches from this iPhone.")
                 }
             }
             .navigationTitle("Settings")

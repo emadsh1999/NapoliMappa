@@ -161,7 +161,6 @@ struct PersonalisationPolicy {
         let canReorder = enabled && realDecisions.count >= minimumDecisionsForPersonalisedFirst
         let habit = enabled ? habitualMode(decisions, context: context) : nil
 
-        var allowed = journeys
         var suggested = fastest
         var exploring = false
 
@@ -170,25 +169,18 @@ struct PersonalisationPolicy {
             .filter({ mode(of: $0) == habit })
             .min(by: { $0.totalMinutes < $1.totalMinutes }),
            isClearlyBetter(fastest, than: habitBest) {
-            // The habit is not defended when another option is decisively
-            // better: keep only that option and its near-equals.
-            allowed = journeys.filter {
-                $0.totalMinutes <= fastest.totalMinutes + nearEqualMinutes
-            }
-            if allowed.isEmpty { allowed = [fastest] }
+            // A clearly faster option leads. The habitual option is never
+            // hidden: it stays in its normal place below.
             suggested = fastest
         } else if canReorder {
-            // Inside the reasonable set, the highest score may now lead. The
-            // fastest option remains in the list.
+            // Inside the offered set, the highest score may lead. Every other
+            // option remains visible.
             suggested = journeys.max { lhs, rhs in
                 let lhsScore = scores[lhs.id] ?? 0
                 let rhsScore = scores[rhs.id] ?? 0
                 if abs(lhsScore - rhsScore) > 0.0001 { return lhsScore < rhsScore }
                 return lhs.totalMinutes > rhs.totalMinutes
             } ?? fastest
-            if !allowed.contains(where: { $0.id == suggested.id }) {
-                suggested = fastest
-            }
         }
 
         if canReorder, let habit, mode(of: suggested) == habit {
@@ -215,26 +207,18 @@ struct PersonalisationPolicy {
             }
         }
 
-        // The fastest option is never dropped from the visible list.
-        if !allowed.contains(where: { $0.id == fastest.id }) {
-            allowed.append(fastest)
-        }
-
-        var rest = allowed.filter { $0.id != suggested.id }
-        rest.sort { lhs, rhs in
-            if !canReorder {
+        // Learning may only choose which option is first. Every other option
+        // keeps the neutral baseline order (time, then changes); nothing is
+        // ever filtered out.
+        let rest = journeys
+            .filter { $0.id != suggested.id }
+            .sorted { lhs, rhs in
                 if lhs.totalMinutes != rhs.totalMinutes { return lhs.totalMinutes < rhs.totalMinutes }
-                return lhs.transferCount < rhs.transferCount
+                if lhs.transferCount != rhs.transferCount { return lhs.transferCount < rhs.transferCount }
+                return lhs.id < rhs.id
             }
-            let lhsScore = scores[lhs.id] ?? 0
-            let rhsScore = scores[rhs.id] ?? 0
-            if abs(lhsScore - rhsScore) > 0.0001 { return lhsScore > rhsScore }
-            if lhs.totalMinutes != rhs.totalMinutes { return lhs.totalMinutes < rhs.totalMinutes }
-            return lhs.transferCount < rhs.transferCount
-        }
-        let ordered = [suggested] + rest
         return Suggestion(
-            ordered: ordered,
+            ordered: [suggested] + rest,
             suggestedID: suggested.id,
             isExploration: exploring
         )

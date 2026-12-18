@@ -77,6 +77,110 @@ final class Round8UITests: XCTestCase {
         statusDouble("walk", in: status)
     }
 
+    private func attachScreenshot(of app: XCUIApplication, named name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    // MARK: - Route options
+
+    func testTappingARouteOptionKeepsEveryOptionAndSelection() {
+        let app = XCUIApplication()
+        app.launchEnvironment["SKIP_LOCATION"] = "1"
+        app.launchEnvironment["DEMO_TIME"] = "12:00"
+        app.launchEnvironment["DEMO_DIRECTIONS"] = "Garibaldi"
+        app.launchEnvironment["DEMO_RESET_MAP_CONTROLS"] = "1"
+        app.launchEnvironment["DEMO_RESET_SAVED_PLACES"] = "1"
+        app.launchEnvironment["DEMO_RESET_RECENTS"] = "1"
+        app.launch()
+
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'route-option-'"))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 25), "transit route options should load")
+
+        // Wait until the list has at least two realised options.
+        let deadline = Date().addingTimeInterval(15)
+        while rows.count < 2, Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        }
+        let optionCountBeforeTap = rows.count
+        XCTAssertGreaterThanOrEqual(optionCountBeforeTap, 2, "the demo request should offer more than one route")
+        let beforeIDs = rows.allElementsBoundByIndex.map(\.identifier)
+        XCTAssertFalse(beforeIDs.contains(where: \.isEmpty))
+
+        let last = rows.element(boundBy: optionCountBeforeTap - 1)
+        let lastID = last.identifier
+        last.tap()
+
+        let selectedDeadline = Date().addingTimeInterval(10)
+        while !last.isSelected, Date() < selectedDeadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        XCTAssertTrue(last.isSelected, "the tapped option should stay selected and highlighted")
+        for id in beforeIDs {
+            XCTAssertTrue(app.buttons[id].exists, "tapping an option must not hide or consume \(id)")
+        }
+        XCTAssertGreaterThanOrEqual(rows.count, optionCountBeforeTap, "no option should disappear")
+
+        // A second pick moves the selection without removing any option.
+        let first = app.buttons[beforeIDs[0]]
+        let firstID = first.identifier
+        first.tap()
+        let firstDeadline = Date().addingTimeInterval(10)
+        while !first.isSelected, Date() < firstDeadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        XCTAssertTrue(first.isSelected, "the new pick should become selected")
+        XCTAssertFalse(app.buttons[lastID].isSelected, "the previous pick should no longer be selected")
+        for id in beforeIDs {
+            XCTAssertTrue(app.buttons[id].exists, "a second pick must not hide or consume \(id)")
+        }
+        attachScreenshot(of: app, named: "route-options-selected")
+    }
+
+    // MARK: - Privacy screen
+
+    func testSettingsOpensPrivacyScreen() {
+        let app = XCUIApplication()
+        app.launchEnvironment["SKIP_LOCATION"] = "1"
+        app.launchEnvironment["DEMO_TIME"] = "12:00"
+        app.launch()
+        let settings = app.buttons["Settings and personalisation"].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 20))
+        settings.tap()
+
+        let privacyLink = app.descendants(matching: .any)["settings-privacy-link"].firstMatch
+        XCTAssertTrue(privacyLink.waitForExistence(timeout: 10), "Settings should link to the Privacy screen")
+        privacyLink.tap()
+
+        XCTAssertTrue(app.descendants(matching: .any)["privacy-screen"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(
+            app.staticTexts
+                .matching(NSPredicate(format: "label CONTAINS 'no account, no ads, no tracking'"))
+                .firstMatch.exists
+        )
+        XCTAssertTrue(app.staticTexts["Location"].firstMatch.exists)
+
+        let scroll = app.scrollViews.firstMatch.exists ? app.scrollViews.firstMatch : app
+        let whatLeaves = app.staticTexts["What leaves your iPhone"].firstMatch
+        for _ in 0..<5 where !whatLeaves.exists {
+            scroll.swipeUp()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+        }
+        XCTAssertTrue(whatLeaves.exists, "the Privacy screen should explain what leaves the iPhone")
+
+        let busOne = app.staticTexts
+            .matching(NSPredicate(format: "label CONTAINS 'proxy.busone.app'"))
+            .firstMatch
+        for _ in 0..<5 where !busOne.exists {
+            scroll.swipeUp()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+        }
+        XCTAssertTrue(busOne.exists, "the Privacy screen should name the exact BusOne requests")
+        attachScreenshot(of: app, named: "privacy-screen")
+    }
+
     // MARK: - Foreground simulated walk
 
     func testOpenPlaceCardReceivesSimulatedForegroundWalk() {

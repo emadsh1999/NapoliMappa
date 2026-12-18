@@ -36,7 +36,7 @@
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>HowToGo uses your location to show your avatar on the map and to find nearby stops.</string>
+	<string>HowToGo uses your location to show your avatar on the map, find nearby stops, and follow your trip while you travel.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>NSSupportsLiveActivitiesFrequentUpdates</key>

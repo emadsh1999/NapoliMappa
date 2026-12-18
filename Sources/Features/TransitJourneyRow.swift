@@ -26,16 +26,10 @@ struct TransitJourneyRow: View {
                 Spacer(minLength: 4)
 
                 HStack(spacing: 4) {
-                    if journey.isRecommended {
-                        badge("Best for you", color: .accentColor)
-                    }
-                    if let reason = journey.personalisationReason,
-                       reason != "Fastest",
-                       journey.isRecommended {
-                        badge(reason, color: .blue)
-                    }
                     if journey.isFastest {
                         badge("Fastest", color: .green)
+                    } else if RouteOptionOrder.isShownAsSuggested(journey, in: model.transitJourneys) {
+                        badge("Suggested", color: .accentColor)
                     }
                 }
             }
@@ -133,9 +127,11 @@ struct TransitJourneyRow: View {
         .onTapGesture(perform: onSelect)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(journeyAccessibilityLabel)
+        .accessibilityValue(isSelected ? Text("Selected") : Text(""))
         .accessibilityHint("Double-tap to see the step-by-step itinerary")
         .accessibilityAddTraits(.isButton)
-        .accessibilityIdentifier("journey-\(journey.id)")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier("route-option-\(journey.id)")
     }
 
     private var journeyAccessibilityLabel: String {
@@ -143,9 +139,10 @@ struct TransitJourneyRow: View {
         let arrival = Self.timeFormatter.string(from: journey.arrival)
         let lines = journey.rideLegs.compactMap(\.routeShortName).joined(separator: ", ")
         let badges = [
-            journey.isRecommended ? "Best for you" : nil,
-            journey.personalisationReason,
-            journey.isFastest ? "Fastest" : nil
+            journey.isFastest ? "Fastest" : nil,
+            !journey.isFastest && RouteOptionOrder.isShownAsSuggested(journey, in: model.transitJourneys)
+                ? "Suggested"
+                : nil
         ].compactMap { $0 }.joined(separator: ", ")
         return "\(departure) to \(arrival), \(journey.totalText), \(journey.walkMinutes) minute walk, \(journey.waitMinutes) minute wait, lines \(lines). \(badges)"
     }

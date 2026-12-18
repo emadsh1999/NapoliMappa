@@ -70,9 +70,10 @@ final class PersonalisationPolicyTests: XCTestCase {
 
         XCTAssertEqual(suggestion?.ordered.first?.id, metro.id)
         XCTAssertEqual(suggestion?.suggestedID, metro.id)
-        XCTAssertFalse(
-            suggestion?.ordered.contains { $0.id == bus.id } == true,
-            "a 9-minute slower habitual bus is not a near-equal option"
+        XCTAssertEqual(
+            suggestion?.ordered.map(\.id),
+            [metro.id, bus.id],
+            "the clearly faster option leads and the habitual bus stays in the list"
         )
         XCTAssertFalse(suggestion?.isExploration ?? true)
     }

@@ -25,9 +25,7 @@ struct OffersView: View {
                         .buttonStyle(.plain)
                     }
                 } footer: {
-                    Text(model.scorer.isUsingCoreML
-                         ? "Ranked on-device with Core ML from your past choices (\(model.history.total) recorded trips)."
-                         : "Ranked from your past choices (\(model.history.total) recorded trips).")
+                    Text("Ranked on this iPhone. Travel times use the bundled timetable and map data.")
                 }
             }
         }
@@ -66,7 +64,7 @@ struct OffersView: View {
                 Spacer(minLength: 4)
 
                 if isPreferred {
-                    Text("PREFERRED")
+                    Text("SUGGESTED")
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(.green)
                         .padding(.horizontal, 6)

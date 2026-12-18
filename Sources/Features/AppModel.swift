@@ -626,7 +626,8 @@ final class AppModel {
         if directionsMode == .transit,
            let generated = transitPlanGeneratedAt,
            now.timeIntervalSince(generated) > 120 {
-            planDirections()
+            // Re-price the timetable but keep the rider's chosen option.
+            planDirections(preservingJourneyID: selectedJourney?.id)
         }
     }
 
@@ -839,7 +840,9 @@ final class AppModel {
 
                 self.scheduledTransitJourneys = journeys
                 self.transitPlanGeneratedAt = self.now
-                self.transitJourneys = journeys
+                // Start empty so the first rerank installs the suggestion
+                // order (top suggestion first, all other options after it).
+                self.transitJourneys = []
                 self.routePlans = []
                 self.selectedRoutePlan = nil
                 self.personalisation.prepareForNewList()
@@ -965,11 +968,14 @@ final class AppModel {
     }
 
     func selectJourney(_ journey: TransitJourney) {
+        // Tapping the already-selected option keeps it open and highlighted.
+        guard selectedJourney?.id != journey.id else { return }
         previewJourney(journey)
         logDecisionIfNeeded(for: journey, source: .selected)
-        // Keep the directions sheet open: the selected option expands into a
-        // step-by-step itinerary, exactly like a normal map app. The itinerary
-        // has a "Show on map" action when the rider wants the full map.
+        // Keep the directions sheet open and every other option visible: the
+        // selected option expands into a step-by-step itinerary, exactly like a
+        // normal map app. "Show on map" is available when the rider wants the
+        // full map.
     }
 
     // MARK: - Personalisation settings
@@ -1310,8 +1316,11 @@ final class AppModel {
     }
 
     /// Re-prices scheduled journeys with live bus ETAs and re-ranks them.
-    /// The shortest current travel time is still always offered first.
-    func rerankTransitJourneys() {
+    /// Existing rows keep their place and identity so a 15-second poll, a
+    /// walking refinement or a training completion can never make a tapped
+    /// option jump away or vanish. Only the top suggestion may move, and only
+    /// when the caller explicitly requests it.
+    func rerankTransitJourneys(moveSuggestionToTop: Bool = false) {
         guard let destination = destinationPlace,
               directionsMode == .transit else { return }
 
@@ -1344,10 +1353,21 @@ final class AppModel {
             decisions: decisions,
             scorer: scorer
         )
-        transitJourneys = ranked
+        applyRerankedOptions(ranked, moveSuggestionToTop: moveSuggestionToTop)
+    }
 
+    /// Installs a new ranking without dropping options. By default existing
+    /// rows keep their order (and the chosen row stays exactly where it was);
+    /// the selected copy is refreshed by journey id.
+    private func applyRerankedOptions(_ ranked: [TransitJourney], moveSuggestionToTop: Bool) {
+        let merged = RouteOptionOrder.merge(
+            previous: transitJourneys,
+            reranked: ranked,
+            moveSuggestionToTop: moveSuggestionToTop
+        )
+        transitJourneys = merged
         if let selected = selectedJourney,
-           let updated = ranked.first(where: { $0.id == selected.id }) {
+           let updated = merged.first(where: { $0.id == selected.id }) {
             selectedJourney = updated
         }
     }
@@ -1481,11 +1501,9 @@ final class AppModel {
             decisions: decisions,
             scorer: scorer
         )
-        transitJourneys = ranked
-        if let selected = selectedJourney,
-           let updated = ranked.first(where: { $0.id == selected.id }) {
-            selectedJourney = updated
-        }
+        // Walking refinements update prices in place; the chosen row keeps
+        // its position and stays highlighted while its itinerary changes.
+        applyRerankedOptions(ranked, moveSuggestionToTop: false)
     }
 
     private func overlayStyle(for mode: TravelMode) -> OverlayStyle {

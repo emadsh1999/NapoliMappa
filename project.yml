@@ -33,7 +33,7 @@ targets:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        NSLocationWhenInUseUsageDescription: "HowToGo uses your location to show your avatar on the map and to find nearby stops."
+        NSLocationWhenInUseUsageDescription: "HowToGo uses your location to show your avatar on the map, find nearby stops, and follow your trip while you travel."
         NSSupportsLiveActivities: true
         NSSupportsLiveActivitiesFrequentUpdates: false
         UIBackgroundModes:

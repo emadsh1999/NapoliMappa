@@ -145,19 +145,6 @@ struct DirectionsView: View {
                     )
                     .padding(.top, 30)
                 } else {
-                    HStack(spacing: 6) {
-                        Image(systemName: "sparkles")
-                        Text(
-                            model.personalisationEnabled && model.isLearningPreferences
-                                ? "Learning your preferences: \(model.personalisationTrainingCount) trips"
-                                : "Sensible routes, with fewer changes preferred."
-                        )
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 4)
-
                     ForEach(model.transitJourneys) { journey in
                         TransitJourneyRow(
                             model: model,

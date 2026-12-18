@@ -58,6 +58,27 @@ struct LocalizationTests {
         }
     }
 
+    @Test("Round 8 privacy and route-option strings are localised in Italian")
+    func privacyAndRouteOptionStringsLocalised() throws {
+        let italian = try italianBundle()
+        let expectations = [
+            "Privacy": "Privacy",
+            "Location": "Posizione",
+            "On this iPhone": "Su questo iPhone",
+            "What leaves your iPhone": "Cosa esce dal tuo iPhone",
+            "Your choices": "Le tue scelte",
+            "SUGGESTED": "CONSIGLIATO",
+            "HowToGo works on this iPhone. There is no account, no ads, no tracking and no third-party analytics.": "HowToGo funziona su questo iPhone. Non ci sono account, pubblicità, tracciamento né analisi di terze parti.",
+            "See what stays on this iPhone and exactly what leaves it.": "Vedi cosa resta su questo iPhone e cosa esce esattamente da esso."
+        ]
+        for (key, expected) in expectations {
+            #expect(
+                italian.localizedString(forKey: key, value: nil, table: nil) == expected,
+                "Italian translation missing for \(key)"
+            )
+        }
+    }
+
     @Test("Saved-place removal titles format correctly in Italian")
     func removalTitleFormatting() throws {
         let italian = try italianBundle()

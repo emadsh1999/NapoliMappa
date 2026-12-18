@@ -945,23 +945,13 @@ struct MapCardView: View {
                         .padding(.horizontal, 6)
                         .padding(.vertical, 3)
                         .background(Color.green.opacity(0.13), in: Capsule())
-                }
-                if journey.isRecommended {
-                    Text("BEST FOR YOU")
+                } else if RouteOptionOrder.isShownAsSuggested(journey, in: model.transitJourneys) {
+                    Text("SUGGESTED")
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(Color.accentColor)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 3)
                         .background(Color.accentColor.opacity(0.13), in: Capsule())
-                    if let reason = journey.personalisationReason,
-                       reason != "Fastest" {
-                        Text(reason.uppercased())
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(.blue)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 3)
-                            .background(Color.blue.opacity(0.13), in: Capsule())
-                    }
                 }
 
                 Spacer(minLength: 4)

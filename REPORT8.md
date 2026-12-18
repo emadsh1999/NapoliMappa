@@ -9,7 +9,8 @@ schemes built, and must add zero new compiler warnings. One commit per step:
 
 | Step | Commit | Title | Tests after step |
 | --- | --- | --- | --- |
-| 1 | this commit | Fix release blockers and keep foreground location live for open route cards | 137 XCTest + 64 Swift Testing (12 suites) + 9 XCUITests |
+| 1 | `9b4939d` | Fix release blockers and keep foreground location live for open route cards | 137 XCTest + 64 Swift Testing (12 suites) + 9 XCUITests |
+| 2 | this commit | Keep route options stable, hide learning and add privacy | 142 XCTest + 65 Swift Testing (12 suites) + 11 XCUITests |
 
 ## Skills
 
@@ -21,6 +22,7 @@ SwiftUI review of the changed files and the fixes made.
 | Step | Rule applied | HIG + SwiftUI review of changed files |
 | --- | --- | --- |
 | 1 | HIG — surface capabilities, truthful permissions and live feedback that match user expectations; SwiftUI — keep state changes explicit and testable rather than hidden in lifecycle side effects. | **HIG:** location now has three honest, documented modes (idle one-shot, foreground route card, followed trip) instead of requesting background tracking for a simple place card; the open place card shows a live distance/walk estimate while foreground updates run; Time Sensitive is declared only where used (arriving vehicle alerts); version and export-compliance answers are embedded so TestFlight/App Store Connect do not block. **SwiftUI/model:** every `CLLocationManager` switch goes through one `LocationMode` table; `setForegroundTracking` is idempotent so `refresh()` cannot restart updates on every tick; backgrounding always turns foreground-only updates off while an active trip keeps its own background updates; the simulated-walk UI test uses real Core Location. No outstanding findings. |
+| 2 | HIG — keep user choices visible and stable, and state privacy in plain language; SwiftUI — drive list order/selection from an explicit pure policy and expose real selected state to accessibility. | **HIG:** a tapped route expands its itinerary in place, keeps the sheet open, and never hides or consumes another option; the chosen row has a clear accent border and stays selected through live polls; only the first row can show “Suggested” and only when it is not already “Fastest”; learning labels, reasons and counts are gone from route screens; Settings opens with a plain-language Privacy link and keeps opt-out/reset/delete controls. **SwiftUI/model:** `RouteOptionOrder.merge` is a pure value-type policy tested independently, never drops an ID, refreshes by ID, and only moves the top suggestion when explicitly asked; `AppModel` uses it for live rerank, walking refinement and timer refresh; `TransitJourneyRow` exposes `.isSelected` and an accessibility value; route rows use a dedicated `route-option-` identifier so map overlay IDs cannot collide. No outstanding findings. |
 
 ## Step 1 — Release blockers and foreground location
 
@@ -155,3 +157,131 @@ Test Case '-[HowToGoUITests.Round8UITests testOpenPlaceCardReceivesSimulatedFore
 - Backgrounded "no updates" is proven by the mode transition code and policy
   tests; the UI test observes resume-after-activation, not the Core Location
   radio directly.
+
+## Step 2 — Stable route options, invisible learning and privacy
+
+Rule applied: **HIG** — user choices stay visible and selected until another pick,
+and privacy is stated plainly; **SwiftUI** — list order/selection is driven by an
+explicit pure policy and real accessibility state, not hidden side effects.
+
+### Root causes and fixes
+
+| Problem | Root cause | Fix |
+| --- | --- | --- |
+| Tapped route option disappeared or jumped when live data refreshed | `TransitJourneyPlanner.rank` first filtered through `PersonalisationPolicy.reasonableSet`, capped each line sequence at 2 visible rows, and stopped after 6 results; `planOnce` also wrapped the ranking in `SensibleRoutePolicy.preferFewerTransfers`. `AppModel.rerankTransitJourneys()` and `rerankAfterWalkingRefinement()` then replaced `transitJourneys = ranked`, so a 15 s live poll or walking refinement could delete the tapped journey or move it; the selected copy was refreshed only if its id survived. | `TransitJourneyPlanner.rank` now ranks **every** offered journey and returns all of them; `PersonalisationPolicy.suggest` only chooses which option leads and never filters (`reasonableSet` remains only for replay/tests); removed the transfer wrapper in `planOnce`. New pure `RouteOptionOrder.merge(previous:reranked:moveSuggestionToTop:)` keeps existing rows in place, refreshes values by journey id, keeps any old option missing from a rerank, appends new ids, and only moves the reranked top suggestion to index 0 when explicitly requested. `AppModel.applyRerankedOptions` uses it for 15 s reranks and walking refinements and updates `selectedJourney` by id; a fresh plan resets the list so the initial suggestion order is installed; the 120 s reopen refresh preserves `selectedJourney?.id`; `selectJourney` ignores a re-tap of the same option and keeps the sheet open. |
+| Tapping an option hid other choices or lost the highlight | Selection was not exposed to accessibility as selected; the tapped row expands inside a `LazyVStack`, and row identifiers shared the `journey-` prefix with map overlay IDs (`journey-<id>-focus-…`), so a `journey-` query counted overlay elements and could not prove options survived. | Selected row is drawn with an accent border and expanded `TransitItinerary` with “Show on map”; row now exposes `.accessibilityValue("Selected")` and `.accessibilityAddTraits(.isSelected)` and uses `route-option-<journey.id>`. UI test captures all realised row ids before tapping, checks every id still exists after the tap, checks selection moves on a second pick, and verifies all options remain. |
+| Learning shown in the main route UI | `DirectionsView` displayed “Learning your preferences… / Sensible routes…”; `TransitJourneyRow` showed “Best for you” plus personalisation reason badges; `MapCardView` showed “BEST FOR YOU” and reason; `OffersView` showed Core ML/recorded-trip footer and “PREFERRED”. | Removed the learning headers, reasons and count labels from all route screens (`DirectionsView`, `TransitJourneyRow`, `MapCardView`, `OffersView`). Rows and map cards now show only “Fastest” or “Suggested”, and `Suggested` only on the first row; Offers footer is neutral (“Ranked on this iPhone…”). Settings still contains the on-device toggle/reset/delete controls and now explains that choices can only move one option to the top and all options stay. |
+| No privacy statement or App Privacy answers | There was no `docs/PRIVACY.md`, no in-app Privacy screen, and the location purpose string did not mention trip following. | Added `docs/PRIVACY.md` and `Sources/Features/PrivacyView.swift`, linked from the **first** Settings section (`settings-privacy-link`, `privacy-screen`). Covers location modes, saved places/recent searches/decision log retention and on-device controls, local notifications and ActivityKit updates, exact network requests, no account/ads/tracking/analytics, App Store Connect App Privacy answers, and change procedure. Updated `NSLocationWhenInUseUsageDescription` in `project.yml`/`Support/Info.plist` to mention following a trip. Added Italian translations for every new string and a Swift Testing check. |
+| Privacy claim about BusOne search queries did not match code | The requested wording said destination/stop queries are sent to BusOne, but a full source audit found only two fixed GTFS-RT `GET` requests (`proxy.busone.app/anm/gtfs-rt/vehicle-positions.json` and `trip-updates.json`) with `Accept`, `X-BusOne-Client`, `X-BusOne-Use: personal` and `User-Agent`; there are **no** query parameters or request body and no destination/stop query client. | Documented the exact truth in `docs/PRIVACY.md` and the in-app screen: live bus data is requested from BusOne for personal use, **no** location/destination/stop/account/device ID is sent, and destination/stop matching and timetable planning are on-device against the bundled dataset. MapKit searches/routes are separately named as Apple requests. This is flagged in the privacy doc as a future update point if a BusOne query endpoint is ever added; no false claim was added. |
+
+### Tests and evidence
+
+- `Tests/RouteOptionOrderTests.swift` (5 new XCTest): rerank keeps every row in
+  place and refreshes changed values; a missing old option is kept rather than
+  dropped; only the top suggestion moves when allowed; only the first row can
+  show “Suggested”; and after **60 recorded choices** over 4 options,
+  `TransitJourneyPlanner.rank` returns all 4 options with exactly one `isRecommended`
+  and one `isFastest`.
+- `PersonalisationPolicyTests.testBusLoverWithMetroClearlyBetterGetsMetroFirst`
+  now asserts the habitual bus remains in the list behind the clearly faster
+  metro instead of being filtered out.
+- `LocalizationTests` adds a Swift Testing check for the Italian Privacy/route
+  strings.
+- `UITests/Round8UITests` adds two end-to-end tests (real simulator UI):
+  - `testTappingARouteOptionKeepsEveryOptionAndSelection`: opens Garibaldi
+    transit options, captures 7 realised row ids, taps the 7th option, asserts
+    it is selected and all 7 ids still exist and none disappeared (the list
+    reports 12 realised rows afterwards, proving no option was dropped), then
+    picks the first option and asserts selection moved with all ids still
+    present. Screenshot shows the first row expanded with the accent border and
+    all other rows below.
+  - `testSettingsOpensPrivacyScreen`: opens Settings, taps Privacy, verifies the
+    screen identifier, no-account/no-ads text, Location section, scrolls to
+    “What leaves your iPhone”, and verifies the exact `proxy.busone.app` wording.
+
+Counts after Step 2: **142 XCTest** (+5), **65 Swift Testing in 12 suites**
+(+1), **11 XCUITests** (+2).
+
+### Verification — Step 2 (real command output)
+
+`/tmp/r8-verify.sh step2` runs `xcodegen generate`, `./scripts/lint.sh`, the
+full `HowToGo` test action (unit + UI tests), then widget and watch scheme
+builds:
+
+```text
+== xcodegen ==
+⚙️  Generating plists...
+⚙️  Generating project...
+⚙️  Writing project...
+Created project at /Users/emad/Desktop/NapoliMappa/HowToGo.xcodeproj
+== lint ==
+lint exit=0
+== test ==
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.003 (0.004) seconds
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.527 (0.527) seconds
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.005 (0.006) seconds
+	 Executed 8 tests, with 0 failures (0 unexpected) in 1.253 (1.255) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.149 (0.150) seconds
+	 Executed 11 tests, with 0 failures (0 unexpected) in 0.007 (0.009) seconds
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.034 (0.034) seconds
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.164 (0.165) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.072 (0.073) seconds
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.028 (0.029) seconds
+	 Executed 7 tests, with 0 failures (0 unexpected) in 0.005 (0.006) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.419 (0.419) seconds
+	 Executed 8 tests, with 0 failures (0 unexpected) in 0.013 (0.014) seconds
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.509 (0.510) seconds
+	 Executed 11 tests, with 0 failures (0 unexpected) in 0.010 (0.011) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.003 (0.006) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.005 (0.005) seconds
+	 Executed 12 tests, with 0 failures (0 unexpected) in 0.015 (0.019) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.005 (0.006) seconds
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.006 (0.007) seconds
+	 Executed 142 tests, with 0 failures (0 unexpected) in 3.531 (3.562) seconds
+	 Executed 142 tests, with 0 failures (0 unexpected) in 3.531 (3.563) seconds
+2026-12-18 15:35:21.895793+0100 HowToGo[47565:2294759] [MKCoreLocationProvider] CLLocationManager(<CLLocationManager: 0x10c6308f0>) for <MKCoreLocationProvider: 0x1036af240> did fail with error: Error Domain=kCLErrorDomain Code=0 "(null)"
+✔ Test run with 65 tests in 12 suites passed after 0.939 seconds.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 23.538 (23.543) seconds
+	 Executed 6 tests, with 0 failures (0 unexpected) in 78.532 (78.537) seconds
+	 Executed 3 tests, with 0 failures (0 unexpected) in 41.128 (41.132) seconds
+	 Executed 11 tests, with 0 failures (0 unexpected) in 143.197 (143.214) seconds
+	 Executed 11 tests, with 0 failures (0 unexpected) in 143.197 (143.216) seconds
+** TEST SUCCEEDED **
+test exit=0
+== app product version ==
+0.2.0
+2
+false
+== widget build ==
+2026-12-18 15:37:57.378 appintentsmetadataprocessor[48390:2304608] warning: Metadata extraction skipped, no AppIntents.framework dependency found
+** BUILD SUCCEEDED **
+widget exit=0
+== watch build ==
+2026-12-18 15:38:08.658 appintentsmetadataprocessor[48746:2306327] warning: Metadata extraction skipped, no AppIntents.framework dependency found
+** BUILD SUCCEEDED **
+watch exit=0
+SUMMARY step=step2 lint=0 test=0 widget=0 watch=0
+```
+
+- `MKCoreLocationProvider ... did fail with error: kCLErrorDomain Code=0` is the
+  same benign MapKit simulator log line as Step 1; `** TEST SUCCEEDED **`.
+- Widget/watch builds only emit the pre-existing `appintentsmetadataprocessor`
+  warning; `lint exit=0`, `test exit=0`, `widget exit=0`, `watch exit=0`.
+- Targeted UI retry output before the full run:
+  `testSettingsOpensPrivacyScreen ... passed (13.349 seconds)` and
+  `testTappingARouteOptionKeepsEveryOptionAndSelection ... passed (9.418 seconds)`;
+  the full Step 2 run passed both in 13.621 s and 10.209 s respectively.
+
+### Unverified / limitations (Step 2 scope)
+
+- No physical iPhone: real 15 s BusOne poll cadence and real MapKit walking
+  refinement were not observed on hardware. Unit tests explicitly merge reranks
+  and walking updates, and the simulator UI test proves tapping/picking leaves
+  all realised options present and selection moves; the 60-decision ranking test
+  proves no option is filtered by learning.
+- The privacy wording intentionally differs from the one requested sentence
+  claiming BusOne receives destination/stop queries: the current code has no
+  such request. If that product behavior is wanted later, it needs a real
+  server contract and an updated `docs/PRIVACY.md` + Privacy screen before release.
+- No physical device means App Group availability and real Lock Screen/Dynamic
+  Island rendering remain to be checked in later steps/manual portal steps.
