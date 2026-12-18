@@ -63,16 +63,80 @@ struct HeatPolicyTests {
         ) == .fast)
     }
 
-    @Test("Location policy uses coarse one-shot idle fixes and precise tracking only for a followed trip")
+    @Test("Location policy uses coarse one-shot idle fixes, foreground route updates and precise tracking only for a followed trip")
     func locationPolicy() {
         #expect(LocationPolicy.idleAccuracy == kCLLocationAccuracyNearestTenMeters)
+        #expect(LocationPolicy.foregroundAccuracy == kCLLocationAccuracyNearestTenMeters)
         #expect(LocationPolicy.trackingAccuracy == kCLLocationAccuracyBest)
         #expect(LocationPolicy.idleDistanceFilter == 25)
+        #expect(LocationPolicy.foregroundDistanceFilter >= 10)
+        #expect(LocationPolicy.foregroundDistanceFilter <= 15)
         #expect(LocationPolicy.trackingDistanceFilter == 15)
         #expect((15...25).contains(LocationPolicy.idleDistanceFilter))
         #expect((15...25).contains(LocationPolicy.trackingDistanceFilter))
         #expect(LocationPolicy.activityType == .otherNavigation)
         #expect(LocationPolicy.maxFixAge <= 90)
+        // Foreground route/directions tracking never keeps background GPS on.
+        #expect(LocationPolicy.foregroundAllowsBackgroundUpdates == false)
+        #expect(LocationPolicy.idleAllowsBackgroundUpdates == false)
+        #expect(LocationPolicy.trackingAllowsBackgroundUpdates == true)
+        // iOS may pause a stationary vehicle during a trip unless disabled.
+        #expect(LocationPolicy.idlePausesAutomatically == true)
+        #expect(LocationPolicy.trackingPausesAutomatically == false)
+        #expect(LocationPolicy.foregroundPausesAutomatically == false)
+    }
+
+    @Test("Trip mode turns automatic pause off in Core Location and endTripTracking turns it back on")
+    @MainActor
+    func trackingPauseSwitches() {
+        // Core Location applies these switches from LocationMode.
+        #expect(LocationMode.trip.pausesAutomatically == false)
+        #expect(LocationMode.trip.allowsBackgroundUpdates == true)
+        #expect(LocationMode.idle.pausesAutomatically == true)
+        #expect(LocationMode.idle.allowsBackgroundUpdates == false)
+        #expect(LocationMode.foreground.pausesAutomatically == false)
+        #expect(LocationMode.foreground.allowsBackgroundUpdates == false)
+
+        let provider = LocationProvider()
+        // Provider init applies idle policy.
+        #expect(provider.appliedMode == .idle)
+
+        // configureTripTracking() applies this exact mode: a vehicle waiting
+        // at a stop must not make iOS stop delivering location updates.
+        provider.apply(.trip)
+        #expect(provider.appliedMode == .trip)
+        #expect(provider.appliedMode.pausesAutomatically == false)
+        #expect(provider.appliedMode.allowsBackgroundUpdates == true)
+
+        // endTripTracking() returns to idle even without authorization.
+        provider.endTripTracking()
+        #expect(provider.appliedMode == .idle)
+        #expect(provider.appliedMode.pausesAutomatically == true)
+        #expect(provider.appliedMode.allowsBackgroundUpdates == false)
+
+        // Foreground route tracking is continuous but never background GPS.
+        provider.apply(.foreground)
+        #expect(provider.appliedMode == .foreground)
+        #expect(provider.appliedMode.pausesAutomatically == false)
+        #expect(provider.appliedMode.allowsBackgroundUpdates == false)
+    }
+
+    @Test("Refresh cadence stays warm for an open place/route context, idle after background")
+    func routeContextCadence() {
+        #expect(RefreshLoopPolicy.cadence(
+            isRiding: false,
+            tripArrived: false,
+            isWaiting: false,
+            hasRouteActivity: true,
+            isSceneActive: true
+        ) == .slow)
+        #expect(RefreshLoopPolicy.cadence(
+            isRiding: false,
+            tripArrived: false,
+            isWaiting: false,
+            hasRouteActivity: true,
+            isSceneActive: false
+        ) == .idle)
     }
 
     @Test("Base rail shapes are simplified, de-duplicated across directions and skip buses")

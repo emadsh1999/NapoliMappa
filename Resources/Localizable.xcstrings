@@ -21,6 +21,16 @@
         }
       }
     },
+    "%@ · about %lld min walk": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · circa %lld min a piedi"
+          }
+        }
+      }
+    },
     "%@ · in %lld min": {
       "localizations": {
         "it": {

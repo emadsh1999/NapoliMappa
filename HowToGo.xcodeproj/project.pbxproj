@@ -48,6 +48,7 @@
 		3567A890B50F035F6F51FF8E /* RecentAgeFormatter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 389DD46BADA3A3BD8242687B /* RecentAgeFormatter.swift */; };
 		3944170ED23E140D9DD3636B /* SharedLocationStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9FAEE968E715E25684A5A54 /* SharedLocationStore.swift */; };
 		43824B8F4C7BDAA4B518F8D4 /* PhoneWatchSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A4A96ECB4D5D5891D3BB5F4 /* PhoneWatchSession.swift */; };
+		45FC8ACF33E2BB83BB9F7849 /* Round8UITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FCB0333649B1E5CB5F1E815 /* Round8UITests.swift */; };
 		4686DBE11AC536622389BE22 /* SavedPlacesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EC7848C083B24218A12E932 /* SavedPlacesTests.swift */; };
 		47AD1C9E5248ADEF1A8CCE0C /* RecentSearchesStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58F1BA9952BBBB406B99CB92 /* RecentSearchesStore.swift */; };
 		49063F2BD5DBDD34644FE9F2 /* TripActivityBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDAA95252A86709AD75259B9 /* TripActivityBuilder.swift */; };
@@ -242,6 +243,7 @@
 		5B1F0A0094E69D8DB9FEAA62 /* PersonalisationPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalisationPolicyTests.swift; sourceTree = "<group>"; };
 		5E9A5967AA281CF23971F797 /* DecisionLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DecisionLog.swift; sourceTree = "<group>"; };
 		5F21AB3EA27206C25FDBD52B /* VehicleAnnotationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VehicleAnnotationView.swift; sourceTree = "<group>"; };
+		5FCB0333649B1E5CB5F1E815 /* Round8UITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Round8UITests.swift; sourceTree = "<group>"; };
 		60D22A90E5BAD2ED674DEC6E /* WidgetDataTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetDataTests.swift; sourceTree = "<group>"; };
 		60D6534E8B6D9228DB8D075C /* MapScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapScreen.swift; sourceTree = "<group>"; };
 		62938525444909021C50D99B /* MapSmokeUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapSmokeUITests.swift; sourceTree = "<group>"; };
@@ -508,6 +510,7 @@
 			children = (
 				62938525444909021C50D99B /* MapSmokeUITests.swift */,
 				59F474225E88E9825C3A34B9 /* Round7UITests.swift */,
+				5FCB0333649B1E5CB5F1E815 /* Round8UITests.swift */,
 			);
 			path = UITests;
 			sourceTree = "<group>";
@@ -880,6 +883,7 @@
 			files = (
 				CE1E4F7DFF1F3E50E8781D0B /* MapSmokeUITests.swift in Sources */,
 				ED0A7C26BD3BF27A499AC181 /* Round7UITests.swift in Sources */,
+				45FC8ACF33E2BB83BB9F7849 /* Round8UITests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -930,14 +934,14 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Support/HowToGo.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_TEAM = CX3KTQP74T;
 				INFOPLIST_FILE = Support/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 0.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.EmadShakerTamrin.HowToGo;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -948,7 +952,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = Support/HowToGoWidgets.entitlements;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_TEAM = CX3KTQP74T;
 				INFOPLIST_FILE = "Support/HowToGoWidgets-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -956,7 +960,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 0.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.EmadShakerTamrin.HowToGo.widgets;
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
@@ -1007,14 +1011,14 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Support/HowToGo.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_TEAM = CX3KTQP74T;
 				INFOPLIST_FILE = Support/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 0.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.EmadShakerTamrin.HowToGo;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -1043,10 +1047,10 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_TEAM = CX3KTQP74T;
 				INFOPLIST_FILE = "Support/HowToGoWatch-Info.plist";
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 0.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.EmadShakerTamrin.HowToGo.watchkitapp;
 				SDKROOT = watchos;
 				SKIP_INSTALL = YES;
@@ -1183,10 +1187,10 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_TEAM = CX3KTQP74T;
 				INFOPLIST_FILE = "Support/HowToGoWatch-Info.plist";
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 0.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.EmadShakerTamrin.HowToGo.watchkitapp;
 				SDKROOT = watchos;
 				SKIP_INSTALL = YES;
@@ -1198,7 +1202,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = Support/HowToGoWidgets.entitlements;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_TEAM = CX3KTQP74T;
 				INFOPLIST_FILE = "Support/HowToGoWidgets-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1206,7 +1210,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 0.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.EmadShakerTamrin.HowToGo.widgets;
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;

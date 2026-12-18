@@ -91,6 +91,43 @@ final class LiveActivityWiringTests: XCTestCase {
         XCTAssertTrue(source.contains("Updated "))
     }
 
+    func testTimeSensitiveNotificationCapabilityIsDeclared() throws {
+        let plist = try propertyList(at: "Support/HowToGo.entitlements")
+        XCTAssertEqual(
+            plist["com.apple.developer.usernotifications.time-sensitive"] as? Bool,
+            true,
+            "without this entitlement iOS downgrades arriving alerts from Time Sensitive"
+        )
+    }
+
+    func testEncryptionExemptionAndVersionsAreDeclared() throws {
+        for path in [
+            "Support/Info.plist",
+            "Support/HowToGoWidgets-Info.plist",
+            "Support/HowToGoWatch-Info.plist",
+        ] {
+            let plist = try propertyList(at: path)
+            XCTAssertEqual(plist["ITSAppUsesNonExemptEncryption"] as? Bool, false, path)
+            XCTAssertEqual(plist["CFBundleShortVersionString"] as? String, "$(MARKETING_VERSION)", path)
+            XCTAssertEqual(plist["CFBundleVersion"] as? String, "$(CURRENT_PROJECT_VERSION)", path)
+        }
+        let project = try String(
+            contentsOf: root.appendingPathComponent("project.yml"),
+            encoding: .utf8
+        )
+        XCTAssertEqual(project.components(separatedBy: "MARKETING_VERSION: \"0.2.0\"").count - 1, 3)
+        XCTAssertEqual(project.components(separatedBy: "CURRENT_PROJECT_VERSION: \"2\"").count - 1, 3)
+        XCTAssertEqual(project.components(separatedBy: "ITSAppUsesNonExemptEncryption: false").count - 1, 3)
+    }
+
+    func testBumpBuildScriptExistsAndTargetsOnlyBuildNumber() throws {
+        let scriptURL = root.appendingPathComponent("scripts/bump-build.sh")
+        let script = try String(contentsOf: scriptURL, encoding: .utf8)
+        XCTAssertTrue(FileManager.default.isExecutableFile(atPath: scriptURL.path))
+        XCTAssertTrue(script.contains("CURRENT_PROJECT_VERSION"))
+        XCTAssertFalse(script.contains("MARKETING_VERSION"))
+    }
+
     private func propertyList(at path: String) throws -> [String: Any] {
         let url = root.appendingPathComponent(path)
         let data = try Data(contentsOf: url)

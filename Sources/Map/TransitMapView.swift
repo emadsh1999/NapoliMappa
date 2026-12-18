@@ -219,8 +219,9 @@ struct TransitMapView: UIViewRepresentable {
         private func publishStatus() {
             guard let onStatusChange else { return }
             let camera = mapView.camera
+            let user = self.model?.userCoordinate
             let status = String(
-                format: "center=%.5f,%.5f heading=%.1f pitch=%.1f span=%.4f stations=%d busStops=%d labels=%d",
+                format: "center=%.5f,%.5f heading=%.1f pitch=%.1f span=%.4f stations=%d busStops=%d labels=%d user=%.5f,%.5f walk=%d",
                 camera.centerCoordinate.latitude,
                 camera.centerCoordinate.longitude,
                 camera.heading,
@@ -228,7 +229,10 @@ struct TransitMapView: UIViewRepresentable {
                 mapView.region.span.latitudeDelta,
                 stationAnnotations.count,
                 busStopAnnotations.count,
-                stopLabelAnnotations.count
+                stopLabelAnnotations.count,
+                user?.latitude ?? 0,
+                user?.longitude ?? 0,
+                self.model?.searchedPlaceDistanceMeters ?? -1
             )
             guard status != lastPublishedStatus else { return }
             lastPublishedStatus = status

@@ -739,6 +739,12 @@ struct MapCardView: View {
                                 .foregroundStyle(.secondary)
                                 .lineLimit(2)
                         }
+                        if let walk = model.searchedPlaceWalkText {
+                            Text(walk)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .accessibilityIdentifier("place-walk")
+                        }
                     }
 
                     Spacer(minLength: 4)

@@ -1,0 +1,169 @@
+import XCTest
+import CoreLocation
+
+/// Round 8 UI coverage for foreground location while an open place/route card
+/// is on screen. Unlike the other suites this one does NOT set SKIP_LOCATION:
+/// it drives Core Location through a simulated walk so `LocationProvider`'s
+/// foreground `.otherNavigation` mode is exercised end to end.
+@MainActor
+final class Round8UITests: XCTestCase {
+    private let dante = CLLocationCoordinate2D(latitude: 40.8437, longitude: 14.2527)
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        XCUIDevice.shared.location = XCUILocation(
+            location: CLLocation(latitude: dante.latitude, longitude: dante.longitude)
+        )
+    }
+
+    override func tearDown() {
+        XCUIDevice.shared.location = nil
+        super.tearDown()
+    }
+
+    // MARK: - Helpers
+
+    private func allowLocationIfNeeded() {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = springboard.buttons["Allow While Using App"].firstMatch
+        if allow.waitForExistence(timeout: 4) {
+            allow.tap()
+            return
+        }
+        let once = springboard.buttons["Allow Once"].firstMatch
+        if once.exists { once.tap() }
+    }
+
+    private func statusElement(in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)["map-debug-status"].firstMatch
+    }
+
+    @discardableResult
+    private func waitForStatus(
+        _ element: XCUIElement,
+        timeout: TimeInterval = 20,
+        matching predicate: (String) -> Bool
+    ) -> String {
+        let deadline = Date().addingTimeInterval(timeout)
+        var last = ""
+        while Date() < deadline {
+            if element.exists {
+                last = element.label
+                if predicate(last) { return last }
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        }
+        XCTFail("map status did not match in time; last status: \(last)")
+        return last
+    }
+
+    private func statusDouble(_ key: String, in status: String) -> Double? {
+        status.split(separator: " ").first { $0.hasPrefix("\(key)=") }
+            .flatMap { Double($0.dropFirst(key.count + 1)) }
+    }
+
+    private func userStatus(in status: String) -> (latitude: Double, longitude: Double)? {
+        guard let raw = status.split(separator: " ").first(where: { $0.hasPrefix("user=") }) else {
+            return nil
+        }
+        let parts = raw.dropFirst("user=".count).split(separator: ",")
+        guard parts.count == 2,
+              let latitude = Double(parts[0]),
+              let longitude = Double(parts[1]) else { return nil }
+        return (latitude, longitude)
+    }
+
+    private func walkDistance(in status: String) -> Double? {
+        statusDouble("walk", in: status)
+    }
+
+    // MARK: - Foreground simulated walk
+
+    func testOpenPlaceCardReceivesSimulatedForegroundWalk() {
+        let app = XCUIApplication()
+        app.resetAuthorizationStatus(for: .location)
+        app.launchEnvironment["DEMO_UI_STATUS"] = "1"
+        app.launchEnvironment["DEMO_RESET_MAP_CONTROLS"] = "1"
+        app.launchEnvironment["DEMO_RESET_SAVED_PLACES"] = "1"
+        app.launchEnvironment["DEMO_RESET_RECENTS"] = "1"
+        // Deliberately no SKIP_LOCATION: Core Location is the source here.
+        app.launch()
+        allowLocationIfNeeded()
+
+        let status = statusElement(in: app)
+        XCTAssertTrue(status.waitForExistence(timeout: 20), "map status should be exposed")
+
+        // Open a place card (not a trip). This must switch location to
+        // foreground continuous updates while the scene stays active.
+        let search = app.textFields["Search places or addresses"].firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        search.tap()
+        search.typeText("Dante")
+        let suggestion = app.buttons
+            .matching(NSPredicate(
+                format: "label CONTAINS 'DANTE' AND label CONTAINS 'Transit stop' AND NOT (label BEGINSWITH 'Save')"
+            ))
+            .firstMatch
+        XCTAssertTrue(suggestion.waitForExistence(timeout: 15), "Dante suggestion should appear")
+        suggestion.tap()
+        XCTAssertTrue(app.buttons["Directions"].firstMatch.waitForExistence(timeout: 10))
+
+        let start = waitForStatus(status) { text in
+            self.walkDistance(in: text) ?? -1 >= 0
+        }
+        let startWalk = walkDistance(in: start) ?? -1
+        let startUser = userStatus(in: start)
+        XCTAssertNotNil(startUser, "foreground fix should populate the user dot before the walk")
+        if let startUser {
+            XCTAssertEqual(startUser.latitude, dante.latitude, accuracy: 0.001)
+            XCTAssertEqual(startUser.longitude, dante.longitude, accuracy: 0.001)
+        }
+
+        // Simulated walk away from Dante in two steps, without any trip.
+        let stepOne = CLLocationCoordinate2D(latitude: 40.8450, longitude: 14.2515)
+        XCUIDevice.shared.location = XCUILocation(
+            location: CLLocation(latitude: stepOne.latitude, longitude: stepOne.longitude)
+        )
+        let afterOne = waitForStatus(status) { text in
+            guard let user = self.userStatus(in: text) else { return false }
+            return abs(user.latitude - stepOne.latitude) < 0.0008
+                && abs(user.longitude - stepOne.longitude) < 0.0008
+        }
+        let walkOne = walkDistance(in: afterOne) ?? -1
+        XCTAssertLessThan(walkOne, startWalk - 100, "walking estimate should shrink as the simulated walk approaches Dante")
+
+        let stepTwo = CLLocationCoordinate2D(latitude: 40.8465, longitude: 14.2506)
+        XCUIDevice.shared.location = XCUILocation(
+            location: CLLocation(latitude: stepTwo.latitude, longitude: stepTwo.longitude)
+        )
+        let afterTwo = waitForStatus(status) { text in
+            guard let user = self.userStatus(in: text) else { return false }
+            return abs(user.latitude - stepTwo.latitude) < 0.0008
+                && abs(user.longitude - stepTwo.longitude) < 0.0008
+        }
+        let walkTwo = walkDistance(in: afterTwo) ?? -1
+        XCTAssertLessThan(walkTwo, walkOne - 80, "second simulated step should refresh the walking distance")
+
+        // Leaving the foreground stops foreground-only updates; returning
+        // restores them from the new simulated position.
+        XCUIDevice.shared.press(.home)
+        let backgroundDeadline = Date().addingTimeInterval(5)
+        while app.state != .runningBackground, Date() < backgroundDeadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        XCTAssertEqual(app.state, .runningBackground, "pressing Home should background the app")
+        let stepThree = CLLocationCoordinate2D(latitude: 40.8478, longitude: 14.2499)
+        XCUIDevice.shared.location = XCUILocation(
+            location: CLLocation(latitude: stepThree.latitude, longitude: stepThree.longitude)
+        )
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        app.activate()
+        let resumed = waitForStatus(status, timeout: 25) { text in
+            guard let user = self.userStatus(in: text) else { return false }
+            return abs(user.latitude - stepThree.latitude) < 0.0008
+                && abs(user.longitude - stepThree.longitude) < 0.0008
+        }
+        let walkThree = walkDistance(in: resumed) ?? -1
+        XCTAssertLessThan(walkThree, walkTwo - 60, "foreground updates should resume after returning to the app")
+    }
+}

@@ -157,6 +157,8 @@ final class AppModel {
     @ObservationIgnored private var waitingTask: Task<Void, Never>?
     @ObservationIgnored private var directionsTask: Task<Void, Never>?
     @ObservationIgnored private var locationRequestedAt: Date?
+    @ObservationIgnored private var lastDirectionsPlanOrigin: CLLocationCoordinate2D?
+    @ObservationIgnored private var lastLocationReplanAt: Date?
 
     /// Settings > Notifications. Defaults to on, but permission is only
     /// requested the first time the rider explicitly follows a trip.
@@ -263,11 +265,7 @@ final class AppModel {
         locationProvider.onUpdate = { [weak self] location in
             Task { @MainActor in
                 guard let self else { return }
-                self.userCoordinate = location.coordinate
-                self.locationState = .live
-                if SharedLocationStore.record(location) {
-                    WidgetCenter.shared.reloadTimelines(ofKind: SharedLocationStore.widgetKind)
-                }
+                self.locationDidChange(location)
             }
         }
 
@@ -341,11 +339,92 @@ final class AppModel {
         guard isSceneActive != active else { return }
         isSceneActive = active
         if active {
+            updateLocationTracking()
             locationProvider.refreshIdleLocation()
             refresh()
         } else {
+            // Background: never keep foreground-only tracking alive. A
+            // followed trip keeps its own background tracking until it ends.
+            locationProvider.setForegroundTracking(false, requestIdleFix: false)
             updateRefreshLoop()
         }
+    }
+
+    /// True while the user is looking at a route, directions or a place card
+    /// that benefits from a fresh foreground position (dot, walking estimate).
+    private var hasRouteContext: Bool {
+        selectedRouteIndex != nil
+            || selectedRoutePlan != nil
+            || !routePlans.isEmpty
+            || selectedJourney != nil
+            || directionsOverlay != nil
+            || isPlanningDirections
+            || isShowingDirections
+            || searchedPlace != nil
+            || destinationPlace != nil
+    }
+
+    private func updateLocationTracking() {
+        let wants = isSceneActive && hasRouteContext
+        locationProvider.setForegroundTracking(wants, requestIdleFix: isSceneActive)
+    }
+
+    /// Called for every accepted location fix. The dot is driven by
+    /// `userCoordinate`; an open route/directions/place card also refreshes its
+    /// walking distance (and re-plans after a meaningful move) while the app is
+    /// in the foreground. Nothing here starts background location.
+    private func locationDidChange(_ location: CLLocation) {
+        userCoordinate = location.coordinate
+        locationState = .live
+        if SharedLocationStore.record(location) {
+            WidgetCenter.shared.reloadTimelines(ofKind: SharedLocationStore.widgetKind)
+        }
+        guard isSceneActive else { return }
+        if isRiding {
+            refresh()
+            return
+        }
+        guard hasRouteContext else { return }
+        refresh()
+        guard destinationPlace != nil, !isPlanningDirections else { return }
+        let reference = lastDirectionsPlanOrigin ?? location.coordinate
+        let moved = distance(reference, location.coordinate)
+        guard moved >= 25 else { return }
+        let now = Date()
+        if let last = lastLocationReplanAt, now.timeIntervalSince(last) < 10 { return }
+        lastLocationReplanAt = now
+        replanDirectionsForLocationMove()
+    }
+
+    /// Re-plans active directions from the new foreground position while
+    /// keeping the rider's chosen option selected when it still exists.
+    private func replanDirectionsForLocationMove() {
+        guard let destination = destinationPlace else { return }
+        let selectedJourneyID = selectedJourney?.id
+        let keepSheet = isShowingDirections
+        planDirections(preservingJourneyID: selectedJourneyID)
+        if keepSheet, destination.id == destinationPlace?.id {
+            isShowingDirections = true
+        }
+    }
+
+    /// Straight-line distance from the latest foreground fix to the open place
+    /// card. Exposed separately so the debug status (and tests) can prove the
+    /// walking estimate moves as the user walks.
+    var searchedPlaceDistanceMeters: Int? {
+        guard let user = userCoordinate, let place = searchedPlace else { return nil }
+        let meters = CLLocation(latitude: user.latitude, longitude: user.longitude)
+            .distance(from: CLLocation(latitude: place.coordinate.latitude, longitude: place.coordinate.longitude))
+        return Int(meters.rounded())
+    }
+
+    /// Walking estimate for the place card, kept as a locale-ready value.
+    var searchedPlaceWalkText: String? {
+        guard let meters = searchedPlaceDistanceMeters else { return nil }
+        let minutes = max(1, Int((Double(meters) / 80).rounded(.up)))
+        let distanceText = Measurement(value: Double(meters), unit: UnitLength.meters)
+            .formatted(.measurement(width: .abbreviated, usage: .road, numberFormatStyle: .number.precision(.fractionLength(0))))
+        return String(localized: "\(distanceText) · about \(minutes) min walk")
     }
 
     private func updateLocationTimeout() {
@@ -709,7 +788,7 @@ final class AppModel {
         planDirections()
     }
 
-    func planDirections() {
+    func planDirections(preservingJourneyID: String? = nil) {
         guard let destination = destinationPlace else { return }
 
         directionsTask?.cancel()
@@ -717,6 +796,7 @@ final class AppModel {
         directionsError = nil
         isPlanningDirections = true
         let origin = userCoordinate ?? JourneyPlanner.naplesCenter
+        lastDirectionsPlanOrigin = origin
         let mode = directionsMode
 
         switch mode {
@@ -774,8 +854,13 @@ final class AppModel {
                     }
                 }
                 self.pendingDemoJourneyRoute = nil
+                // A location-driven re-plan keeps the rider's chosen option
+                // selected instead of jumping back to the first row.
+                let preserved = preservingJourneyID.flatMap { id in
+                    self.transitJourneys.first { $0.id == id }
+                }
 
-                if let chosen = preferred ?? self.transitJourneys.first {
+                if let chosen = preserved ?? preferred ?? self.transitJourneys.first {
                     self.previewJourney(chosen)
                 } else {
                     self.selectedJourney = nil
@@ -1632,6 +1717,9 @@ final class AppModel {
         cancelLeaveNotification()
         trip.endLiveActivity()
         locationProvider.endTripTracking()
+        // If the route/directions card is still open, endTripTracking drops
+        // back to foreground-only tracking; otherwise the radio idles.
+        updateLocationTracking()
     }
 
     /// Called after every refresh and when riding starts. The coordinator owns
@@ -1811,6 +1899,7 @@ final class AppModel {
 
     func refresh() {
         updateLocationTimeout()
+        updateLocationTracking()
         defer { updateRefreshLoop() }
 
         let current = currentDate()
@@ -2143,10 +2232,7 @@ final class AppModel {
             isRiding: isRiding,
             tripArrived: tripProgress?.phase == .arrived,
             isWaiting: isWaiting,
-            hasRouteActivity: selectedRouteIndex != nil
-                || selectedJourney != nil
-                || directionsOverlay != nil
-                || isShowingDirections,
+            hasRouteActivity: hasRouteContext,
             isSceneActive: isSceneActive
         )
         guard cadence != refreshCadence || (cadence != .idle && refreshTask == nil) else { return }

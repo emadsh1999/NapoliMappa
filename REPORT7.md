@@ -169,8 +169,6 @@ watch exit=0
 SUMMARY step=step6 lint=0 test=0 widget=0 watch=0
 ```
 
-Step 7 final verification will be inserted here after it is run:
-
 ```text
 == xcodegen ==
 ⚙️  Generating plists...
