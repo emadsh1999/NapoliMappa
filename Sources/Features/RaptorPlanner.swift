@@ -59,6 +59,7 @@ enum RaptorPlanner {
         store: TransitStore,
         origin: CLLocationCoordinate2D,
         destination: CLLocationCoordinate2D,
+        destinationName: String,
         originAccess: [(index: Int, distance: CLLocationDistance)],
         destinationAccess: [(index: Int, distance: CLLocationDistance)],
         seconds: Int,
@@ -216,6 +217,7 @@ enum RaptorPlanner {
                     egressDistance: entry.egress,
                     origin: origin,
                     destination: destination,
+                    destinationName: destinationName,
                     store: store,
                     seconds: seconds,
                     now: now
@@ -252,6 +254,7 @@ enum RaptorPlanner {
         egressDistance: CLLocationDistance,
         origin: CLLocationCoordinate2D,
         destination: CLLocationCoordinate2D,
+        destinationName: String,
         store: TransitStore,
         seconds: Int,
         now: Date
@@ -274,7 +277,8 @@ enum RaptorPlanner {
             from: stop?.coordinate ?? destination,
             to: destination,
             minutes: egressMinutes,
-            title: egressMinutes == 0 ? "You have arrived" : "Walk to destination"
+            title: egressMinutes == 0 ? "You have arrived" : "Walk to destination",
+            targetName: destinationName
         ))
 
         let totalMinutes = max(1, Int((Double(finalArrival - seconds) / 60).rounded()))
@@ -348,7 +352,8 @@ enum RaptorPlanner {
                 from: origin,
                 to: stop.coordinate,
                 minutes: minutes,
-                title: "Walk to \(stop.name)"
+                title: "Walk to \(stop.name)",
+                targetName: stop.name
             )]
 
         case let .walk(from, minutes):
@@ -360,7 +365,8 @@ enum RaptorPlanner {
                 from: previousStop.coordinate,
                 to: stop.coordinate,
                 minutes: minutes,
-                title: "Walk to \(stop.name)"
+                title: "Walk to \(stop.name)",
+                targetName: stop.name
             ))
             return legs
 

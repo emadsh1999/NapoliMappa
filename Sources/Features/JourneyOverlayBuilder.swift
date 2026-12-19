@@ -3,9 +3,10 @@ import CoreLocation
 
 /// Builds the map overlay for a transit journey from already-resolved walking
 /// routes. A walk leg is never drawn from the planner's two-point estimate:
-/// while its route is loading (or if MapKit could not find one) there is no
-/// walk segment at all. Short dashed connectors are accepted only when
-/// `WalkingRouter` produced an approximate fallback after retries failed.
+/// while its route is loading there is no walk segment yet. Once MapKit has
+/// answered, real street geometry is drawn dashed; when MapKit failed after
+/// its retry, the explicit two-point dotted fallback from `WalkingRouter` is
+/// drawn and labelled approximate in the itinerary.
 enum JourneyOverlayBuilder {
     /// Stable prefix used by `AppModel` to tell whether the current overlay
     /// belongs to a journey. The focus and revision suffix make the map redraw

@@ -33,9 +33,10 @@ struct WalkingStep: Equatable, Sendable {
 
 /// A walking route used to draw and price the access legs of an itinerary.
 ///
-/// `isApproximate` is true only when MapKit could not produce a street route
-/// and the app is showing a short, dashed connector instead. It is never used
-/// to pretend a long straight line is a real walk.
+/// `isApproximate` is true when MapKit could not produce a street route after
+/// its retry. The leg is still kept — as a straight dotted connector clearly
+/// labelled approximate in the itinerary — so a walk leg is never silently
+/// dropped or presented as a real street route.
 struct WalkingRoute: Sendable {
     let coordinates: [CLLocationCoordinate2D]
     let distanceMeters: CLLocationDistance
@@ -73,19 +74,15 @@ struct WalkingRoute: Sendable {
         WalkingRoute(coordinates: [], distanceMeters: 0, minutes: 0, isApproximate: isApproximate)
     }
 
-    /// A fallback may only be drawn as a short two-point dashed connector.
-    /// This is the last line of defence against a long straight line reaching
-    /// the map, even if a caller passes in a route from somewhere else.
+    /// A real route needs at least two points. A fallback is always exactly
+    /// the two straight endpoints, drawn dotted and labelled approximate.
     var isDrawable: Bool {
         guard coordinates.count >= 2,
               let first = coordinates.first,
               let last = coordinates.last else { return false }
         guard isApproximate else { return true }
-        let length = CLLocation(latitude: first.latitude, longitude: first.longitude)
-            .distance(from: CLLocation(latitude: last.latitude, longitude: last.longitude))
         return coordinates.count == 2
-            && length > 0
-            && length <= WalkingRouter.maxApproximateDistance
+            && (first.latitude != last.latitude || first.longitude != last.longitude)
     }
 }
 
@@ -146,25 +143,9 @@ struct MapKitWalkingDirectionsProvider: WalkingDirectionsProviding {
     }
 }
 
-/// Guards the short dashed fallback against drawing a connector across water.
-protocol WalkingWaterChecking: Sendable {
-    func crossesWater(
-        from origin: CLLocationCoordinate2D,
-        to destination: CLLocationCoordinate2D
-    ) async -> Bool
-}
-
-struct GeocoderWalkingWaterChecker: WalkingWaterChecking {
-    func crossesWater(
-        from origin: CLLocationCoordinate2D,
-        to destination: CLLocationCoordinate2D
-    ) async -> Bool {
-        await WalkingRouter.crossesWater(from: origin, to: destination)
-    }
-}
-
 /// Serialises MapKit walking requests, caches successful coordinate pairs and
-/// retries transient failures.
+/// retries transient failures once before returning an explicit approximate
+/// straight-line fallback.
 ///
 /// A directions request costs a network round-trip, and the same access leg is
 /// drawn again every time an offer is previewed. The cache is keyed by the
@@ -173,9 +154,6 @@ struct GeocoderWalkingWaterChecker: WalkingWaterChecking {
 actor WalkingRouter {
     static let shared = WalkingRouter()
 
-    /// Short walk connectors only. A failed long walk is not replaced by a
-    /// straight line across the city.
-    static let maxApproximateDistance: CLLocationDistance = 600
     static let maximumConcurrentRequests = 2
     static let cacheLifetime: TimeInterval = 60 * 60 * 24
 
@@ -199,7 +177,6 @@ actor WalkingRouter {
     }
 
     private let provider: any WalkingDirectionsProviding
-    private let waterChecker: any WalkingWaterChecking
     private let retryDelays: [TimeInterval]
     private let cacheLifetime: TimeInterval
     private let maximumConcurrentRequests: Int
@@ -212,13 +189,11 @@ actor WalkingRouter {
 
     init(
         provider: any WalkingDirectionsProviding = MapKitWalkingDirectionsProvider(),
-        waterChecker: any WalkingWaterChecking = GeocoderWalkingWaterChecker(),
-        retryDelays: [TimeInterval] = [0.4, 1.2],
+        retryDelays: [TimeInterval] = [0.4],
         cacheLifetime: TimeInterval = WalkingRouter.cacheLifetime,
         maximumConcurrentRequests: Int = WalkingRouter.maximumConcurrentRequests
     ) {
         self.provider = provider
-        self.waterChecker = waterChecker
         self.retryDelays = retryDelays
         self.cacheLifetime = cacheLifetime
         self.maximumConcurrentRequests = maximumConcurrentRequests
@@ -298,7 +273,7 @@ actor WalkingRouter {
             if attempt > 0 {
                 let delay = retryDelays[min(attempt - 1, retryDelays.count - 1)]
                 if delay > 0 {
-                    // 0.4 s, then 1.2 s by default. Long enough to ride out a
+                    // One retry after 0.4 s: long enough to ride out a
                     // dropped network request, short enough not to freeze the
                     // itinerary preview.
                     try? await Task.sleep(for: .milliseconds(Int(delay * 1_000)))
@@ -326,21 +301,14 @@ actor WalkingRouter {
                 continue
             }
         }
-        return await makeApproximate(from: origin, to: destination)
+        return makeApproximate(from: origin, to: destination)
     }
 
     private func makeApproximate(
         from origin: CLLocationCoordinate2D,
         to destination: CLLocationCoordinate2D
-    ) async -> WalkingRoute {
+    ) -> WalkingRoute {
         let straightLine = Self.distance(origin, destination)
-
-        // A short dashed connector is honest. A long straight line is not, and
-        // a line across water is worse than no line at all.
-        guard straightLine <= Self.maxApproximateDistance else { return WalkingRoute.none() }
-        let overWater = await waterChecker.crossesWater(from: origin, to: destination)
-        guard !overWater else { return WalkingRoute.none() }
-
         approximateFallbacks += 1
         #if DEBUG
         AppLog.walking.debug(
@@ -384,41 +352,7 @@ actor WalkingRouter {
         return true
     }
 
-    /// Best-effort platform check: ask Apple whether the middle and quarter
-    /// points are water. A failed lookup is treated as land; it only guards a
-    /// dashed fallback, never a real MapKit route.
-    static func crossesWater(
-        from origin: CLLocationCoordinate2D,
-        to destination: CLLocationCoordinate2D
-    ) async -> Bool {
-        let samples = [
-            midpoint(origin, destination, 0.5),
-            midpoint(origin, destination, 0.25),
-            midpoint(origin, destination, 0.75)
-        ]
-        for coordinate in samples {
-            let location = CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
-            guard let placemarks = try? await CLGeocoder().reverseGeocodeLocation(location),
-                  let placemark = placemarks.first else { continue }
-            if placemark.ocean != nil || placemark.inlandWater != nil {
-                return true
-            }
-        }
-        return false
-    }
-
     // MARK: Geometry
-
-    private static func midpoint(
-        _ a: CLLocationCoordinate2D,
-        _ b: CLLocationCoordinate2D,
-        _ fraction: Double
-    ) -> CLLocationCoordinate2D {
-        CLLocationCoordinate2D(
-            latitude: a.latitude + (b.latitude - a.latitude) * fraction,
-            longitude: a.longitude + (b.longitude - a.longitude) * fraction
-        )
-    }
 
     static func polylineLength(_ coordinates: [CLLocationCoordinate2D]) -> CLLocationDistance {
         guard coordinates.count >= 2 else { return 0 }

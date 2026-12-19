@@ -2900,6 +2900,86 @@
           }
         }
       }
+    },
+    "Long walk": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lunga camminata"
+          }
+        }
+      }
+    },
+    "Walk only": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo a piedi"
+          }
+        }
+      }
+    },
+    "Suggested": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Consigliato"
+          }
+        }
+      }
+    },
+    "Finding walking route…": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ricerca del percorso a piedi…"
+          }
+        }
+      }
+    },
+    "Walking route unavailable": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Percorso a piedi non disponibile"
+          }
+        }
+      }
+    },
+    "Approximate walking route": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Percorso a piedi approssimativo"
+          }
+        }
+      }
+    },
+    "Street route": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Percorso su strada"
+          }
+        }
+      }
+    },
+    "%@ walk": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ a piedi"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

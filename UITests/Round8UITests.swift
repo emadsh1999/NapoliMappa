@@ -139,6 +139,56 @@ final class Round8UITests: XCTestCase {
         attachScreenshot(of: app, named: "route-options-selected")
     }
 
+    // MARK: - Real walking access from a far demo origin
+
+    func testDemoOriginFarFromStopsShowsWalkLegWithMinutesAndStationName() {
+        // setUp() parks the simulated location at Dante; move it to the
+        // 400–800 m demo origin so the active-scene idle fix cannot snap the
+        // rider back before DEMO_ORIGIN is observed.
+        XCUIDevice.shared.location = XCUILocation(
+            location: CLLocation(latitude: 40.8410, longitude: 14.2650)
+        )
+        let app = XCUIApplication()
+        app.launchEnvironment["SKIP_LOCATION"] = "1"
+        app.launchEnvironment["DEMO_ORIGIN"] = "40.8410,14.2650"
+        app.launchEnvironment["DEMO_UI_STATUS"] = "1"
+        app.launchEnvironment["DEMO_TIME"] = "12:00"
+        app.launchEnvironment["DEMO_DIRECTIONS"] = "Garibaldi"
+        app.launchEnvironment["DEMO_RESET_MAP_CONTROLS"] = "1"
+        app.launchEnvironment["DEMO_RESET_SAVED_PLACES"] = "1"
+        app.launchEnvironment["DEMO_RESET_RECENTS"] = "1"
+        app.launch()
+
+        let status = statusElement(in: app)
+        XCTAssertTrue(status.waitForExistence(timeout: 20), "map status should be exposed")
+        let demo = waitForStatus(status) { text in
+            guard let user = self.userStatus(in: text) else { return false }
+            return abs(user.latitude - 40.8410) < 0.0002
+                && abs(user.longitude - 14.2650) < 0.0002
+        }
+        XCTAssertNotNil(userStatus(in: demo), "DEMO_ORIGIN should place the user away from every nearest stop")
+
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'route-option-'"))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 25), "transit route options should load from the far origin")
+        let deadline = Date().addingTimeInterval(15)
+        while rows.count < 2, Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        }
+        XCTAssertGreaterThanOrEqual(rows.count, 2, "the far origin should still offer more than one route")
+
+        // The selected option opens with a walking leg written as
+        // “Walk N min to <stop>” — never a bare straight-line estimate.
+        let walkLabel = app.staticTexts
+            .matching(NSPredicate(format: "label BEGINSWITH 'Walk ' AND label CONTAINS ' min to '"))
+            .firstMatch
+        XCTAssertTrue(walkLabel.waitForExistence(timeout: 15), "the itinerary should list Walk N min to the stop")
+        let text = walkLabel.label
+        let minutes = Int(text.split(separator: " ").dropFirst().first ?? "")
+        XCTAssertNotNil(minutes, "the walking leg should state its minutes: \(text)")
+        XCTAssertGreaterThanOrEqual(minutes ?? 0, 4, "the 400–800 m demo origin needs a real walk: \(text)")
+        attachScreenshot(of: app, named: "far-origin-walk-leg")
+    }
+
     // MARK: - Privacy screen
 
     func testSettingsOpensPrivacyScreen() {

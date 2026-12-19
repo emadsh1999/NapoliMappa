@@ -113,6 +113,13 @@ struct RoutePlan: Identifiable, Sendable {
 
 // MARK: - Public-transport journey
 
+/// Walking-comfort thresholds shared by the planner, the UI badges and tests.
+enum WalkingComfort {
+    /// A door-to-door walk longer than this is still offered, but marked
+    /// “Long walk” and complemented by a “Walk only” alternative.
+    static let longWalkMinutes = 15
+}
+
 struct TransitJourneyLeg: Identifiable, Sendable {
     enum Kind: String {
         case walk
@@ -125,10 +132,17 @@ struct TransitJourneyLeg: Identifiable, Sendable {
     let detail: String?
     let minutes: Int
     let coordinates: [CLLocationCoordinate2D]
-    /// Measured distance of a real MapKit walking route, once resolved.
+    /// Measured distance of the resolved walking route (street route or
+    /// straight-line fallback), once MapKit has answered.
     let walkDistanceMeters: CLLocationDistance?
-    /// True only for a short dashed fallback connector.
+    /// True when MapKit failed (after its retry) and the leg is shown as a
+    /// straight dotted fallback labelled approximate.
     let isApproximateWalk: Bool
+    /// Name of the stop or destination this walk leads to.
+    let walkTargetName: String?
+    /// Real MapKit street steps. Empty for planner estimates, dashed
+    /// fallbacks and transfer waits.
+    let walkSteps: [WalkingStep]
 
     // Ride-only metadata
     let routeIndex: Int?
@@ -148,7 +162,8 @@ struct TransitJourneyLeg: Identifiable, Sendable {
         to destination: CLLocationCoordinate2D,
         minutes: Int,
         title: String,
-        detail: String? = nil
+        detail: String? = nil,
+        targetName: String? = nil
     ) -> TransitJourneyLeg {
         TransitJourneyLeg(
             id: id,
@@ -159,6 +174,8 @@ struct TransitJourneyLeg: Identifiable, Sendable {
             coordinates: [origin, destination],
             walkDistanceMeters: nil,
             isApproximateWalk: false,
+            walkTargetName: targetName,
+            walkSteps: [],
             routeIndex: nil,
             direction: nil,
             boardingStopIndex: nil,
@@ -182,6 +199,8 @@ struct TransitJourneyLeg: Identifiable, Sendable {
             coordinates: coordinates,
             walkDistanceMeters: walkDistanceMeters,
             isApproximateWalk: isApproximateWalk,
+            walkTargetName: walkTargetName,
+            walkSteps: walkSteps,
             routeIndex: routeIndex,
             direction: direction,
             boardingStopIndex: boardingStopIndex,
@@ -206,6 +225,8 @@ struct TransitJourneyLeg: Identifiable, Sendable {
             coordinates: coordinates,
             walkDistanceMeters: nil,
             isApproximateWalk: false,
+            walkTargetName: walkTargetName,
+            walkSteps: [],
             routeIndex: routeIndex,
             direction: direction,
             boardingStopIndex: boardingStopIndex,
@@ -219,12 +240,11 @@ struct TransitJourneyLeg: Identifiable, Sendable {
         )
     }
 
-    /// Replaces a walk leg with a resolved real MapKit route. Approximate
-    /// connectors keep the planner's estimate so a dashed fallback never
-    /// pretends to be a measured walk.
+    /// Replaces a walk leg with the route MapKit resolved — or with the
+    /// straight dotted fallback when MapKit failed after its retry. A fallback
+    /// keeps zero turn-by-turn steps and is flagged `isApproximateWalk`.
     func replacingWalk(with route: WalkingRoute) -> TransitJourneyLeg {
-        guard !route.isApproximate else { return self }
-        return TransitJourneyLeg(
+        TransitJourneyLeg(
             id: id,
             kind: kind,
             title: title,
@@ -232,7 +252,9 @@ struct TransitJourneyLeg: Identifiable, Sendable {
             minutes: max(1, route.minutes),
             coordinates: route.coordinates,
             walkDistanceMeters: route.distanceMeters,
-            isApproximateWalk: false,
+            isApproximateWalk: route.isApproximate,
+            walkTargetName: walkTargetName,
+            walkSteps: route.steps,
             routeIndex: routeIndex,
             direction: direction,
             boardingStopIndex: boardingStopIndex,
@@ -270,6 +292,8 @@ struct TransitJourneyLeg: Identifiable, Sendable {
             coordinates: coordinates,
             walkDistanceMeters: nil,
             isApproximateWalk: false,
+            walkTargetName: nil,
+            walkSteps: [],
             routeIndex: routeIndex,
             direction: direction,
             boardingStopIndex: boardingStopIndex,
@@ -311,6 +335,22 @@ struct TransitJourney: Identifiable, Sendable {
         rideLegs.first
     }
 
+    /// A plain walking option with no transit ride.
+    var isWalkOnly: Bool {
+        rideLegs.isEmpty
+    }
+
+    /// The opening walk to the first boarding stop, in minutes.
+    var firstWalkMinutes: Int {
+        legs.first(where: { $0.kind == .walk })?.minutes ?? 0
+    }
+
+    /// A long opening walk is still offered for a far origin, but flagged so
+    /// the rider can see why a “Walk only” alternative sits next to it.
+    var isLongWalk: Bool {
+        firstWalkMinutes > WalkingComfort.longWalkMinutes
+    }
+
     var totalText: String {
         if totalMinutes < 60 { return "\(totalMinutes) min" }
         let hours = totalMinutes / 60
@@ -318,16 +358,16 @@ struct TransitJourney: Identifiable, Sendable {
         return minutes == 0 ? "\(hours) h" : "\(hours) h \(minutes) min"
     }
 
-    /// Applies real walking durations to the itinerary and rebuilds its totals.
-    /// Only legs with a non-approximate route are changed; a dashed fallback
-    /// keeps the planner's estimate.
+    /// Applies MapKit walking routes (street routes and dotted approximate
+    /// fallbacks) to the itinerary and rebuilds its totals. Walk legs are
+    /// never dropped: a failed MapKit lookup still replaces its two-point
+    /// estimate with a labelled approximate route.
     func updatingWalking(using routes: [String: WalkingRoute]) -> TransitJourney {
         var changed = false
         let newLegs = legs.map { leg -> TransitJourneyLeg in
             guard leg.kind == .walk,
                   let route = routes[leg.id],
-                  !route.isApproximate,
-                  route.coordinates.count >= 2 else { return leg }
+                  route.isDrawable else { return leg }
             changed = true
             return leg.replacingWalk(with: route)
         }
@@ -444,11 +484,19 @@ enum TransitOverlayRole: Equatable {
 
 enum OverlayStyle: Equatable {
     case car
-    /// A real walking route is solid; a short dashed connector is used only
-    /// after MapKit retries fail.
+    /// Walking legs always use a dashed walking line. A real street route has
+    /// a firmer dash; the straight-line MapKit fallback is a lighter dotted
+    /// line and is labelled approximate in the itinerary.
     case walking(approximate: Bool)
     case cycling
     case transit(color: RouteColor, role: TransitOverlayRole)
+
+    /// Dash pattern shared by the MapKit renderer and pure style tests. A
+    /// `nil` pattern would draw a solid driving-like line and hide that this
+    /// is a walk.
+    static func walkingDashPattern(approximate: Bool) -> [NSNumber] {
+        approximate ? [1, 8] : [4, 7]
+    }
 }
 
 struct DirectionsOverlay: Identifiable {

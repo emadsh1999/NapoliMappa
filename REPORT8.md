@@ -14,7 +14,8 @@ schemes built, and must add zero new compiler warnings. One commit per step:
 | 3 | `52bc035` | Start trip + real trip navigation | 152 XCTest + 65 Swift Testing (12 suites) + 12 XCUITests |
 | 4 | `c75a755` | Redesign Live Activity and Dynamic Island | 160 XCTest + 66 Swift Testing (12 suites) + 12 XCUITests |
 | 5 | `6c78222` | Keep the user marker visible and follow the rider | 169 XCTest + 66 Swift Testing (12 suites) + 13 XCUITests |
-| 6 | this commit | Validate transit data, fix wrong routes and import complete Line 2 | 178 XCTest + 66 Swift Testing (12 suites) + 13 XCUITests |
+| 6 | `85e3be6` | Validate transit data, fix wrong routes and import complete Line 2 | 178 XCTest + 66 Swift Testing (12 suites) + 13 XCUITests |
+| 7 | this commit | Real walking access, long-walk honesty and dotted MapKit fallback | 187 XCTest + 67 Swift Testing (12 suites) + 14 XCUITests |
 
 ## Skills
 
@@ -716,6 +717,7 @@ Test Case '-[HowToGoUITests.Round8UITests testUserMarkerStaysVisibleBeforeDuring
   active during `regionWillChangeAnimated`; this path is covered by pure
   `MapFollowPolicy` tests and source wiring but was not automatically panned
   in the UI test.
+| 7 | **apple-design (HIG)** — real walking is part of the trip: show actual walk minutes, target and steps, and label a failed MapKit lookup as approximate instead of hiding it or drawing a silent straight line; **swiftui-expert** — pure testable access-stop/walk-only policies, with walk-only kept out of transit ranking. | **HIG:** route rows state honest walk minutes; a first walk over 15 min keeps its transit options and shows a “Long walk” badge next to one appended “Walk only” option; itinerary walk legs read “Walk N min to <stop/destination>” and list MapKit turn-by-turn steps with SF Symbols and distances when a real street route resolves; a real walk is a teal dashed line and a failed lookup is a gray dotted two-point line with an orange “Approximate walking route” subtitle and no invented steps; while resolving, the subtitle says “Finding walking route…”, never a straight-line estimate; the nearest five boarding stops within ~1 km always consider a metro/rail/funicular station inside reach (demo origin: 477 m to PISACANE, 784 m to DUOMO L1). **SwiftUI/model:** `AccessStopPolicy` is a pure policy replacing the old radius/limit constants (`maxWalkDistance=1000`, `maxStops=5`, station modes metro/rail/funicular) and is used for both origin and destination access; `WalkOnlyAlternative` is excluded from scoring, Fastest/Suggested badges and ranking and cannot start trip navigation (no ride leg); `WalkingRouter` retries MapKit once (default `[0.4]` s) then always returns a drawable two-point approximate fallback, removing the distance cap and water geocoder; `TransitJourney.updatingWalking` applies both real and approximate geometry so a walk leg is never dropped; all eight new strings are localized in English and Italian, and the badge uses `LocalizedStringKey` with `.textCase(.uppercase)`. No outstanding Step 7 findings. |
 
 ## Step 6 — Transit data validator, route fixes and complete Line 2
 
@@ -909,3 +911,150 @@ SUMMARY step=step6 lint=0 test=0 widget=0 watch=0
   used for geometry/stations only; active departures still use the 9-stop trips.
 - The user's specific reported wrong-line list was not provided, so no claim
   is made that those exact reported lines were reproduced.
+
+## Step 7 — Real walking legs, long walks and MapKit fallback
+
+Rule applied: **apple-design (HIG)** — real walking is part of the trip: show
+actual walk minutes, target and steps, and label a failed MapKit lookup as
+approximate instead of hiding it or drawing a silent straight line;
+**swiftui-expert** — pure testable access-stop/walk-only policies, with
+walk-only kept out of transit ranking.
+
+### Root causes and fixes
+
+| Problem | Root cause | Fix |
+| --- | --- | --- |
+| Access stops ignored nearby stations | The planner only took the single nearest radius/limit set (`maxAccessDistance = 1_200`, `maxAccessStops = 64`); five nearest surface stops could all be ordinary bus stops and hide a metro/rail entrance a little farther away. | New `AccessStopPolicy` (`maxWalkDistance = 1_000`, `maxStops = 5`, `stationModes = [.metro, .rail, .funicular]`) takes the five nearest stops within ~1 km and, when none is a station but a station exists within the radius, replaces the farthest surface pick with the nearest station and re-sorts. Used for both origin and destination access; plan retries at 2.5 km then unlimited rather than returning “no transit”. |
+| Walking felt detached from the stop/destination and hid street detail | Walk leg titles were generic and the itinerary showed only minutes; MapKit `WalkingRoute.steps` were carried by the router but not rendered in the itinerary. | Access/egress walk legs now carry `walkTargetName` (boarding stop or destination name) and `walkSteps`; the itinerary headline is “Walk N min to <stop/destination>” (transfer waits keep “Transfer at/Change at”), followed by the resolved distance/route kind and real MapKit steps with direction symbols and distances. Demo origin `DEMO_ORIGIN=40.8410,14.2650` is 477 m from PISACANE and 784 m from DUOMO L1. |
+| >15 min access walk had no honest label or direct alternative | Only transit journeys were produced; a long opening walk was presented like any other option or could be filtered out. | `WalkingComfort.longWalkMinutes = 15`; when any transit option has a first walk over 15 min, the planner appends one `WalkOnlyAlternative` (single walk leg to the destination, id `walk-only-<destination>`, total = walk minutes). Ranked transit order and identities are unchanged; the walk-only option never scores, is never Fastest/Suggested, is listed last, and `LiveCapability.supportsTripActivity` keeps it from starting trip navigation. Route rows hide line badges/wait text and show “Walk only”; long-walk transit rows show a “Long walk” badge. |
+| MapKit failure dropped a walk leg or used a hidden two-attempt policy | Failed lookups longer than 600 m or crossing water returned `WalkingRoute.none()`, so the leg disappeared from the overlay and itinerary. | `WalkingRouter` retries once (`retryDelays = [0.4]` → 2 attempts), then always returns a drawable two-point `WalkingRoute.approximate` (straight dotted line, 80 m/min estimate, no steps). Distance cap, water checker/geocoder and `maxApproximateDistance` are removed. `isDrawable` accepts any ≥2-point real route or exactly two distinct approximate endpoints. `TransitJourney.updatingWalking` applies both real and approximate routes; the overlay draws approximate routes dotted gray and real routes dashed teal; approximate subtitles are orange “Approximate walking route”. |
+| Leg titles/totals disagreed after refinement | Totals, Live Activity and navigation read estimates while the itinerary drew refined walk legs. | `replacingWalk(with:)` updates both real and approximate geometry and `walkSteps` only for real routes; `walkMinutes`, `totalMinutes`, arrival, `TripActivityBuilder.walkMinutesBefore` and navigation hints all read the refined leg. |
+
+### Tests and evidence
+
+- `Tests/WalkingLegsTests.swift` (new, 8 XCTest): demo origin is 400–800 m
+  from its nearest stop (477 m, PISACANE); `AccessStopPolicy` picks the nearest
+  five within 1 km, replaces the farthest surface pick with DUOMO (L1 metro)
+  and keeps four surface stops; station modes are metro/rail/funicular;
+  a far-origin journey to PIAZZA GARIBALDI starts and ends with walk legs whose
+  minutes add up to `walkMinutes`/`totalMinutes`; applying a 3-point MapKit
+  access walk with steps replaces the estimate and flows into totals, the
+  Live Activity and a dashed overlay segment; door-to-door ranking prefers the
+  shorter walk at equal ride arrival; long-walk planning from a fixture origin
+  (>15 min to nearest stop) keeps all transit options, flags them, appends
+  exactly one `Walk only` alternative last, and the near-origin case adds none;
+  headline copy for access, egress, transfer and arrived legs; walk-only
+  headline.
+- `Tests/WalkingRouterTests.swift` (14 XCTest, rewritten for Step 7): real
+  MapKit route after one failed attempt (2 calls) is cached and carries
+  steps; failure returns the drawable two-point approximate fallback after
+  exactly 2 calls and is not cached; default router retries once; long failed
+  lookup is still a two-point fallback with 80 m/min minutes; implausible
+  result is rejected and falls back; real route refinement updates walk leg,
+  total, Live Activity walk minutes and stale date; approximate fallback is
+  applied too, flagged `isApproximateWalk`, with empty `walkSteps`; dash
+  patterns differ for real and approximate and are never solid.
+- `Tests/JourneyOverlayTests.swift`: unrefined journeys draw no walk segment;
+  both short and long approximate fallbacks are drawn as one dotted walk
+  segment (`0-access`) with two coordinates.
+- `Tests/LocalizationTests.swift` (+1 Swift Testing): eight new keys translated
+  in Italian (`Long walk` → `Lunga camminata`, `Walk only` → `Solo a piedi`,
+  `Suggested` → `Consigliato`, `Finding walking route…`, `Walking route
+  unavailable`, `Approximate walking route`, `Street route`, `%@ walk`), plus
+  the existing “Walk %lld min to %@” formats `7, PISACANE` →
+  “Cammina 7 min fino a PISACANE”. Catalog has 298 keys (+8, +80 lines only;
+  original key order preserved).
+- `UITests/Round8UITests.swift` (+1 XCUITest):
+  `testDemoOriginFarFromStopsShowsWalkLegWithMinutesAndStationName` launches
+  with `DEMO_ORIGIN=40.8410,14.2650`, `DEMO_TIME=12:00`,
+  `DEMO_DIRECTIONS=Garibaldi`, `DEMO_UI_STATUS=1` and simulated location at the
+  demo origin; it asserts the debug status user coordinate is the demo origin,
+  ≥2 route options load, the itinerary shows a static text beginning
+  “Walk ” and containing “ min to ”, with minutes ≥4. Passed in 8.600 s and
+  attached a `far-origin-walk-leg` screenshot.
+- Counts after Step 7: **187 XCTest** (+9: +8 `WalkingLegsTests`, +1 net in
+  rewritten `WalkingRouterTests`), **67 Swift Testing in 12 suites** (+1), **14
+  XCUITests** (+1). Zero compiler warnings in app/test/UI test sources; widget
+  and watch builds keep only the pre-existing `appintentsmetadataprocessor`
+  metadata-skipped warning.
+
+### HIG + SwiftUI review (Step 7 changed files)
+
+- `Sources/Models/DirectionsModels.swift`: walk legs carry the real target and
+  steps; real and approximate walks are both applied so a leg cannot vanish;
+  `isLongWalk`/`isWalkOnly` are honest computed states; dash pattern is
+  explicit per route kind. No outstanding findings.
+- `Sources/Features/WalkingRouter.swift`: one retry then a clearly approximate
+  dotted fallback with no invented steps; approximate routes are not cached.
+  Removed water/distance heuristics that silently dropped legs. No outstanding
+  findings.
+- `Sources/Features/RoutePlanner.swift`, `RaptorPlanner.swift`,
+  `JourneyOverlayBuilder.swift`: pure `AccessStopPolicy`, station-aware nearest
+  five, target names on every walk leg, `WalkOnlyAlternative` appended outside
+  transit ranking/scoring, approximate walks included in overlays. No
+  outstanding findings.
+- `Sources/Features/TransitJourneyRow.swift`, `Resources/Localizable.xcstrings`:
+  “Long walk”/“Walk only” badges, honest walk-only row (no line badges or wait
+  text), “Walk N min to <target>” headlines, distance/route-kind subtitle with
+  orange approximate wording, step-by-step rows (symbol, instruction,
+  distance), combined accessibility labels, localized badges via
+  `LocalizedStringKey` and `.textCase(.uppercase)`, en/it keys. No outstanding
+  findings.
+- `Sources/Map/TransitMapView.swift`: walking overlays use dashed teal for real
+  street geometry and dotted gray for approximate connectors. No outstanding
+  findings.
+
+### Verification — Step 7 (real command output)
+
+`bash /tmp/r8-verify.sh step7`:
+
+```text
+== xcodegen ==
+⚙️  Generating plists...
+⚙️  Generating project...
+⚙️  Writing project...
+Created project at /Users/emad/Desktop/NapoliMappa/HowToGo.xcodeproj
+== lint ==
+lint exit=0
+== test ==
+	 Executed 187 tests, with 0 failures (0 unexpected) in 6.673 (6.719) seconds
+✔ Test run with 67 tests in 12 suites passed after 1.158 seconds.
+	 Executed 14 tests, with 0 failures (0 unexpected) in 195.775 (195.788) seconds
+** TEST SUCCEEDED **
+test exit=0
+== app product version ==
+0.2.0
+2
+false
+== widget build ==
+2026-12-19 11:32:11.034 appintentsmetadataprocessor[73070:2672131] warning: Metadata extraction skipped, no AppIntents.framework dependency found
+** BUILD SUCCEEDED **
+widget exit=0
+== watch build ==
+2026-12-19 11:32:22.688 appintentsmetadataprocessor[73453:2673866] warning: Metadata extraction skipped, no AppIntents.framework dependency found
+** BUILD SUCCEEDED **
+watch exit=0
+SUMMARY step=step7 lint=0 test=0 widget=0 watch=0
+```
+
+The final summary line printed by the runner is
+`SUMMARY step=step7 lint=0 test=0 widget=0 watch=0`. After the verification
+run the localization catalog was restored to original key order (same eight
+new keys; `LocalizationTests` re-run: `✔ Test run with 5 tests in 1 suite
+passed after 0.004 seconds.`, `** TEST SUCCEEDED **`).
+
+### Unverified / limitations (Step 7 scope)
+
+- Simulator-only verification: real MapKit `MKDirections` street steps and
+  durations were exercised on the iOS 27 simulator (with stubbed provider tests
+  for retry/fallback); no physical-device walk or real street ground truth was
+  recorded.
+- `DEMO_ORIGIN=40.8410,14.2650` is an opt-in reproducible 400–800 m origin for
+  tests/demos; the default `SKIP_LOCATION` coordinate (Piazza Dante, ~93 m from
+  the nearest stop) is unchanged so existing UI tests keep their assumptions.
+- The dotted approximate fallback is intentionally a straight two-point line
+  estimated at 80 m/min (walking speed assumption); it is labelled approximate
+  and carries no turn-by-turn steps.
+- MapKit failure behaviour was verified with a stubbed provider (exactly two
+  attempts, then fallback, not cached); no real MapKit outage was simulated on
+  device.

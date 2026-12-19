@@ -26,7 +26,9 @@ struct TransitJourneyRow: View {
                 Spacer(minLength: 4)
 
                 HStack(spacing: 4) {
-                    if journey.isFastest {
+                    if journey.isWalkOnly {
+                        badge("Walk only", color: .accentColor)
+                    } else if journey.isFastest {
                         badge("Fastest", color: .green)
                     } else if RouteOptionOrder.isShownAsSuggested(journey, in: model.transitJourneys) {
                         badge("Suggested", color: .accentColor)
@@ -34,28 +36,36 @@ struct TransitJourneyRow: View {
                 }
             }
 
-            HStack(spacing: 6) {
-                ForEach(journey.rideLegs) { leg in
-                    routeBadge(leg)
-                    if leg.id != journey.rideLegs.last?.id {
-                        Image(systemName: "arrow.right")
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
+            if !journey.isWalkOnly {
+                HStack(spacing: 6) {
+                    ForEach(journey.rideLegs) { leg in
+                        routeBadge(leg)
+                        if leg.id != journey.rideLegs.last?.id {
+                            Image(systemName: "arrow.right")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                        }
                     }
-                }
-                if journey.transferCount > 0 {
-                    Text("· \(journey.transferCount) transfer\(journey.transferCount == 1 ? "" : "s")")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    if journey.transferCount > 0 {
+                        Text("· \(journey.transferCount) transfer\(journey.transferCount == 1 ? "" : "s")")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
 
-            HStack(spacing: 12) {
+            HStack(spacing: 8) {
                 Label("\(journey.walkMinutes) min walk", systemImage: "figure.walk")
-                Label("\(journey.waitMinutes) min wait", systemImage: "clock")
+                if !journey.isWalkOnly {
+                    Label("\(journey.waitMinutes) min wait", systemImage: "clock")
+                }
+                if journey.isLongWalk, !journey.isWalkOnly {
+                    badge("Long walk", color: .orange)
+                }
             }
             .font(.caption)
             .foregroundStyle(.secondary)
+            .accessibilityElement(children: .combine)
 
             if let live = model.liveArrival(forJourney: journey) {
                 HStack(spacing: 6) {
@@ -154,14 +164,26 @@ struct TransitJourneyRow: View {
     private var journeyAccessibilityLabel: String {
         let departure = Self.timeFormatter.string(from: journey.departure)
         let arrival = Self.timeFormatter.string(from: journey.arrival)
-        let lines = journey.rideLegs.compactMap(\.routeShortName).joined(separator: ", ")
-        let badges = [
-            journey.isFastest ? "Fastest" : nil,
-            !journey.isFastest && RouteOptionOrder.isShownAsSuggested(journey, in: model.transitJourneys)
-                ? "Suggested"
-                : nil
-        ].compactMap { $0 }.joined(separator: ", ")
-        return "\(departure) to \(arrival), \(journey.totalText), \(journey.walkMinutes) minute walk, \(journey.waitMinutes) minute wait, lines \(lines). \(badges)"
+        let lines = journey.isWalkOnly
+            ? String(localized: "Walk only")
+            : journey.rideLegs.compactMap(\.routeShortName).joined(separator: ", ")
+        var badges: [String] = []
+        if journey.isWalkOnly {
+            badges.append(String(localized: "Walk only"))
+        } else {
+            if journey.isFastest {
+                badges.append(String(localized: "Fastest"))
+            } else if RouteOptionOrder.isShownAsSuggested(journey, in: model.transitJourneys) {
+                badges.append(String(localized: "Suggested"))
+            }
+            if journey.isLongWalk {
+                badges.append(String(localized: "Long walk"))
+            }
+        }
+        let walkText = TransitItinerary.walkHeadlineText(for: journey.legs.first(where: { $0.kind == .walk }))
+            ?? "\(journey.walkMinutes) minute walk"
+        let waitText = journey.isWalkOnly ? "" : ", \(journey.waitMinutes) minute wait"
+        return "\(departure) to \(arrival), \(journey.totalText), \(walkText)\(waitText), lines \(lines). \(badges.joined(separator: ", "))"
     }
 
     private func routeBadge(_ leg: TransitJourneyLeg) -> some View {
@@ -179,8 +201,9 @@ struct TransitJourneyRow: View {
         .background(color.opacity(0.16), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
     }
 
-    private func badge(_ text: String, color: Color) -> some View {
-        Text(text.uppercased())
+    private func badge(_ text: LocalizedStringKey, color: Color) -> some View {
+        Text(text)
+            .textCase(.uppercase)
             .font(.caption2.weight(.bold))
             .foregroundStyle(color)
             .padding(.horizontal, 6)
@@ -280,12 +303,7 @@ struct TransitItinerary: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 } else {
-                    Text(leg.title)
-                        .font(.subheadline.weight(.semibold))
-                    Text(walkSubtitle(leg))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    walkDetail(leg)
                 }
             }
             Spacer(minLength: 0)
@@ -300,33 +318,97 @@ struct TransitItinerary: View {
         }
     }
 
+    /// Headline of a walking leg, e.g. “Walk 7 min to Municipio” or
+    /// “Walk 3 min to Garibaldi”. Transfer waits keep their own title.
+    static func walkHeadlineText(for leg: TransitJourneyLeg?) -> String? {
+        guard let leg, leg.kind == .walk else { return nil }
+        if leg.isTransferWait { return leg.title }
+        guard leg.minutes > 0,
+              let target = leg.walkTargetName,
+              !target.isEmpty else { return leg.title }
+        return String(format: String(localized: "Walk %lld min to %@"), leg.minutes, target)
+    }
+
+    @ViewBuilder
+    private func walkDetail(_ leg: TransitJourneyLeg) -> some View {
+        let headline = Self.walkHeadlineText(for: leg) ?? leg.title
+        Text(headline)
+            .font(.subheadline.weight(.semibold))
+            .fixedSize(horizontal: false, vertical: true)
+        let subtitle = walkSubtitle(leg)
+        if !subtitle.isEmpty {
+            Text(subtitle)
+                .font(.caption)
+                .foregroundStyle(walkSubtitleIsApproximate(leg) ? Color.orange : Color.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if let route = resolvedRoute(leg), !route.isApproximate, !route.steps.isEmpty {
+            walkSteps(route.steps)
+        }
+    }
+
+    private func walkSteps(_ steps: [WalkingStep]) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(steps.enumerated()), id: \.offset) { _, step in
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: step.symbol)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 14)
+                    Text(step.instruction)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 4)
+                    if step.distanceMeters >= 5 {
+                        Text(distanceText(step.distanceMeters))
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+            }
+        }
+        .padding(.top, 2)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func resolvedRoute(_ leg: TransitJourneyLeg) -> WalkingRoute? {
+        guard let route = model.resolvedWalkingRoutes[leg.id], route.isDrawable else { return nil }
+        return route
+    }
+
+    private func walkSubtitleIsApproximate(_ leg: TransitJourneyLeg) -> Bool {
+        guard !leg.isTransferWait,
+              let route = resolvedRoute(leg) else { return false }
+        return route.isApproximate
+    }
+
     private func walkSubtitle(_ leg: TransitJourneyLeg) -> String {
         let state = model.walkingLegState(leg)
-        if state == .loading {
-            return "Finding walking route…"
-        }
-        if state == .unavailable {
-            return "\(leg.minutes) min walk · walking route unavailable"
-        }
-        let resolved = model.resolvedWalkingRoutes[leg.id]
-        if leg.title.hasPrefix("Transfer at") || leg.title.hasPrefix("Change at") {
-            var parts = [leg.detail ?? "wait for the connection"]
-            if let route = resolved, route.isDrawable, route.distanceMeters >= 20 {
-                parts.append("\(distanceText(route.distanceMeters)) walk")
+        if leg.isTransferWait {
+            var parts: [String] = []
+            if let detail = leg.detail, !detail.isEmpty {
+                parts.append(detail)
+            }
+            if let route = resolvedRoute(leg), route.distanceMeters >= 20 {
+                parts.append(String(format: String(localized: "%@ walk"), distanceText(route.distanceMeters)))
             }
             return parts.joined(separator: " · ")
         }
-        if leg.minutes == 0 {
-            return ""
+        if state == .loading {
+            return String(localized: "Finding walking route…")
         }
-        var parts = ["\(leg.minutes) min walk"]
-        if let route = resolved, route.isDrawable {
-            parts.append(distanceText(route.distanceMeters))
-            parts.append(state == .approximate ? "approx. connector" : "street route")
-        } else if let detail = leg.detail {
-            parts.append(detail)
+        if state == .unavailable {
+            return String(localized: "Walking route unavailable")
         }
-        return parts.joined(separator: " · ")
+        if let route = resolvedRoute(leg) {
+            let kind = route.isApproximate
+                ? String(localized: "Approximate walking route")
+                : String(localized: "Street route")
+            return "\(distanceText(route.distanceMeters)) · \(kind)"
+        }
+        if leg.minutes == 0 { return "" }
+        return leg.detail ?? ""
     }
 
     private func distanceText(_ meters: Double) -> String {
@@ -394,3 +476,12 @@ struct TransitItinerary: View {
     }
 }
 
+
+
+private extension TransitJourneyLeg {
+    /// A walking transfer between two rides (or a same-stop change) is a wait
+    /// with an optional short walk, not an access or egress leg.
+    var isTransferWait: Bool {
+        kind == .walk && (title.hasPrefix("Transfer at") || title.hasPrefix("Change at"))
+    }
+}

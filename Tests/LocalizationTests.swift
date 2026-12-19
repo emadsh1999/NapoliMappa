@@ -79,6 +79,29 @@ struct LocalizationTests {
         }
     }
 
+    @Test("Round 8 walking-leg strings are localised in Italian")
+    func walkingLegStringsLocalised() throws {
+        let italian = try italianBundle()
+        let expectations = [
+            "Long walk": "Lunga camminata",
+            "Walk only": "Solo a piedi",
+            "Suggested": "Consigliato",
+            "Finding walking route…": "Ricerca del percorso a piedi…",
+            "Walking route unavailable": "Percorso a piedi non disponibile",
+            "Approximate walking route": "Percorso a piedi approssimativo",
+            "Street route": "Percorso su strada",
+            "%@ walk": "%@ a piedi"
+        ]
+        for (key, expected) in expectations {
+            #expect(
+                italian.localizedString(forKey: key, value: nil, table: nil) == expected,
+                "Italian translation missing for \(key)"
+            )
+        }
+        let format = italian.localizedString(forKey: "Walk %lld min to %@", value: nil, table: nil)
+        #expect(String(format: format, 7, "PISACANE") == "Cammina 7 min fino a PISACANE")
+    }
+
     @Test("Saved-place removal titles format correctly in Italian")
     func removalTitleFormatting() throws {
         let italian = try italianBundle()

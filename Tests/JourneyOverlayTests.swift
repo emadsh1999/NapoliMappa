@@ -4,7 +4,9 @@ import CoreLocation
 
 /// Final overlays must contain real MapKit walking geometry for access,
 /// transfer and egress legs — or no walk segment at all while loading. The
-/// planner's straight-line estimates are never drawn.
+/// planner's straight-line estimates are never drawn. Once MapKit has failed
+/// after its retry, the explicit two-point dotted fallback is drawn so the
+/// walk leg is never dropped; the itinerary labels it approximate.
 final class JourneyOverlayTests: XCTestCase {
     private var store: TransitStore!
     private let start = Date(timeIntervalSince1970: 1_797_240_000)
@@ -57,38 +59,31 @@ final class JourneyOverlayTests: XCTestCase {
         }
     }
 
-    func testShortApproximateConnectorIsDashedButLongOneIsRejected() throws {
+    func testApproximateFallbackIsDrawnDottedForShortAndLongFailures() throws {
         let journey = try twoRideJourney()
         let short = WalkingRoute.approximate(
             from: stopCoordinate(0),
             to: CLLocationCoordinate2D(latitude: stopCoordinate(0).latitude + 0.001, longitude: stopCoordinate(0).longitude)
         )
-        let shortOverlay = JourneyOverlayBuilder.makeOverlay(
-            for: journey,
-            walkingRoutes: ["access": short],
-            store: store
-        )
-        let shortWalks = shortOverlay.segments.filter {
-            if case .walking = $0.style { return true }
-            return false
-        }
-        XCTAssertEqual(shortWalks.count, 1)
-        XCTAssertEqual(shortWalks.first?.style, .walking(approximate: true))
-
         let long = WalkingRoute.approximate(
             from: stopCoordinate(0),
             to: CLLocationCoordinate2D(latitude: 40.9300, longitude: 14.4000)
         )
-        let longOverlay = JourneyOverlayBuilder.makeOverlay(
-            for: journey,
-            walkingRoutes: ["access": long],
-            store: store
-        )
-        let longWalks = longOverlay.segments.filter {
-            if case .walking = $0.style { return true }
-            return false
+        for (route, expectedPoints) in [(short, 2), (long, 2)] {
+            let overlay = JourneyOverlayBuilder.makeOverlay(
+                for: journey,
+                walkingRoutes: ["access": route],
+                store: store
+            )
+            let walks = overlay.segments.filter {
+                if case .walking = $0.style { return true }
+                return false
+            }
+            XCTAssertEqual(walks.count, 1, "a failed MapKit lookup must never drop the walk leg")
+            XCTAssertEqual(walks.first?.style, .walking(approximate: true))
+            XCTAssertEqual(walks.first?.id, "0-access")
+            XCTAssertEqual(walks.first?.coordinates.count, expectedPoints)
         }
-        XCTAssertTrue(longWalks.isEmpty, "a long straight line must never be drawn")
     }
 
     func testFocusedLegIsHighlightedAndOtherLegRecedes() throws {

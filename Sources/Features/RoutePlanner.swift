@@ -151,9 +151,88 @@ extension MKPolyline {
 
 // MARK: - Public-transport journey planner
 
+/// Chooses the handful of boarding/alighting stops a door-to-door search tries.
+/// The nearest five stops within about a kilometre are considered, regardless
+/// of mode. If those five are all surface stops and a metro, rail or funicular
+/// station entrance is within reach, the nearest station replaces the farthest
+/// surface pick so a rail station is never hidden behind five bus stops.
+enum AccessStopPolicy {
+    static let maxWalkDistance: CLLocationDistance = 1_000
+    static let maxStops = 5
+    static let stationModes: Set<TransitMode> = [.metro, .rail, .funicular]
+
+    static func candidates(
+        store: TransitStore,
+        near coordinate: CLLocationCoordinate2D,
+        radius: CLLocationDistance,
+        limit: Int = maxStops
+    ) -> [(index: Int, distance: CLLocationDistance)] {
+        guard limit > 0 else { return [] }
+        let all = store.stops(near: coordinate, within: radius)
+        guard all.count > limit else { return all }
+
+        var nearest = Array(all.prefix(limit))
+        if !nearest.contains(where: { isStation($0.index, in: store) }),
+           let station = all.first(where: { isStation($0.index, in: store) }) {
+            nearest.removeLast()
+            nearest.append(station)
+            nearest.sort {
+                if $0.distance != $1.distance { return $0.distance < $1.distance }
+                return $0.index < $1.index
+            }
+        }
+        return nearest
+    }
+
+    static func isStation(_ stopIndex: Int, in store: TransitStore) -> Bool {
+        guard store.routeIndicesByStop.indices.contains(stopIndex) else { return false }
+        return store.routeIndicesByStop[stopIndex].contains { routeIndex in
+            guard let mode = store.route(at: routeIndex)?.mode else { return false }
+            return stationModes.contains(mode)
+        }
+    }
+}
+
+/// A direct walking option shown next to transit when the walk to the first
+/// stop is long. It is never mixed into transit ranking; it is a clear,
+/// honest alternative rather than a fake transit ride.
+enum WalkOnlyAlternative {
+    static func make(
+        origin: CLLocationCoordinate2D,
+        destination: RoutePlace,
+        now: Date
+    ) -> TransitJourney {
+        let meters = CLLocation(latitude: origin.latitude, longitude: origin.longitude)
+            .distance(from: CLLocation(
+                latitude: destination.coordinate.latitude,
+                longitude: destination.coordinate.longitude
+            ))
+        let minutes = max(1, TransitJourneyPlanner.walkingMinutes(meters))
+        let leg = TransitJourneyLeg.walk(
+            id: "walk-only-leg-\(destination.id)",
+            from: origin,
+            to: destination.coordinate,
+            minutes: minutes,
+            title: "Walk to \(destination.name)",
+            targetName: destination.name
+        )
+        return TransitJourney(
+            id: "walk-only-\(destination.id)",
+            legs: [leg],
+            departure: now,
+            arrival: now.addingTimeInterval(TimeInterval(minutes * 60)),
+            totalMinutes: minutes,
+            walkMinutes: minutes,
+            waitMinutes: 0,
+            transferCount: 0,
+            transfers: []
+        )
+    }
+}
+
 enum TransitJourneyPlanner {
-    static let maxAccessDistance: CLLocationDistance = 1_200
-    static let maxAccessStops = 64
+    static let maxAccessDistance: CLLocationDistance = AccessStopPolicy.maxWalkDistance
+    static let maxAccessStops = AccessStopPolicy.maxStops
     static let transferBuffer: Int = 120
 
     /// A rider will not accept an itinerary that starts with an hour-long wait
@@ -185,23 +264,30 @@ enum TransitJourneyPlanner {
             savedPlaces: savedPlaces,
             decisions: decisions
         )
-        // Start with normal walking access. If the door-to-door search finds
-        // nothing (a home on the edge of the city, a stop served only by a
-        // distant interchange), retry with a longer walk and finally with the
-        // nearest handful of stops regardless of distance. Google Maps does the
-        // same rather than saying "no public transport" outright.
+        // Start with the nearest five stops/stations within about 1 km. If
+        // the door-to-door search finds nothing (a home on the edge of the
+        // city, a stop served only by a distant interchange), retry with the
+        // nearest five regardless of distance rather than saying "no public
+        // transport" outright. A long opening walk stays in the list, marked
+        // “Long walk”, next to a plain “Walk only” alternative.
         let attempts: [(radius: CLLocationDistance, limit: Int)] = [
-            (maxAccessDistance, maxAccessStops),
-            (2_500, 48),
-            (.greatestFiniteMagnitude, 16)
+            (AccessStopPolicy.maxWalkDistance, AccessStopPolicy.maxStops),
+            (2_500, AccessStopPolicy.maxStops),
+            (.greatestFiniteMagnitude, AccessStopPolicy.maxStops)
         ]
 
         for attempt in attempts {
-            let originAccess = Array(
-                store.stops(near: origin, within: attempt.radius).prefix(attempt.limit)
+            let originAccess = AccessStopPolicy.candidates(
+                store: store,
+                near: origin,
+                radius: attempt.radius,
+                limit: attempt.limit
             )
-            let destinationAccess = Array(
-                store.stops(near: destination.coordinate, within: attempt.radius).prefix(attempt.limit)
+            let destinationAccess = AccessStopPolicy.candidates(
+                store: store,
+                near: destination.coordinate,
+                radius: attempt.radius,
+                limit: attempt.limit
             )
             guard !originAccess.isEmpty, !destinationAccess.isEmpty else { continue }
 
@@ -216,9 +302,31 @@ enum TransitJourneyPlanner {
                 decisions: decisions,
                 scorer: scorer
             )
-            if !journeys.isEmpty { return journeys }
+            if !journeys.isEmpty {
+                return addingWalkOnlyIfNeeded(
+                    journeys,
+                    origin: origin,
+                    destination: destination,
+                    now: now
+                )
+            }
         }
         return []
+    }
+
+    /// When any offered transit option needs more than 15 minutes of walking
+    /// to its first stop, the long-walk option stays visible and a direct
+    /// “Walk only” alternative is appended once. Ranked transit order and all
+    /// existing option identities are preserved.
+    private static func addingWalkOnlyIfNeeded(
+        _ journeys: [TransitJourney],
+        origin: CLLocationCoordinate2D,
+        destination: RoutePlace,
+        now: Date
+    ) -> [TransitJourney] {
+        guard journeys.contains(where: { !$0.isWalkOnly && $0.isLongWalk }),
+              !journeys.contains(where: \.isWalkOnly) else { return journeys }
+        return journeys + [WalkOnlyAlternative.make(origin: origin, destination: destination, now: now)]
     }
 
     /// Off-main-actor entry point used by the UI. The planner is pure and the
@@ -264,6 +372,7 @@ enum TransitJourneyPlanner {
             store: store,
             origin: origin,
             destination: destination.coordinate,
+            destinationName: destination.name,
             originAccess: originAccess,
             destinationAccess: destinationAccess,
             seconds: seconds,
@@ -274,6 +383,7 @@ enum TransitJourneyPlanner {
             store: store,
             origin: origin,
             destination: destination.coordinate,
+            destinationName: destination.name,
             originAccess: originAccess,
             destinationAccess: destinationAccess,
             seconds: seconds,
@@ -284,6 +394,7 @@ enum TransitJourneyPlanner {
             store: store,
             origin: origin,
             destination: destination.coordinate,
+            destinationName: destination.name,
             originAccess: originAccess,
             destinationAccess: destinationAccess,
             seconds: seconds,
@@ -342,6 +453,7 @@ enum TransitJourneyPlanner {
         store: TransitStore,
         origin: CLLocationCoordinate2D,
         destination: CLLocationCoordinate2D,
+        destinationName: String,
         originAccess: [(index: Int, distance: CLLocationDistance)],
         destinationAccess: [(index: Int, distance: CLLocationDistance)],
         seconds: Int,
@@ -430,7 +542,8 @@ enum TransitJourneyPlanner {
                         from: origin,
                         to: boardStop?.coordinate ?? origin,
                         minutes: walkToBoarding,
-                        title: "Walk to \(boardStop?.name ?? "the stop")"
+                        title: "Walk to \(boardStop?.name ?? "the stop")",
+                        targetName: boardStop?.name
                     )
                     let rideLeg = TransitJourneyLeg.ride(
                         id: "ride-\(routeIndex)-\(direction.direction)-\(ride.trip.id)",
@@ -457,7 +570,8 @@ enum TransitJourneyPlanner {
                         from: alightStop?.coordinate ?? destination,
                         to: destination,
                         minutes: walkFromAlighting,
-                        title: walkFromAlighting == 0 ? "You have arrived" : "Walk to destination"
+                        title: walkFromAlighting == 0 ? "You have arrived" : "Walk to destination",
+                        targetName: destinationName
                     )
 
                     let journey = TransitJourney(
@@ -517,6 +631,7 @@ enum TransitJourneyPlanner {
         store: TransitStore,
         origin: CLLocationCoordinate2D,
         destination: CLLocationCoordinate2D,
+        destinationName: String,
         originAccess: [(index: Int, distance: CLLocationDistance)],
         destinationAccess: [(index: Int, distance: CLLocationDistance)],
         seconds: Int,
@@ -659,7 +774,8 @@ enum TransitJourneyPlanner {
                             from: origin,
                             to: boardStop?.coordinate ?? origin,
                             minutes: walkToBoarding,
-                            title: "Walk to \(boardStop?.name ?? "the stop")"
+                            title: "Walk to \(boardStop?.name ?? "the stop")",
+                            targetName: boardStop?.name
                         ),
                         .ride(
                             id: "ride-\(first.routeIndex)-\(firstRide.trip.id)",
@@ -714,7 +830,8 @@ enum TransitJourneyPlanner {
                             from: alightStop?.coordinate ?? destination,
                             to: destination,
                             minutes: walkFromAlighting,
-                            title: walkFromAlighting == 0 ? "You have arrived" : "Walk to destination"
+                            title: walkFromAlighting == 0 ? "You have arrived" : "Walk to destination",
+                            targetName: destinationName
                         ),
                     ]
 
@@ -776,16 +893,21 @@ enum TransitJourneyPlanner {
         decisions: DecisionLog?,
         scorer: PreferenceScorer
     ) -> [TransitJourney] {
-        guard let fastest = journeys.min(by: { $0.totalMinutes < $1.totalMinutes }) else {
-            return []
+        // A Walk-only alternative is not a transit ride and never competes for
+        // “Fastest”, “Suggested” or learned scoring. It stays at the end of
+        // the list while the transit options keep their normal ranking.
+        let walkOnly = journeys.filter(\.isWalkOnly)
+        let transit = journeys.filter { !$0.isWalkOnly }
+        guard let fastest = transit.min(by: { $0.totalMinutes < $1.totalMinutes }) else {
+            return journeys
         }
 
         let trainingCount = decisions?.trainingDecisions.count ?? 0
         var featuresByID: [String: JourneyFeatures] = [:]
-        let scored = journeys.map { journey -> TransitJourney in
+        let scored = transit.map { journey -> TransitJourney in
             let features = JourneyFeatures.make(
                 for: journey,
-                in: journeys,
+                in: transit,
                 context: context,
                 store: store,
                 decisions: decisions
@@ -808,7 +930,7 @@ enum TransitJourneyPlanner {
             decisions: decisions?.allDecisions ?? [],
             enabled: decisions?.isEnabled ?? false
         )
-        let baseline = journeys.sorted { lhs, rhs in
+        let baseline = transit.sorted { lhs, rhs in
             if lhs.totalMinutes != rhs.totalMinutes { return lhs.totalMinutes < rhs.totalMinutes }
             if lhs.transferCount != rhs.transferCount { return lhs.transferCount < rhs.transferCount }
             return lhs.id < rhs.id
@@ -831,9 +953,10 @@ enum TransitJourneyPlanner {
             )
         }()
 
-        // Every offered journey is returned: learning and live re-pricing may
-        // only choose the first suggestion, never drop or hide an option.
-        return ordered.map { journey in
+        // Every offered transit journey is returned: learning and live
+        // re-pricing may only choose the first suggestion, never drop or hide
+        // an option. Walk-only alternatives follow unchanged.
+        let ranked = ordered.map { journey in
             journey.ranking(
                 score: journey.score,
                 isFastest: journey.id == fastest.id,
@@ -842,6 +965,7 @@ enum TransitJourneyPlanner {
                 personalisationReason: journey.id == suggestedID ? reason : nil
             )
         }
+        return ranked + walkOnly
     }
 
     // MARK: Helpers
