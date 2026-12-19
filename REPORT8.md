@@ -12,7 +12,8 @@ schemes built, and must add zero new compiler warnings. One commit per step:
 | 1 | `9b4939d` | Fix release blockers and keep foreground location live for open route cards | 137 XCTest + 64 Swift Testing (12 suites) + 9 XCUITests |
 | 2 | `100783b` | Keep route options stable, hide learning and add privacy | 142 XCTest + 65 Swift Testing (12 suites) + 11 XCUITests |
 | 3 | `52bc035` | Start trip + real trip navigation | 152 XCTest + 65 Swift Testing (12 suites) + 12 XCUITests |
-| 4 | this commit | Redesign Live Activity and Dynamic Island | 160 XCTest + 66 Swift Testing (12 suites) + 12 XCUITests |
+| 4 | `c75a755` | Redesign Live Activity and Dynamic Island | 160 XCTest + 66 Swift Testing (12 suites) + 12 XCUITests |
+| 5 | this commit | Keep the user marker visible and follow the rider | 169 XCTest + 66 Swift Testing (12 suites) + 13 XCUITests |
 
 ## Skills
 
@@ -27,6 +28,8 @@ SwiftUI review of the changed files and the fixes made.
 | 2 | HIG — keep user choices visible and stable, and state privacy in plain language; SwiftUI — drive list order/selection from an explicit pure policy and expose real selected state to accessibility. | **HIG:** a tapped route expands its itinerary in place, keeps the sheet open, and never hides or consumes another option; the chosen row has a clear accent border and stays selected through live polls; only the first row can show “Suggested” and only when it is not already “Fastest”; learning labels, reasons and counts are gone from route screens; Settings opens with a plain-language Privacy link and keeps opt-out/reset/delete controls. **SwiftUI/model:** `RouteOptionOrder.merge` is a pure value-type policy tested independently, never drops an ID, refreshes by ID, and only moves the top suggestion when explicitly asked; `AppModel` uses it for live rerank, walking refinement and timer refresh; `TransitJourneyRow` exposes `.isSelected` and an accessibility value; route rows use a dedicated `route-option-` identifier so map overlay IDs cannot collide. No outstanding findings. |
 | 3 | HIG — one clear current instruction at a glance, confirm early trip end; SwiftUI — pure testable state machine driving UI. | **HIG:** the compact card leads with one large current instruction (“Walk 5 min to TOLEDO”), a quieter next instruction (“Board line L1 at TOLEDO, 12:08 (8 min)”), then turn hint, progress bar + percent, and a full-width 44 pt End trip button; states are never colour-only (off-route and missed-bus have icons + words), VoiceOver gets “Arrival time, HH:mm” as label + value, and ending before arrival uses a destructive alert with “Keep going” vs “End anyway”. **SwiftUI/model:** `TripNavigator` is a pure `Sendable` value state machine (`advance`) with edge-event output; the card renders `navigationInstruction` only and has no scheduling/GPS logic; automatic phase/leg changes drive focus and reminders from one place; the alert replaced `confirmationDialog` after the simulator accessibility tree showed the cancel action missing from the dialog. No outstanding Step 3 findings. |
 | 4 | **apple-design (HIG)** — glanceable Live Activity: one current instruction, self-updating countdown, readable line badge, Dynamic Type/Always-On; **widgets** skill — Live Activity phases, `Text(timerInterval:)`, `staleDate`, finish on arrival, interactive `LiveActivityIntent`; **swiftui-expert** — pure builder/change tests. | **HIG:** the Lock Screen card now leads with the real `TripNavigator` instruction (“Get off at Museo”), a quieter next step, a large countdown that is a system timer rather than pushed updates, a thin whole-trip progress bar with percent, boarding → alighting stops, LIVE/SCHEDULED/STALE status, and an interactive **End trip** button. The line badge uses black text on bright/yellow lines and white on dark lines over the raw line hue; keyline/progress darken bright hues on light cards. The arrived state swaps the countdown for a checkmark; Always-On dims and drops the “Updated” time. **SwiftUI/widgets:** one `ContentState` (new optional `nextStep`/`progress`/`countdown`/`modeSymbol`) feeds Lock Screen, expanded/compact/minimal Dynamic Island and watch; `TripActivityChange` ignores progress/countdown/time ticks so the 15 s throttle is never bypassed; arrival calls `finish` once with final arrived content and `.after(60 s)` dismissal, and terminal state prevents restart; `EndTripIntent: LiveActivityIntent` writes a one-shot App Group request consumed by `AppModel.refreshLiveActivity`, then ends activities and removes pending `howtogo.` notifications. Previews cover walking, waiting, on board, transfer, final walk/arriving and arrived in light/dark plus Always-On and Dynamic Island expanded/compact/minimal. No outstanding Step 4 code findings; hardware rendering remains unverified. |
+
+| 5 | **apple-design (HIG)** — a persistent, unambiguous “you are here” marker and predictable camera control; **swiftui-expert** / MapKit — keep marker/camera decisions in a pure testable policy and never hide the user’s own position. | **HIG:** the rider’s avatar is never hidden, before/during/after a followed trip; riding changes it to a green ring + slightly larger avatar rather than removing it; a heading cone (when Core Location supplies a valid course) and a quiet accuracy circle make position and confidence legible; the followed vehicle is distinct with a green ring, white-on-green route label and location badge so rider and bus cannot be confused; when a fix briefly disappears the last known position stays on the map with a neutral searching badge and a “Searching for location…” pill, never a blank map; Recenter keeps the familiar 44 pt glass control and reports its state in accessibility. **SwiftUI/MapKit:** `UserLocationPresentation`/`MapFollowPolicy` are pure, testable value policies; annotations draw above route overlays and stop labels use a higher z-priority than the person marker; the camera follows the rider (not the vehicle) during a trip, stops fighting user pan/pinch gestures, and resumes on Recenter; the accuracy `MKCircle` is inserted underneath route polylines/annotations. No outstanding Step 5 findings. |
 
 ## Step 1 — Release blockers and foreground location
 
@@ -573,3 +576,142 @@ SUMMARY step=step4 lint=0 test=0 widget=0 watch=0
   `appintentsmetadataprocessor` “Metadata extraction skipped, no
   AppIntents.framework dependency found” message; no new compiler warnings were
   introduced.
+
+## Step 5 — User marker visible and camera follows the rider
+
+Rule applied: **apple-design (HIG)** — the user's own position must stay
+unmistakable and camera controls must be predictable; **swiftui-expert /
+MapKit** — put marker, retention, accuracy and follow decisions into pure
+testable policies and never hide the user's position.
+
+### Root causes and fixes
+
+| Problem | Root cause | Fix |
+| --- | --- | --- |
+| The user dot disappeared during a followed trip | `TransitMapView.Coordinator.updatePerson` set `personView?.setRiding(model.isRiding)` and then `personView?.isHidden = model.isRiding`; the delegate `mapView(_:viewFor:)` repeated `view.isHidden = personRiding`. Riding therefore removed the rider's own marker exactly when it mattered most. | Both hiding lines were removed. `PersonAnnotationView.setRiding(_:)` now only changes style: `.systemGreen` 4 pt border, 1.15× bubble scale and green cone/accuracy accents. `updatePerson` and `viewFor` explicitly set `isHidden = false` and `displayPriority = .required`; the rider marker is now covered by a UI test before, during and after a simulated trip. |
+| Brief location loss removed the marker and gave no searching state | `updatePerson` removed `personAnnotation` and cleared `personView` whenever `userCoordinate == nil`; `AppModel` had no retained position or searching flag and `MapScreen` had no searching banner. | `AppModel` now remembers `retainedUserCoordinate` whenever a coordinate is set, exposes `displayedUserCoordinate` (live fix first, retained position fallback) and `isSearchingForUserLocation`. `updatePerson` draws the retained coordinate, styles it with the searching badge instead of removing it, and `MapScreen` shows a small “Searching for location…” pill (`banner-searching-location`). New pure `UserLocationPresentation` covers coordinate selection, searching, radius and course filtering. |
+| Rider had no accuracy circle or heading cone | No accuracy overlay existed and `CLLocation.course` was never read into UI state; `PersonAnnotationView` only had a static avatar bubble. | `AppModel.locationDidChange` stores `userHorizontalAccuracy` and a validated `userCourse`; `updatePerson` draws an `MKCircle` at the displayed coordinate when horizontal accuracy is 1…250 m (wide cell fixes are omitted), inserted at overlay index 0 beneath route lines/annotations, with `MKCircleRenderer` tinted blue (idle), green (riding) or gray (searching). `PersonAnnotationView.setHeading` shows/rotates a cone only for a finite course in `[0, 360)` and otherwise hides it. |
+| Camera followed the vehicle instead of the rider during a trip and could not be re-engaged after panning | `update(with:)` called `follow(annotation.coordinate)` for the focused vehicle whenever riding, had no follow on/off policy, and Recenter was disabled when only a retained position existed. | Added pure `MapFollowPolicy.followsUserDuringTrip(isRiding:wasRiding:recenterRequested:followsUser:userIsInteracting:)`: starting a trip enables follow, an active pan/pinch gesture turns it off (detected by walking MapKit's recognizer tree in `regionWillChangeAnimated`), and Recenter turns it back on. While riding, the camera calls `follow(displayedUserCoordinate)` (6 m / 2.5 s throttle, preserving zoom/pitch/heading via `MapCameraHelper.camera(from:centeredAt:)`). `recenterOnUser()` works on the retained position without requesting background work. |
+| Followed vehicle looked like every other vehicle | `VehicleAnnotationView` only swapped a border to green; no follow badge or label existed and there was no shared policy deciding which vehicle is “followed”. | `VehicleAnnotationView` now adds a green `highlightRing`, a green `followBadge` with a white location icon and a green route label with white text, plus accessible labels “Followed vehicle L1” vs “Vehicle L1”; `UserLocationPresentation.followedVehicleID` limits this to the focused vehicle only while riding and is used by both `viewFor` and `refreshVehicleHighlight`. |
+| Marker layering vs. labels | The rider view used `zPriority = .max`, which could draw it above stop labels; labels had default priority. | The person annotation uses `.defaultUnselected` while `StopLabelView` uses `.defaultSelected`, keeping the avatar above route overlays/accuracy circle and below stop labels. Annotations are naturally above overlays in MapKit. |
+| New marker/searching copy needed localization and test coverage | New UI strings were English-only and no marker-specific tests/UI checks existed. | Added 8 Italian translations (catalog now 290 keys): “Your location”, searching/riding variants, “Recenter on my location”, “Searching for location…”, “Vehicle %@”, “Followed vehicle %@”. |
+
+### Tests and evidence
+
+- `Tests/UserLocationMarkerTests.swift` (new, 9 XCTest):
+  `testRetainedPositionIsUsedOnlyWhileTheFixIsBrieflyMissing` and
+  `testAppModelRetainsLastKnownPositionAndRecenterToken` cover live/retained
+  fallback, searching state, remembered coordinate and Recenter token on a
+  preview `AppModel`; `testAccuracyRadiusIsShownOnlyForUsefulFixes` and
+  `testHeadingConeUsesOnlyValidCourses` cover nil/zero/negative/NaN/wide
+  accuracy and invalid course values;
+  `testOnlyTheFollowedVehicleGetsTheDistinctMarker` and
+  `testCameraFollowsUserDuringTripAndRecenterRestoresAfterPan` cover
+  `MapFollowPolicy` edges (start trip, pan, stay off, Recenter, trip end);
+  `testPersonMarkerIsNeverHiddenWhileRidingAndSupportsHeadingAndSearching`
+  and `testRecenterButtonAndSearchingBannerAreWired` guard the root-cause
+  lines (`isHidden = model.isRiding`, `view.isHidden = personRiding` and
+  `personView?.isHidden = model.isRiding` must not exist), accuracy circle,
+  z-order and wiring; `testNewMarkerCopyIsLocalizedInItalian` checks all 8
+  keys.
+- `UITests/Round8UITests.swift` gained
+  `testUserMarkerStaysVisibleBeforeDuringAndAfterSimulatedTrip`: launches at
+  Dante with `DEMO_UI_STATUS=1`, asserts `map-debug-status` reports
+  `marker=visible` and `follow=off` and the accessible `map-user-marker`
+  exists as “Your location”; starts a demo transit trip; asserts the marker is
+  still present, labelled “Your location, following trip”, status reports
+  `marker=visible follow=user`; taps `map-recenter-user` and rechecks follow;
+  ends the trip with confirmation and asserts the marker persists with
+  `marker=visible follow=off` and label back to “Your location”. It passed
+  standalone in 21.0 s and in the full suite in 19.0 s. Attachments:
+  `user-marker-before-trip`, `user-marker-during-trip`,
+  `user-marker-after-trip`.
+- Debug status string now includes `marker=none|pending|hidden|searching|visible`
+  and `follow=user|off` (used by the UI test and diagnostics; compiled in all
+  builds, only displayed when `DEMO_UI_STATUS=1`).
+- Counts after Step 5: **169 XCTest** (+9), **66 Swift Testing in 12 suites**
+  (unchanged), **13 XCUITests** (+1). Zero compiler warnings in app, test, UI
+  test, widget or watch sources; only the pre-existing widget/watch
+  `appintentsmetadataprocessor` metadata-skip message remains.
+
+### Verification — Step 5 (real command output)
+
+`bash /tmp/r8-verify.sh step5` ran `xcodegen generate`, `./scripts/lint.sh`,
+the full `HowToGo` test action (unit + UI tests) and both extension builds:
+
+```text
+== xcodegen ==
+⚙️  Generating plists...
+⚙️  Generating project...
+⚙️  Writing project...
+Created project at /Users/emad/Desktop/NapoliMappa/HowToGo.xcodeproj
+== lint ==
+lint exit=0
+== test ==
+	 Executed 169 tests, with 0 failures (0 unexpected) in 4.878 (4.920) seconds
+✔ Test run with 66 tests in 12 suites passed after 1.241 seconds.
+	 Executed 13 tests, with 0 failures (0 unexpected) in 187.895 (187.907) seconds
+** TEST SUCCEEDED **
+test exit=0
+== app product version ==
+0.2.0
+2
+false
+== widget build ==
+2026-12-19 01:38:24.238 appintentsmetadataprocessor[63987:2532959] warning: Metadata extraction skipped, no AppIntents.framework dependency found
+** BUILD SUCCEEDED **
+widget exit=0
+== watch build ==
+2026-12-19 01:38:36.101 appintentsmetadataprocessor[64366:2534729] warning: Metadata extraction skipped, no AppIntents.framework dependency found
+** BUILD SUCCEEDED **
+watch exit=0
+SUMMARY step=step5 lint=0 test=0 widget=0 watch=0
+```
+
+Focused UI rerun before the full suite:
+
+```text
+Test Case '-[HowToGoUITests.Round8UITests testUserMarkerStaysVisibleBeforeDuringAndAfterSimulatedTrip]' passed (21.015 seconds).
+	 Executed 1 test, with 0 failures (0 unexpected) in 21.015 (21.017) seconds
+** TEST SUCCEEDED **
+```
+
+### HIG + SwiftUI review (Step 5 changed files)
+
+- `Sources/Map/UserLocationPresentation.swift` (new): pure, documented
+  `UserLocationPresentation` and `MapFollowPolicy` — no UIKit/MapKit imports in
+  the decisions; one place owns retention, searching, accuracy radius, course
+  validation and followed-vehicle selection. No findings.
+- `Sources/Map/TransitMapView.swift`: removed both hiding paths, added
+  searching/accuracy/heading/follow wiring, pan-to-stop follow and label
+  z-order; `MapFollowPolicy` keeps the camera logic testable. The accuracy
+  circle is inserted below route overlays so it never paints over lines. No
+  outstanding findings.
+- `Sources/Map/PersonAnnotationView.swift`: riding is a style (green ring +
+  scale), never `isHidden`; searching badge and cone layer are additive and
+  accessible labels update in all states. No findings.
+- `Sources/Map/VehicleAnnotationView.swift`: followed vehicle now has a ring,
+  label and badge distinct from the rider's marker; accessible label names it.
+  No findings.
+- `Sources/App/MapScreen.swift` / `Sources/Features/AppModel.swift`: location
+  is retained on the model rather than in the map view; the searching pill
+  appears only while a retained position stands in for a missing fix; Recenter
+  uses the displayed coordinate. No findings.
+- `UITests/Round8UITests.swift`: new UI test checks accessibility presence and
+  labels before, during and after a simulated trip, plus real Recenter tap.
+
+### Unverified / limitations (Step 5 scope)
+
+- No physical iPhone or real GPS: heading cone rotation, live accuracy circle
+  size/opacity and real walking camera follow were verified by pure policy
+  tests, source wiring checks and a simulator debug-status/marker UI test; a
+  real Core Location course and moving GPS trace were not observed on device.
+- The “briefly missing fix” searching state is produced by setting
+  `userCoordinate` to `nil` in the unit test and by the model's retention
+  logic; the simulator/UI test did not make Core Location naturally drop a fix
+  for a few seconds, so the searching pill/badge was verified in unit tests
+  rather than a live UI run.
+- Pan-to-disable-follow relies on MapKit's internal gesture recognizers being
+  active during `regionWillChangeAnimated`; this path is covered by pure
+  `MapFollowPolicy` tests and source wiring but was not automatically panned
+  in the UI test.

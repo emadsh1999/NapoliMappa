@@ -173,6 +173,26 @@ struct MapScreen: View {
 
     @ViewBuilder
     private var locationBanner: some View {
+        if model.isSearchingForUserLocation {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.mini)
+                Text("Searching for location…")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .glassBackground(Capsule())
+            .glassSurfaceID("banner-searching-location", in: glassNamespace)
+            .accessibilityIdentifier("banner-searching-location")
+        } else {
+            locationStateBanner
+        }
+    }
+
+    @ViewBuilder
+    private var locationStateBanner: some View {
         switch model.locationState {
         case .denied:
             HStack(spacing: 8) {
@@ -290,12 +310,13 @@ private struct MapHeaderControls: View {
             Button {
                 model.recenterOnUser()
             } label: {
-                mapControlIcon(model.hasLocationFix ? "location.fill" : "location")
+                mapControlIcon(model.displayedUserCoordinate != nil ? "location.fill" : "location")
                     .glassSurfaceID("map-location", in: namespace)
             }
             .buttonStyle(.plain)
-            .disabled(model.userCoordinate == nil)
-            .accessibilityLabel("Center on my location")
+            .disabled(model.displayedUserCoordinate == nil)
+            .accessibilityLabel("Recenter on my location")
+            .accessibilityIdentifier("map-recenter-user")
 
             Button {
                 model.openSettings()

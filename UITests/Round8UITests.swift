@@ -233,6 +233,78 @@ final class Round8UITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [goneExpectation], timeout: 10), .completed)
     }
 
+    // MARK: - User marker across a trip
+
+    func testUserMarkerStaysVisibleBeforeDuringAndAfterSimulatedTrip() {
+        let app = XCUIApplication()
+        app.launchEnvironment["SKIP_LOCATION"] = "1"
+        app.launchEnvironment["DEMO_UI_STATUS"] = "1"
+        app.launchEnvironment["DEMO_TIME"] = "12:00"
+        app.launchEnvironment["DEMO_DIRECTIONS"] = "Garibaldi"
+        app.launchEnvironment["DEMO_RESET_MAP_CONTROLS"] = "1"
+        app.launchEnvironment["DEMO_RESET_SAVED_PLACES"] = "1"
+        app.launchEnvironment["DEMO_RESET_RECENTS"] = "1"
+        app.launch()
+
+        let status = statusElement(in: app)
+        XCTAssertTrue(status.waitForExistence(timeout: 20), "map status should be exposed")
+        let marker = app.descendants(matching: .any)["map-user-marker"].firstMatch
+
+        // Before the trip: the person marker is drawn at the user's position.
+        let before = waitForStatus(status) { text in
+            text.contains(" marker=visible") && text.contains(" follow=off")
+        }
+        XCTAssertNotNil(userStatus(in: before), "user coordinate should be published before the trip")
+        XCTAssertTrue(marker.waitForExistence(timeout: 10), "user marker should be present before the trip")
+        XCTAssertEqual(marker.label, "Your location")
+        attachScreenshot(of: app, named: "user-marker-before-trip")
+
+        // Start a trip; the marker must remain visible (never hidden while
+        // riding) and the camera should follow the user.
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'route-option-'"))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 25), "transit route options should load")
+        rows.firstMatch.tap()
+        let startTrip = app.buttons["route-start-trip"].firstMatch
+        XCTAssertTrue(startTrip.waitForExistence(timeout: 15), "the selected route should offer Start trip")
+        startTrip.tap()
+
+        let during = waitForStatus(status) { text in
+            text.contains(" marker=visible") && text.contains(" follow=user")
+        }
+        XCTAssertNotNil(userStatus(in: during), "user coordinate should stay published during the trip")
+        XCTAssertTrue(marker.waitForExistence(timeout: 10), "user marker must stay present during the trip")
+        XCTAssertEqual(marker.label, "Your location, following trip")
+        XCTAssertFalse(marker.label.contains("hidden"), "the marker must never report hidden while riding")
+        attachScreenshot(of: app, named: "user-marker-during-trip")
+
+        // The Recenter control is present and active during the trip. Tapping
+        // it requests a new camera follow without hiding the marker.
+        let recenter = app.buttons["map-recenter-user"].firstMatch
+        XCTAssertTrue(recenter.waitForExistence(timeout: 5), "Recenter should be available during the trip")
+        XCTAssertTrue(recenter.isEnabled, "Recenter should work while following the user")
+        recenter.tap()
+        let afterRecenter = waitForStatus(status) { text in
+            text.contains(" marker=visible") && text.contains(" follow=user")
+        }
+        XCTAssertNotNil(userStatus(in: afterRecenter))
+
+        // End the trip: the marker stays visible and follow turns off.
+        let end = app.buttons["trip-nav-end"].firstMatch
+        XCTAssertTrue(end.waitForExistence(timeout: 5))
+        end.tap()
+        let endAnyway = app.buttons["End anyway"].firstMatch
+        XCTAssertTrue(endAnyway.waitForExistence(timeout: 5))
+        endAnyway.tap()
+
+        let after = waitForStatus(status, timeout: 15) { text in
+            text.contains(" marker=visible") && text.contains(" follow=off")
+        }
+        XCTAssertNotNil(userStatus(in: after), "user coordinate should stay published after the trip")
+        XCTAssertTrue(marker.waitForExistence(timeout: 10), "user marker should remain after the trip")
+        XCTAssertEqual(marker.label, "Your location")
+        attachScreenshot(of: app, named: "user-marker-after-trip")
+    }
+
     // MARK: - Foreground simulated walk
 
     func testOpenPlaceCardReceivesSimulatedForegroundWalk() {

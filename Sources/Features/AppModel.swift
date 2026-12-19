@@ -75,9 +75,44 @@ final class AppModel {
         TransitFreshness(generated: store.generated, serviceEnd: store.serviceEnd)
     }
 
-    var userCoordinate: CLLocationCoordinate2D?
+    /// Latest accepted location fix. Setting it also remembers the position so
+    /// the marker can stay on the last known spot if a fix briefly disappears.
+    var userCoordinate: CLLocationCoordinate2D? {
+        get { rawUserCoordinate }
+        set {
+            rawUserCoordinate = newValue
+            if let newValue {
+                retainedUserCoordinate = newValue
+            }
+        }
+    }
+    private var rawUserCoordinate: CLLocationCoordinate2D?
+    /// Last position the app actually knows, retained while `userCoordinate`
+    /// is briefly nil (for example between updates).
+    private(set) var retainedUserCoordinate: CLLocationCoordinate2D?
+    /// Latest fix metrics used by the marker's accuracy circle and heading cone.
+    private(set) var userHorizontalAccuracy: CLLocationDistance?
+    private(set) var userCourse: CLLocationDirection?
     var locationState: LocationState = .idle
     var recenterToken = 0
+
+    /// Coordinate the person marker should draw: the live fix when present,
+    /// otherwise the retained last known position.
+    var displayedUserCoordinate: CLLocationCoordinate2D? {
+        UserLocationPresentation.displayedCoordinate(
+            fix: userCoordinate,
+            lastKnown: retainedUserCoordinate
+        )
+    }
+
+    /// True while the retained position is shown and the app is waiting for a
+    /// fresh fix again.
+    var isSearchingForUserLocation: Bool {
+        UserLocationPresentation.isSearching(
+            fix: userCoordinate,
+            lastKnown: retainedUserCoordinate
+        )
+    }
 
     var selectedRouteIndex: Int?
     var selectedDirectionID: String?
@@ -312,6 +347,7 @@ final class AppModel {
         if ProcessInfo.processInfo.environment["SKIP_LOCATION"] == "1" {
             // Debug/testing fallback: stand near Piazza Dante.
             userCoordinate = CLLocationCoordinate2D(latitude: 40.8437, longitude: 14.2527)
+            userHorizontalAccuracy = 35
             locationState = .demo
         } else {
             locationState = .requesting
@@ -339,8 +375,10 @@ final class AppModel {
     }
 
     func recenterOnUser() {
-        guard userCoordinate != nil else { return }
-        locationProvider.refreshIdleLocation()
+        guard displayedUserCoordinate != nil else { return }
+        if userCoordinate != nil {
+            locationProvider.refreshIdleLocation()
+        }
         recenterToken &+= 1
     }
 
@@ -387,6 +425,8 @@ final class AppModel {
     /// in the foreground. Nothing here starts background location.
     private func locationDidChange(_ location: CLLocation) {
         userCoordinate = location.coordinate
+        userHorizontalAccuracy = location.horizontalAccuracy
+        userCourse = UserLocationPresentation.heading(from: location.course)
         locationState = .live
         if SharedLocationStore.record(location) {
             WidgetCenter.shared.reloadTimelines(ofKind: SharedLocationStore.widgetKind)
@@ -2614,6 +2654,7 @@ final class AppModel {
         if let origin = store.stop(at: originIndex) {
             selectedStopIndex = originIndex
             userCoordinate = origin.coordinate
+            userHorizontalAccuracy = 35
         }
         if let destinationStop = store.stop(at: destinationIndex) {
             trackedDestinationIndex = destinationIndex
@@ -2742,6 +2783,7 @@ final class AppModel {
                let latitude = Double(parts[0]),
                let longitude = Double(parts[1]) {
                 userCoordinate = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+                userHorizontalAccuracy = 35
                 locationState = .demo
             }
         }

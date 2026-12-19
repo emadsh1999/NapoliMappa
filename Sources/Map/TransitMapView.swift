@@ -33,6 +33,9 @@ struct TransitMapView: UIViewRepresentable {
         private weak var personView: PersonAnnotationView?
         private var personTired = false
         private var personRiding = false
+        private var personSearching = false
+        private var personHeading: CLLocationDirection?
+        private var userAccuracyOverlay: MKCircle?
 
         private var stopAnnotation: StopAnnotation?
         private var destinationAnnotation: StopAnnotation?
@@ -84,6 +87,10 @@ struct TransitMapView: UIViewRepresentable {
         private var baseRailLinesVisible = false
         private var lastFollowCoordinate: CLLocationCoordinate2D?
         private var lastFollowAt: Date?
+        /// Follow mode during a followed trip: on when the trip starts, off
+        /// when the rider pans/pinches the map, back on with Recenter.
+        private var followsUserDuringTrip = false
+        private var wasRiding = false
 
         private var compassButton: MKCompassButton?
         private var lastIs3D: Bool?
@@ -191,24 +198,47 @@ struct TransitMapView: UIViewRepresentable {
                 }
             }
 
-            if model.isRiding,
-               let focusVehicleID,
-               let annotation = vehicleAnnotations[focusVehicleID] {
-                follow(annotation.coordinate)
+            let recenterRequested = model.recenterToken != lastRecenterToken
+            if recenterRequested {
+                lastRecenterToken = model.recenterToken
+                lastFollowCoordinate = nil
+                lastFollowAt = nil
+                didCenterOnUser = true
+                if let user = model.displayedUserCoordinate {
+                    center(on: user, distance: 2_500, animated: true)
+                }
+            }
+
+            followsUserDuringTrip = MapFollowPolicy.followsUserDuringTrip(
+                isRiding: model.isRiding,
+                wasRiding: wasRiding,
+                recenterRequested: recenterRequested,
+                followsUser: followsUserDuringTrip,
+                userIsInteracting: isUserInteractingWithMap()
+            )
+            if model.isRiding, !wasRiding {
+                // Starting a trip always resumes following the rider's
+                // location, regardless of where the camera was before.
+                lastFollowCoordinate = nil
+                lastFollowAt = nil
+            }
+            wasRiding = model.isRiding
+
+            if model.isRiding {
+                if followsUserDuringTrip, let user = model.displayedUserCoordinate {
+                    // The camera follows the rider (not the vehicle) while a
+                    // trip is active; Recenter re-enables it after panning.
+                    follow(user)
+                }
             } else {
                 lastFollowCoordinate = nil
                 lastFollowAt = nil
-                if model.recenterToken != lastRecenterToken {
-                    lastRecenterToken = model.recenterToken
-                    if let user = model.userCoordinate {
-                        didCenterOnUser = true
-                        center(on: user, distance: 2_500, animated: true)
-                    }
-                } else if let user = model.userCoordinate,
-                          !didCenterOnUser,
-                          model.selectedDirection == nil,
-                          model.directionsOverlay == nil,
-                          model.pinnedPlace == nil {
+                if !recenterRequested,
+                   let user = model.displayedUserCoordinate,
+                   !didCenterOnUser,
+                   model.selectedDirection == nil,
+                   model.directionsOverlay == nil,
+                   model.pinnedPlace == nil {
                     didCenterOnUser = true
                     center(on: user, distance: 2_500, animated: true)
                 }
@@ -219,8 +249,8 @@ struct TransitMapView: UIViewRepresentable {
         private func publishStatus() {
             guard let onStatusChange else { return }
             let camera = mapView.camera
-            let user = self.model?.userCoordinate
-            let status = String(
+            let user = self.model?.displayedUserCoordinate
+            let base = String(
                 format: "center=%.5f,%.5f heading=%.1f pitch=%.1f span=%.4f stations=%d busStops=%d labels=%d user=%.5f,%.5f walk=%d",
                 camera.centerCoordinate.latitude,
                 camera.centerCoordinate.longitude,
@@ -234,6 +264,9 @@ struct TransitMapView: UIViewRepresentable {
                 user?.longitude ?? 0,
                 self.model?.searchedPlaceDistanceMeters ?? -1
             )
+            let status = base
+                + " marker=\(markerStatus)"
+                + " follow=\(followsUserDuringTrip ? "user" : "off")"
             guard status != lastPublishedStatus else { return }
             lastPublishedStatus = status
             // Called from updateUIView as well as delegate callbacks; hop to
@@ -757,13 +790,19 @@ struct TransitMapView: UIViewRepresentable {
         private func updatePerson(_ model: AppModel) {
             personTired = model.avatarTired
             personRiding = model.isRiding
+            personSearching = model.isSearchingForUserLocation
+            personHeading = UserLocationPresentation.heading(from: model.userCourse)
 
-            guard let coordinate = model.userCoordinate else {
+            // Keep drawing the retained last known position while
+            // `userCoordinate` is briefly nil, and only remove the marker when
+            // there has never been a position.
+            guard let coordinate = model.displayedUserCoordinate else {
                 if let personAnnotation {
                     mapView.removeAnnotation(personAnnotation)
                 }
                 personAnnotation = nil
                 personView = nil
+                updateAccuracyCircle(center: nil, radius: nil)
                 return
             }
 
@@ -777,7 +816,61 @@ struct TransitMapView: UIViewRepresentable {
 
             personView?.setTired(model.avatarTired)
             personView?.setRiding(model.isRiding)
-            personView?.isHidden = model.isRiding
+            personView?.setSearching(personSearching)
+            personView?.setHeading(personHeading)
+            // The rider's avatar is never hidden, including while riding.
+            personView?.isHidden = false
+            updateAccuracyCircle(
+                center: coordinate,
+                radius: UserLocationPresentation.accuracyRadius(model.userHorizontalAccuracy)
+            )
+        }
+
+        private var markerStatus: String {
+            guard model?.displayedUserCoordinate != nil else { return "none" }
+            guard let personView else { return "pending" }
+            if personView.isHidden { return "hidden" }
+            return personSearching ? "searching" : "visible"
+        }
+
+        /// Draws the latest horizontal accuracy around the avatar, keeping the
+        /// circle beneath route overlays and labels.
+        private func updateAccuracyCircle(
+            center: CLLocationCoordinate2D?,
+            radius: CLLocationDistance?
+        ) {
+            guard let center, let radius else {
+                if let existing = userAccuracyOverlay {
+                    mapView.removeOverlay(existing)
+                    userAccuracyOverlay = nil
+                }
+                return
+            }
+            if let existing = userAccuracyOverlay {
+                let moved = CLLocation(latitude: existing.coordinate.latitude, longitude: existing.coordinate.longitude)
+                    .distance(from: CLLocation(latitude: center.latitude, longitude: center.longitude))
+                if moved < 1, abs(existing.radius - radius) < 0.5 {
+                    return
+                }
+                mapView.removeOverlay(existing)
+            }
+            let circle = MKCircle(center: center, radius: radius)
+            userAccuracyOverlay = circle
+            mapView.insertOverlay(circle, at: 0, level: .aboveRoads)
+        }
+
+        /// True while a pan/pinch/rotate gesture is driving the map. MapKit
+        /// attaches its recognizers to internal subviews, so walk the tree.
+        private func isUserInteractingWithMap() -> Bool {
+            func hasActiveGesture(in view: UIView) -> Bool {
+                if view.gestureRecognizers?.contains(where: {
+                    $0.state == .began || $0.state == .changed
+                }) == true {
+                    return true
+                }
+                return view.subviews.contains(where: hasActiveGesture)
+            }
+            return hasActiveGesture(in: mapView)
         }
 
         private func updateStop(_ stop: Stop?) {
@@ -973,9 +1066,13 @@ struct TransitMapView: UIViewRepresentable {
         }
 
         private func refreshVehicleHighlight() {
+            let followedID = UserLocationPresentation.followedVehicleID(
+                focusVehicleID: focusVehicleID,
+                isRiding: isRiding
+            )
             for (id, annotation) in vehicleAnnotations {
                 let view = mapView.view(for: annotation) as? VehicleAnnotationView
-                view?.setHighlightedAsRider(isRiding && id == focusVehicleID)
+                view?.setHighlightedAsRider(id == followedID)
             }
         }
 
@@ -1008,6 +1105,16 @@ struct TransitMapView: UIViewRepresentable {
         }
 
         // MARK: - Map interaction
+
+        func mapView(_ mapView: MKMapView, regionWillChangeAnimated animated: Bool) {
+            guard followsUserDuringTrip, isUserInteractingWithMap() else { return }
+            followsUserDuringTrip = false
+            publishStatus()
+        }
+
+        func mapView(_ mapView: MKMapView, didAdd views: [MKAnnotationView]) {
+            publishStatus()
+        }
 
         func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) {
             // Panning and pinch-zoom fire this on every frame. While a diff is
@@ -1074,9 +1181,13 @@ struct TransitMapView: UIViewRepresentable {
                 view.annotation = person
                 view.setTired(personTired)
                 view.setRiding(personRiding)
-                view.isHidden = personRiding
+                view.setSearching(personSearching)
+                view.setHeading(personHeading)
+                view.isHidden = false
                 view.displayPriority = .required
-                view.zPriority = .max
+                // Annotations draw above route overlays; labels use
+                // .defaultSelected so they sit above the person marker.
+                view.zPriority = .defaultUnselected
                 personView = view
                 return view
             }
@@ -1125,6 +1236,8 @@ struct TransitMapView: UIViewRepresentable {
                     ?? StopLabelView(annotation: label, reuseIdentifier: StopLabelView.reuseIdentifier)
                 view.annotation = label
                 view.configure(text: label.text, isKey: label.isKey)
+                // Stop labels stay above the person marker and vehicle icons.
+                view.zPriority = .defaultSelected
                 return view
             }
 
@@ -1140,13 +1253,18 @@ struct TransitMapView: UIViewRepresentable {
                 let view = (mapView.dequeueReusableAnnotationView(withIdentifier: VehicleAnnotationView.reuseIdentifier) as? VehicleAnnotationView)
                     ?? VehicleAnnotationView(annotation: vehicle, reuseIdentifier: VehicleAnnotationView.reuseIdentifier)
                 view.annotation = vehicle
+                let followedID = UserLocationPresentation.followedVehicleID(
+                    focusVehicleID: focusVehicleID,
+                    isRiding: isRiding
+                )
                 view.configure(
                     mode: vehicle.mode,
                     routeShortName: vehicle.routeShortName,
                     isRealtime: vehicle.isRealtime,
                     color: vehicle.color
                 )
-                view.setHighlightedAsRider(isRiding && vehicle.vehicleID == focusVehicleID)
+                view.setHighlightedAsRider(vehicle.vehicleID == followedID)
+                view.accessibilityIdentifier = "map-vehicle-\(vehicle.vehicleID)"
                 view.displayPriority = .required
                 view.zPriority = .defaultUnselected
                 return view
@@ -1156,6 +1274,16 @@ struct TransitMapView: UIViewRepresentable {
         }
 
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
+            if let circle = overlay as? MKCircle {
+                let renderer = MKCircleRenderer(circle: circle)
+                let accent = personRiding
+                    ? UIColor.systemGreen
+                    : (personSearching ? UIColor.systemGray : UIColor.systemBlue)
+                renderer.fillColor = accent.withAlphaComponent(0.12)
+                renderer.strokeColor = accent.withAlphaComponent(0.36)
+                renderer.lineWidth = 1
+                return renderer
+            }
             if let polyline = overlay as? MKPolyline {
                 if let baseColor = baseRailColors[ObjectIdentifier(polyline)] {
                     // Faint rail-like base lines, drawn under journey overlays.

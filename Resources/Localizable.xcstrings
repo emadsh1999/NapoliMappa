@@ -2820,6 +2820,86 @@
           }
         }
       }
+    },
+    "Your location": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tua posizione"
+          }
+        }
+      }
+    },
+    "Your location, searching for location": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tua posizione, ricerca della posizione in corso"
+          }
+        }
+      }
+    },
+    "Your location, following trip": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tua posizione, viaggio in corso"
+          }
+        }
+      }
+    },
+    "Your location, following trip, searching for location": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tua posizione, viaggio in corso, ricerca della posizione in corso"
+          }
+        }
+      }
+    },
+    "Recenter on my location": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ricentra sulla mia posizione"
+          }
+        }
+      }
+    },
+    "Searching for location…": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ricerca della posizione in corso…"
+          }
+        }
+      }
+    },
+    "Vehicle %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Veicolo %@"
+          }
+        }
+      }
+    },
+    "Followed vehicle %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Veicolo seguito %@"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
