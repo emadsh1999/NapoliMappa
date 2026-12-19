@@ -1,6 +1,6 @@
 # HowToGo privacy
 
-_Last updated: 18 December 2026_
+_Last updated: 19 December 2026_
 
 HowToGo works on your iPhone. There is no account, no advertising, no tracking across apps or websites, and no third-party analytics SDK. This document describes every kind of data the app handles and what, if anything, leaves the device.
 
@@ -37,7 +37,7 @@ Learning can only move at most one option (the top suggestion) to the top of the
 
 - Trip reminders are **local notifications** scheduled on the iPhone. There is no push notification server.
 - Lock Screen/Dynamic Island Live Activities are started and updated locally by the app with ActivityKit (`pushType: nil`, local `Activity.update`). There is no push server and no Live Activity push token.
-- Home Screen/Lock Screen widgets read saved places and the last known map position from the app's on-device App Group. They do not perform network requests themselves and do not read location.
+- Home Screen/Lock Screen widgets read saved places and the last known map position from the app's on-device App Group. The saved-places widget uses `MKMapSnapshotter` to render a static map image; this requests map tiles from Apple as a system service, subject to Apple's privacy policy. Widgets do not perform their own network requests and do not read live location.
 - Reminders, Live Activities and widgets only contain trip/place information (line, stop names, times, saved place names) and stay on the device.
 
 ## What leaves your iPhone
@@ -52,9 +52,9 @@ The app sends requests to **BusOne Proxy** for live ANM bus positions and trip u
 Headers on both requests:
 
 - `Accept: application/json`
-- `X-BusOne-Client: HowToGo/0.4 (personal iOS app; github.com/emadsh1999/NapoliMappa)`
+- `X-BusOne-Client: HowToGo/0.2.0 (2; personal iOS app; github.com/emadsh1999/NapoliMappa)`
 - `X-BusOne-Use: personal`
-- `User-Agent: HowToGo/0.4 (personal iOS app; github.com/emadsh1999/NapoliMappa)`
+- `User-Agent: HowToGo/0.2.0 (2; personal iOS app; github.com/emadsh1999/NapoliMappa)`
 
 The requests have no query parameters and no body. **No location, destination, stop, route query, account identifier, advertising identifier or device identifier is sent.** As with any HTTPS request, BusOne's server can see the IP address and request time, and its own privacy practices apply. The session is ephemeral (no persistent cookies or shared cache).
 
@@ -66,7 +66,7 @@ Place search suggestions (`MKLocalSearchCompleter`), resolving a non-transit pla
 
 ### Nothing else
 
-There are no other network clients in the app, widget extension or Watch app. There is no analytics, crash-reporting, ads or tracking SDK, no account system and no data broker sharing.
+Apart from Apple's MapKit services described above (including the widget's `MKMapSnapshotter` map-tile request), there are no other network clients in the app, widget extension or Watch app. There is no analytics, crash-reporting, ads or tracking SDK, no account system and no data broker sharing.
 
 ## App Store Connect — App Privacy questionnaire answers
 

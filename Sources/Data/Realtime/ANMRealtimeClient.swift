@@ -37,9 +37,13 @@ struct ANMRealtimeSnapshot: Sendable {
 /// BusOne is free for personal and non-profit use and asks clients to identify
 /// themselves. For a public App Store release, contact BusOne for permission.
 final class ANMRealtimeClient: Sendable {
-    /// BusOne asks clients to identify themselves. Edit this single constant
-    /// when the contact address or repository changes.
-    static let clientIdentifier = "HowToGo/0.4 (personal iOS app; github.com/emadsh1999/NapoliMappa)"
+    /// BusOne asks clients to identify themselves. The version is read from the
+    /// app's Info.plist so it stays in sync with the real release version.
+    static let clientIdentifier: String = {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0"
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
+        return "HowToGo/\(version) (\(build); personal iOS app; github.com/emadsh1999/NapoliMappa)"
+    }()
 
     private let vehiclesURL = URL(string: "https://proxy.busone.app/anm/gtfs-rt/vehicle-positions.json")
     private let tripsURL = URL(string: "https://proxy.busone.app/anm/gtfs-rt/trip-updates.json")
