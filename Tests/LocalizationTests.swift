@@ -102,6 +102,36 @@ struct LocalizationTests {
         #expect(String(format: format, 7, "PISACANE") == "Cammina 7 min fino a PISACANE")
     }
 
+    @Test("Round 8 widget and Lock Screen strings are localised in Italian")
+    func widgetStringsLocalised() throws {
+        let italian = try italianBundle()
+        let expectations = [
+            "Saved places": "Luoghi salvati",
+            "Next departures": "Prossime partenze",
+            "Current trip": "Viaggio in corso",
+            "Next departure": "Prossima partenza",
+            "Open HowToGo once to set up": "Apri HowToGo una volta per configurare",
+            "Your widgets will show saved places, departures and trips from here.": "Da qui i widget mostreranno luoghi salvati, partenze e viaggi.",
+            "No favourite stop yet": "Nessuna fermata preferita",
+            "No trip running": "Nessun viaggio in corso",
+            "Open HowToGo to choose a destination": "Apri HowToGo per scegliere una destinazione",
+            "No location yet": "Ancora nessuna posizione",
+            "Due": "Ora",
+            "1 stop": "1 fermata",
+            "%lld stops": "%lld fermate"
+        ]
+        for (key, expected) in expectations {
+            #expect(
+                italian.localizedString(forKey: key, value: nil, table: nil) == expected,
+                "Italian translation missing for \(key)"
+            )
+        }
+        let updated = italian.localizedString(forKey: "Updated %@", value: nil, table: nil)
+        #expect(String(format: updated, "12:34") == "Aggiornato alle 12:34")
+        let minutes = italian.localizedString(forKey: "%lld min", value: nil, table: nil)
+        #expect(String(format: minutes, 5) == "5 min")
+    }
+
     @Test("Saved-place removal titles format correctly in Italian")
     func removalTitleFormatting() throws {
         let italian = try italianBundle()

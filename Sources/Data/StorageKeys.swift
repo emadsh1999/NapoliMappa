@@ -17,6 +17,10 @@ enum StorageKey {
     /// Timestamp (reference date) written by the Live Activity "End trip"
     /// intent and consumed by `AppModel` on its next refresh.
     static let tripEndRequestedAt = "trip_end_requested_at_v1"
+    /// Versioned snapshot written by the app for Home Screen and Lock Screen
+    /// widgets: saved places, next departures at the favourite stop and the
+    /// current trip. Read only by the widget extension.
+    static let widgetPayload = "widget_payload_v1"
 }
 
 enum StorageGroup {

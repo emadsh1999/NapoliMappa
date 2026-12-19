@@ -1,101 +1,23 @@
 @preconcurrency import WidgetKit
 import SwiftUI
-import MapKit
 import UIKit
 
 @main
 struct HowToGoWidgets: WidgetBundle {
+    init() {
+        AppGroupSupport.logContainer(context: "widget")
+    }
+
     var body: some Widget {
         HowToGoWidget()
+        NextDeparturesWidget()
+        TripWidget()
+        LockScreenAccessoryWidget()
         TripLiveActivityWidget()
     }
 }
 
-struct HowToGoEntry: TimelineEntry {
-    let date: Date
-    let lastKnown: SharedLocation?
-    let places: [SavedPlace]
-    let nearestPlace: SavedPlace?
-    let snapshot: UIImage?
-}
-
-struct HowToGoProvider: TimelineProvider {
-    func placeholder(in context: Context) -> HowToGoEntry {
-        HowToGoEntry(
-            date: Date(),
-            lastKnown: nil,
-            places: [],
-            nearestPlace: nil,
-            snapshot: nil
-        )
-    }
-
-    func getSnapshot(in context: Context, completion: @escaping (HowToGoEntry) -> Void) {
-        nonisolated(unsafe) let completion = completion
-        let family = context.family
-        Task {
-            completion(await makeEntry(family: family))
-        }
-    }
-
-    func getTimeline(in context: Context, completion: @escaping (Timeline<HowToGoEntry>) -> Void) {
-        nonisolated(unsafe) let completion = completion
-        let family = context.family
-        Task {
-            let now = Date()
-            let entry = await makeEntry(family: family, now: now)
-            // Inside the requested 15–30 minute window, and slow enough that
-            // a widget does not hammer MapKit.
-            let minutes = SharedLocationStore.timelineMinutes
-            let next = Calendar.current.date(byAdding: .minute, value: minutes, to: now)
-                ?? now.addingTimeInterval(TimeInterval(minutes * 60))
-            completion(Timeline(entries: [entry], policy: .after(next)))
-        }
-    }
-
-    private func makeEntry(family: WidgetFamily, now: Date = Date()) async -> HowToGoEntry {
-        let places = SavedPlaceStorage.load()
-        let lastKnown = SharedLocationStore.lastKnown()
-        let nearest = SavedPlaceSelection.nearest(to: lastKnown?.coordinate, in: places)
-        let center = lastKnown?.coordinate
-            ?? nearest?.coordinate
-            ?? places.first?.coordinate
-            ?? CLLocationCoordinate2D(latitude: 40.8518, longitude: 14.2681)
-        let size = family == .systemSmall
-            ? CGSize(width: 360, height: 360)
-            : CGSize(width: 720, height: 320)
-        let snapshot = await WidgetMapSnapshot.image(centeredOn: center, size: size)
-        return HowToGoEntry(
-            date: now,
-            lastKnown: lastKnown,
-            places: places,
-            nearestPlace: nearest,
-            snapshot: snapshot
-        )
-    }
-
-}
-
-enum WidgetMapSnapshot {
-    static func image(centeredOn center: CLLocationCoordinate2D, size: CGSize) async -> UIImage? {
-        let options = MKMapSnapshotter.Options()
-        options.region = MKCoordinateRegion(
-            center: center,
-            latitudinalMeters: 2_600,
-            longitudinalMeters: 2_600
-        )
-        options.size = size
-        options.mapType = .mutedStandard
-        options.showsBuildings = false
-        options.pointOfInterestFilter = .excludingAll
-        let snapshotter = MKMapSnapshotter(options: options)
-        return await withCheckedContinuation { continuation in
-            snapshotter.start(with: DispatchQueue.global(qos: .utility)) { snapshot, _ in
-                continuation.resume(returning: snapshot?.image)
-            }
-        }
-    }
-}
+// MARK: - Saved places widget (small + medium)
 
 struct HowToGoWidgetEntryView: View {
     @Environment(\.widgetFamily) private var family
@@ -103,12 +25,16 @@ struct HowToGoWidgetEntryView: View {
 
     var body: some View {
         Group {
-            if family == .systemSmall {
+            if entry.setupRequired {
+                SetupRequiredWidgetView()
+                    .padding(4)
+            } else if family == .systemSmall {
                 smallView
             } else {
                 mediumView
             }
         }
+        .redacted(reason: entry.isPlaceholder ? .placeholder : [])
         .containerBackground(for: .widget) {
             Color(.systemBackground)
         }
@@ -118,7 +44,7 @@ struct HowToGoWidgetEntryView: View {
 
     private var smallView: some View {
         ZStack(alignment: .bottomLeading) {
-            mapBackground(cornerRadius: 0)
+            mapBackground
 
             LinearGradient(
                 colors: [.clear, .black.opacity(0.72)],
@@ -131,7 +57,8 @@ struct HowToGoWidgetEntryView: View {
                     HStack(spacing: 4) {
                         Image(systemName: "bookmark.fill")
                             .font(.caption2)
-                        Text(entry.nearestPlace == nil ? "SAVED PLACE" : "NEAREST SAVED")
+                        Text(entry.nearestPlace == nil ? "Saved place" : "Nearest saved")
+                            .textCase(.uppercase)
                             .font(.caption2.weight(.bold))
                     }
                     .foregroundStyle(.white.opacity(0.85))
@@ -162,14 +89,14 @@ struct HowToGoWidgetEntryView: View {
         if let place = entry.nearestPlace ?? entry.places.first {
             return SavedPlaceLink.url(for: place.id)
         }
-        return URL(string: "howtogo://route")
+        return appRouteURL
     }
 
     // MARK: Medium: map + up to three saved-place buttons
 
     private var mediumView: some View {
         ZStack {
-            mapBackground(cornerRadius: 0)
+            mapBackground
 
             LinearGradient(
                 colors: [.black.opacity(0.55), .clear, .black.opacity(0.62)],
@@ -200,7 +127,7 @@ struct HowToGoWidgetEntryView: View {
                 } else {
                     HStack(spacing: 7) {
                         ForEach(entry.places.prefix(3)) { place in
-                            Link(destination: SavedPlaceLink.url(for: place.id) ?? appURL) {
+                            Link(destination: SavedPlaceLink.url(for: place.id) ?? appRouteURL) {
                                 HStack(spacing: 4) {
                                     Image(systemName: "bookmark.fill")
                                         .font(.caption2)
@@ -220,23 +147,18 @@ struct HowToGoWidgetEntryView: View {
             }
             .padding(12)
         }
-        .widgetURL(appURL)
-    }
-
-    private var appURL: URL {
-        URL(string: "howtogo://route") ?? URL(fileURLWithPath: "/")
+        .widgetURL(appRouteURL)
     }
 
     private var updatedText: String {
-        guard let lastKnown = entry.lastKnown else { return "No location yet" }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "HH:mm"
-        return "Updated \(formatter.string(from: lastKnown.updatedAt))"
+        guard let lastKnown = entry.lastKnownLocation else {
+            return String(localized: "No location yet")
+        }
+        return String(format: String(localized: "Updated %@"), widgetTimeText(lastKnown.updatedAt))
     }
 
     @ViewBuilder
-    private func mapBackground(cornerRadius: CGFloat) -> some View {
+    private var mapBackground: some View {
         if let snapshot = entry.snapshot {
             Image(uiImage: snapshot)
                 .resizable()
@@ -254,11 +176,14 @@ struct HowToGoWidgetEntryView: View {
 
 struct HowToGoWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: SharedLocationStore.widgetKind, provider: HowToGoProvider()) { entry in
+        StaticConfiguration(
+            kind: HowToGoWidgetKind.savedPlaces.rawValue,
+            provider: HowToGoProvider(kind: .savedPlaces)
+        ) { entry in
             HowToGoWidgetEntryView(entry: entry)
         }
-        .configurationDisplayName("HowToGo")
-        .description("Your last-known location and saved places, without calling the live bus feed.")
+        .configurationDisplayName("Saved places")
+        .description("Your saved places and nearest stop, without calling the live bus feed.")
         .supportedFamilies([.systemSmall, .systemMedium])
         // The map is the widget background. iOS 17 applies default content
         // margins unless the widget opts out, which would frame it in a slab

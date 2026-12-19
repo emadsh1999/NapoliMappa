@@ -71,6 +71,8 @@ targets:
       - path: Sources/Models/TripEndRequest.swift
       - path: Sources/Features/TripEndIntent.swift
       - path: Sources/Data/SharedLocationStore.swift
+      - path: Sources/Data/AppGroupSupport.swift
+      - path: Sources/Models/WidgetPayload.swift
       - path: Resources/Localizable.xcstrings
     info:
       path: Support/HowToGoWidgets-Info.plist

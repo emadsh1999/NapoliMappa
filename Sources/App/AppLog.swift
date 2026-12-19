@@ -14,6 +14,7 @@ enum AppLog {
     static let liveActivity = Logger(subsystem: subsystem, category: "liveactivity")
     static let trip = Logger(subsystem: subsystem, category: "trip")
     static let map = Logger(subsystem: subsystem, category: "map")
+    static let widget = Logger(subsystem: subsystem, category: "widget")
 
     /// All Instruments intervals use the `PointsOfInterest` category so the
     /// Points of Interest template shows them directly.

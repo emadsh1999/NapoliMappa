@@ -1058,3 +1058,149 @@ passed after 0.004 seconds.`, `** TEST SUCCEEDED **`).
 - MapKit failure behaviour was verified with a stubbed provider (exactly two
   attempts, then fallback, not cached); no real MapKit outage was simulated on
   device.
+
+## Step 8 — Shared widget payload, Next departures, Trip and Lock Screen widgets
+
+### Applied skills
+`widgets`, `apple-design`, `swiftui-expert` — all loaded before widget implementation. (All three required for this step.)
+
+### Root causes and fixes
+
+**Widgets scope:**
+- **App Group not yet enabled in Apple Developer portal for all App IDs of team `CX3KTQP74T`.** The code uses `group.com.emad.howtogo` (`StorageKey.appGroupID` / `StorageGroup.appGroupID`). Container URL is logged at app launch (`HowToGoApp.init`) and widget process start (`HowToGoWidgets.init`) via `AppGroupSupport.logContainer`. When the shared `widget_payload_v1` is missing the provider logs an error and shows the "Open HowToGo once to set up" placeholder. This is the intended setup state — no crash, no blank widget.
+- **Payload versioning.** A single versioned `WidgetPayload` (`version = 1`, stored under `widget_payload_v1`) holds `savedPlaces`, `lastKnownLocation`, `favouriteStop`, `nextDepartures`, `currentTrip`. `WidgetPayloadStore.load` rejects missing/corrupt/unknown-version data; `save` stamps `currentVersion`; `hasSameContent` ignores timestamps to avoid reload thrash.
+- **Favourite stop selection.** The first saved place whose `stopID` resolves in `TransitStore` becomes the favourite. Next departures are computed app-side from the bundled timetable via `WidgetDeparturePlanner` (cap 3, sorted by departure, dedup line+headsign). No favourite stop → empty state. No active trip → `currentTrip = nil`.
+- **App writes payload via `AppModel.publishWidgetPayload(force:)`** on launch (`force: true`), saved-place changes, significant location move/initial location, endTrip, and after every `refreshLiveActivity` (dedup unless changed). Each write calls `WidgetCenter.shared.reloadAllTimelines()`.
+- **Widget kinds in one `@main HowToGoWidgets: WidgetBundle`:** `HowToGoWidget` (saved places small/medium), `HowToGoNextDepartures` (small/medium), `HowToGoTrip` (small only), `HowToGoLockScreen` (accessoryCircular/Rectangular/Inline), plus the existing `TripLiveActivityWidget()`. Bundle ID `com.EmadShakerTamrin.HowToGo.widgets`, extension point `com.apple.widgetkit-extension`.
+- **Placeholders and snapshots.** `.placeholder` uses sample payload with `.redacted(reason: .placeholder)`. Setup state (`payload == nil`) shows "Open HowToGo once to set up". Gallery/preview and nil-payload snapshots return realistic sample content (never blank). Real `getSnapshot` uses real payload. Saved-places timeline uses MapKit snapshot with gradient fallback.
+- **Deep links.** Small saved place → `howtogo://route?saved=<id>`; medium per-place `Link` + `howtogo://route` fallback; next departures → favourite stop saved link; trip/accessory → `howtogo://trip` (existing `TripActivityLink`). App `handleDeepLink` already supports saved place and `openFollowedTrip` (returns false on cold launch without state — existing behavior).
+- **Italian strings.** Added to `Resources/Localizable.xcstrings`: `Current trip`, `%@ · %@` and 24 other widget keys. New `LocalizationTests.widgetStringsLocalised` covers 14 keys + format strings.
+- **MapKit snapshot archiving fix.** `systemSmall` 360 pt @3x = 1080×1080 px (1,166,400 px²) exceeded WidgetKit's ~1,069,415 px² archiving limit. Changed `WidgetMapSnapshot` to render at 2× scale (720×720 and 1440×640) which stays under the limit while remaining sharp on the 164 pt small and 350 pt medium slots. The `showsBuildings = false` warning is expected on iOS 27 (deprecated); no functional impact.
+
+### Tests and evidence
+
+**Unit tests (`WidgetDataTests.swift` — 13 tests):**
+- `testWidgetPayloadRoundTripsSavedPlacesDeparturesAndTrip` — encode/decode full payload
+- `testWidgetPayloadSaveStampsTheCurrentSchemaVersion` — version stamping
+- `testWidgetPayloadRejectsUnknownVersionsMissingAndCorruptData` — version gating
+- `testWidgetPayloadEmptyHasNoPlacesDeparturesOrTripState` — empty payload
+- `testWidgetPayloadSampleIsPopulatedForPlaceholdersAndSnapshots` — sample state
+- `testWidgetPayloadContentComparisonIgnoresTimestampOnly` — reload dedup
+- `testPublisherPicksTheFirstSavedStopAndListsUpcomingDepartures` — favourite stop + departures from bundled timetable
+- `testPublisherWithoutASavedStopHasNoFavouriteOrDepartures` — empty state
+- `testPublisherMapsAFollowedJourneyToTheTripWidgetState` — current trip mapping
+- `testSavedPlacesAreReadableFromTheSharedStorage` — storage read
+- `testLastKnownLocationUpdatesAndDetectsSignificantMoves` — location updates
+- `testNearestSavedPlaceUsesTheLastKnownLocation` — nearest place selection
+- `testTimelineRefreshStaysInsideTheRequestedWindow` — timeline policy
+
+**Localization test:** `LocalizationTests.widgetStringsLocalised` — 14 keys + format strings.
+
+**UI tests (`Round8UITests` — 6 tests, all passing):**
+- `testDemoOriginFarFromStopsShowsWalkLegWithMinutesAndStationName`
+- `testOpenPlaceCardReceivesSimulatedForegroundWalk`
+- `testSettingsOpensPrivacyScreen`
+- `testStartingATripShowsNavigationCardAndEndingAsksForConfirmation`
+- `testTappingARouteOptionKeepsEveryOptionAndSelection`
+- `testUserMarkerStaysVisibleBeforeDuringAndAfterSimulatedTrip`
+
+**Runtime logs (simulator):**
+- App Group container [app]: `/Users/emad/Library/Developer/CoreSimulator/Devices/D2500FA1-EF95-4868-9585-82FC12DAC0E3/data/Containers/Shared/AppGroup/E9C844CD-CFD0-49C9-B502-989925EFA40C`
+- Widget process: `App Group container [widget]: …/Shared/AppGroup/E9C844CD-CFD0-49C9-B502-989925EFA40C`
+- Payload published: `places=1/2 departures=1 trip=false` (demo seed)
+- Shared plist contains `saved_places_v1` and 714-byte `widget_payload_v1` with Dante/Garibaldi saved places, favourite stop `ANM:6324` Dante, one L1 departure
+- Widget timelines succeed: `HowToGoWidget:systemSmall`, `systemMedium`, `HowToGoNextDepartures:systemSmall`, `systemMedium`, `HowToGoTrip:systemSmall`, `HowToGoLockScreen:accessoryCircular/Rectangular/Inline` — all `Request ended … - success`
+
+**Home Screen widget screenshots (light/dark):**
+- `docs/shot-r8-home-light.png`, `docs/shot-r8-home-dark.png` — main page with small saved-places widget
+- `docs/shot-r8-saved-medium-light.png`, `docs/shot-r8-saved-medium-dark.png` — medium saved-places widget
+- `docs/shot-r8-next-departures-small-light.png`, `docs/shot-r8-next-departures-small-dark.png`
+- `docs/shot-r8-next-departures-medium-light.png`, `docs/shot-r8-next-departures-medium-dark.png`
+- `docs/shot-r8-trip-small-light.png`, `docs/shot-r8-trip-small-dark.png`
+- `docs/shot-r8-lock-accessory-circular-light.png`, `docs/shot-r8-lock-accessory-circular-dark.png`
+- `docs/shot-r8-lock-accessory-rectangular-light.png`, `docs/shot-r8-lock-accessory-rectangular-dark.png`
+- `docs/shot-r8-lock-accessory-inline-light.png`, `docs/shot-r8-lock-accessory-inline-dark.png`
+- Active-trip widget page: `docs/shot-r8-active-trip-page1.png`, `docs/shot-r8-active-trip-page2.png`, `docs/shot-r8-active-trip-page3.png`
+
+All screenshots captured via `xcrun simctl ui booted appearance light|dark` + `xcrun simctl io booted screenshot` on iPhone 18 Pro simulator (iOS 27, device `D2500FA1-EF95-4868-9585-82FC12DAC0E3`).
+
+### Verification — Step 8 (real command output)
+
+`bash /tmp/r8-verify.sh step8`:
+
+```text
+== xcodegen ==
+⚙️  Generating plists...
+⚙️  Generating project...
+⚙️  Writing project...
+Created project at /Users/emad/Desktop/NapoliMappa/HowToGo.xcodeproj
+== lint ==
+lint exit=0
+== test ==
+	 Executed 196 tests, with 0 failures (0 unexpected) in 6.226 (6.266) seconds
+	 Executed 196 tests, with 0 failures (0 unexpected) in 6.226 (6.267) seconds
+✔ Test run with 68 tests in 12 suites passed after 0.911 seconds.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 24.381 (24.384) seconds
+	 Executed 6 tests, with 0 failures (0 unexpected) in 80.376 (80.380) seconds
+	 Executed 6 tests, with 0 failures (0 unexpected) in 90.337 (90.341) seconds
+	 Executed 2 tests, with 0 failures (0 unexpected) in 39.005 (39.006) seconds
+	 Executed 16 tests, with 0 failures (0 unexpected) in 234.098 (234.114) seconds
+	 Executed 16 tests, with 0 failures (0 unexpected) in 234.098 (234.115) seconds
+** TEST SUCCEEDED **
+test exit=0
+== app product version ==
+0.2.0
+2
+false
+== widget build ==
+2026-12-19 15:22:04.810 appintentsmetadataprocessor[93937:2994934] warning: Metadata extraction skipped, no AppIntents.framework dependency found
+** BUILD SUCCEEDED **
+widget exit=0
+== watch build ==
+2026-12-19 15:22:18.897 appintentsmetadataprocessor[94324:2996796] warning: Metadata extraction skipped, no AppIntents.framework dependency found
+** BUILD SUCCEEDED **
+watch exit=0
+SUMMARY step=step8 lint=0 test=0 widget=0 watch=0
+```
+
+### HIG + SwiftUI review (Step 8 changed files)
+
+- `Sources/Models/WidgetPayload.swift`: versioned `Codable` payload (`version = 1`), `WidgetPayloadStore` with version gating, content comparison ignoring timestamps, `.empty` and `.sample(now:)` factories. Pure, testable, no side effects.
+- `Sources/Features/WidgetSync.swift`: `WidgetDeparturePlanner` (pure, synchronous favourite stop + departures from bundled timetable) and `WidgetPayloadPublisher` (builds payload from live state). No widget logic in the app.
+- `Sources/Features/AppModel.swift`: `publishWidgetPayload(force:)` called on launch, saved-place changes, location moves, endTrip, Live Activity refresh — each write calls `WidgetCenter.shared.reloadAllTimelines()` when content actually changed.
+- `WidgetExtension/WidgetSupport.swift`: single `HowToGoEntry` for all widgets, `WidgetEntryFactory` (placeholder/sample/snapshot/timeline), `HowToGoProvider` (TimelineProvider). Placeholders are synchronous; snapshots use real data when available, sample otherwise; timelines return setup state when payload missing.
+- `WidgetExtension/HowToGoWidgets.swift`: `@main` bundle with 5 widgets (4 static + Live Activity). `contentMarginsDisabled()` for full-bleed map background.
+- `WidgetExtension/HowToGoWidgetEntryView.swift` (saved places): small shows map + nearest/first place with deep link; medium shows up to 3 `Link` buttons per place. Gradient fallback when MapKit unavailable.
+- `WidgetExtension/NextDeparturesWidget.swift`: favourite stop header + up to 2/3 departures with `WidgetLineBadge` (contrast-checked ink). Empty states for no favourite stop / no departures.
+- `WidgetExtension/TripWidget.swift`: current trip small widget with line, instruction, progress, arrival countdown; idle when no trip.
+- `WidgetExtension/LockScreenAccessoryWidget.swift`: accessoryCircular/Rectangular/Inline. Priority: trip → next departure → nearest saved place → app icon. SF Symbols, semantic text, single `.widgetAccentable()` group per Apple Design guidelines for tint/vibrant modes.
+- `WidgetExtension/TripLiveActivityWidget.swift`: unchanged; remains in same bundle.
+- `Resources/Localizable.xcstrings`: 26 new Italian keys for widgets/lock screen; format strings use positional specifiers.
+
+All widget views use containerBackground, redacted placeholders, semantic colours, SF Symbols, no hard-coded colours, no forced light/dark. Lock Screen accessories follow Apple's guidance for circular/rectangular/inline families.
+
+### Exact manual Apple Developer / App Store Connect steps (portal-side, not run)
+
+1. Sign in to Apple Developer portal → Certificates, Identifiers & Profiles → Identifiers.
+2. For each App ID of team `CX3KTQP74T` used by this project:
+   - `com.EmadShakerTamrin.HowToGo` (app)
+   - `com.EmadShakerTamrin.HowToGo.widgets` (widget extension)
+   - `com.EmadShakerTamrin.HowToGo.watchkitapp` (watch)
+   Enable **App Groups** capability and add `group.com.emad.howtogo`.
+3. Regenerate all provisioning profiles (Development and Distribution) that include these App IDs so the App Group entitlement is embedded.
+4. In Xcode, select the regenerated profiles for the app, widget, and watch targets (or let Automatic Signing pull them).
+5. Build and run on device to confirm `containerURL(forSecurityApplicationGroupIdentifier: "group.com.emad.howtogo")` returns a valid URL in both app and widget processes.
+6. In App Store Connect, create a new version, upload the build, and verify the App Group appears in the entitlements shown for the build.
+
+These steps have **not been performed** in this round (no portal access). They are documented here for the release engineer.
+
+### Unverified / limitations (Step 8 scope)
+
+- **Apple Developer portal App Group enablement + regenerated profiles** — not performed; documented above as exact manual steps. Marked unverified.
+- **Physical device verification** — simulator only. No real Lock Screen, Dynamic Island, interactive Live Activity, real GPS, real notification delivery, or field ground truth.
+- **WidgetKit timeline reload behaviour under memory pressure / background app refresh cadence** — not stress-tested on device.
+- **App Group plist write timing** — cfprefsd flush lag means the shared plist may not be immediately readable after `WidgetPayloadStore.save`; tests and manual verification terminate the app and wait before reading.
+- **Lock Screen accessory widget rendering in always-on display / low-power mode** — not verified (simulator limitation).
+- **Deep link cold-launch behaviour for `howtogo://trip`** — `openFollowedTrip` returns `false` without state (existing behaviour); not a regression.
+- **Real-time departure data** — widget uses bundled timetable only; no live ANM feed in widget process.
+- **Trip widget during multi-leg journeys with walking segments** — only the current ride leg is surfaced; walking legs not shown in widget.
