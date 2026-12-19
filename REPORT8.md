@@ -13,7 +13,8 @@ schemes built, and must add zero new compiler warnings. One commit per step:
 | 2 | `100783b` | Keep route options stable, hide learning and add privacy | 142 XCTest + 65 Swift Testing (12 suites) + 11 XCUITests |
 | 3 | `52bc035` | Start trip + real trip navigation | 152 XCTest + 65 Swift Testing (12 suites) + 12 XCUITests |
 | 4 | `c75a755` | Redesign Live Activity and Dynamic Island | 160 XCTest + 66 Swift Testing (12 suites) + 12 XCUITests |
-| 5 | this commit | Keep the user marker visible and follow the rider | 169 XCTest + 66 Swift Testing (12 suites) + 13 XCUITests |
+| 5 | `6c78222` | Keep the user marker visible and follow the rider | 169 XCTest + 66 Swift Testing (12 suites) + 13 XCUITests |
+| 6 | this commit | Validate transit data, fix wrong routes and import complete Line 2 | 178 XCTest + 66 Swift Testing (12 suites) + 13 XCUITests |
 
 ## Skills
 
@@ -28,8 +29,8 @@ SwiftUI review of the changed files and the fixes made.
 | 2 | HIG — keep user choices visible and stable, and state privacy in plain language; SwiftUI — drive list order/selection from an explicit pure policy and expose real selected state to accessibility. | **HIG:** a tapped route expands its itinerary in place, keeps the sheet open, and never hides or consumes another option; the chosen row has a clear accent border and stays selected through live polls; only the first row can show “Suggested” and only when it is not already “Fastest”; learning labels, reasons and counts are gone from route screens; Settings opens with a plain-language Privacy link and keeps opt-out/reset/delete controls. **SwiftUI/model:** `RouteOptionOrder.merge` is a pure value-type policy tested independently, never drops an ID, refreshes by ID, and only moves the top suggestion when explicitly asked; `AppModel` uses it for live rerank, walking refinement and timer refresh; `TransitJourneyRow` exposes `.isSelected` and an accessibility value; route rows use a dedicated `route-option-` identifier so map overlay IDs cannot collide. No outstanding findings. |
 | 3 | HIG — one clear current instruction at a glance, confirm early trip end; SwiftUI — pure testable state machine driving UI. | **HIG:** the compact card leads with one large current instruction (“Walk 5 min to TOLEDO”), a quieter next instruction (“Board line L1 at TOLEDO, 12:08 (8 min)”), then turn hint, progress bar + percent, and a full-width 44 pt End trip button; states are never colour-only (off-route and missed-bus have icons + words), VoiceOver gets “Arrival time, HH:mm” as label + value, and ending before arrival uses a destructive alert with “Keep going” vs “End anyway”. **SwiftUI/model:** `TripNavigator` is a pure `Sendable` value state machine (`advance`) with edge-event output; the card renders `navigationInstruction` only and has no scheduling/GPS logic; automatic phase/leg changes drive focus and reminders from one place; the alert replaced `confirmationDialog` after the simulator accessibility tree showed the cancel action missing from the dialog. No outstanding Step 3 findings. |
 | 4 | **apple-design (HIG)** — glanceable Live Activity: one current instruction, self-updating countdown, readable line badge, Dynamic Type/Always-On; **widgets** skill — Live Activity phases, `Text(timerInterval:)`, `staleDate`, finish on arrival, interactive `LiveActivityIntent`; **swiftui-expert** — pure builder/change tests. | **HIG:** the Lock Screen card now leads with the real `TripNavigator` instruction (“Get off at Museo”), a quieter next step, a large countdown that is a system timer rather than pushed updates, a thin whole-trip progress bar with percent, boarding → alighting stops, LIVE/SCHEDULED/STALE status, and an interactive **End trip** button. The line badge uses black text on bright/yellow lines and white on dark lines over the raw line hue; keyline/progress darken bright hues on light cards. The arrived state swaps the countdown for a checkmark; Always-On dims and drops the “Updated” time. **SwiftUI/widgets:** one `ContentState` (new optional `nextStep`/`progress`/`countdown`/`modeSymbol`) feeds Lock Screen, expanded/compact/minimal Dynamic Island and watch; `TripActivityChange` ignores progress/countdown/time ticks so the 15 s throttle is never bypassed; arrival calls `finish` once with final arrived content and `.after(60 s)` dismissal, and terminal state prevents restart; `EndTripIntent: LiveActivityIntent` writes a one-shot App Group request consumed by `AppModel.refreshLiveActivity`, then ends activities and removes pending `howtogo.` notifications. Previews cover walking, waiting, on board, transfer, final walk/arriving and arrived in light/dark plus Always-On and Dynamic Island expanded/compact/minimal. No outstanding Step 4 code findings; hardware rendering remains unverified. |
-
 | 5 | **apple-design (HIG)** — a persistent, unambiguous “you are here” marker and predictable camera control; **swiftui-expert** / MapKit — keep marker/camera decisions in a pure testable policy and never hide the user’s own position. | **HIG:** the rider’s avatar is never hidden, before/during/after a followed trip; riding changes it to a green ring + slightly larger avatar rather than removing it; a heading cone (when Core Location supplies a valid course) and a quiet accuracy circle make position and confidence legible; the followed vehicle is distinct with a green ring, white-on-green route label and location badge so rider and bus cannot be confused; when a fix briefly disappears the last known position stays on the map with a neutral searching badge and a “Searching for location…” pill, never a blank map; Recenter keeps the familiar 44 pt glass control and reports its state in accessibility. **SwiftUI/MapKit:** `UserLocationPresentation`/`MapFollowPolicy` are pure, testable value policies; annotations draw above route overlays and stop labels use a higher z-priority than the person marker; the camera follows the rider (not the vehicle) during a trip, stops fighting user pan/pinch gestures, and resumes on Recenter; the accuracy `MKCircle` is inserted underneath route polylines/annotations. No outstanding Step 5 findings. |
+| 6 | **apple-design (HIG)** — honest data and geometry: never draw a wrong branch as the line, label approximate geometry as approximate, keep real out-of-box destinations; **swiftui-expert** — one decoded source of truth shared by direction and segment geometry, with pure/testable representative selection. | **HIG:** the map no longer draws a rare branch/loop as the main line for 181/175/196/201BR; all 10 EAV rail lines have a drawn shape (previously a fallback stop polyline) and these 20 rebuilt shapes are explicitly marked `approximate_shapes` and densified to ≤150 m segments rather than presented as street-accurate; Line 2 now shows and contains all 12 stations in both directions and the station layer; 22,349 empty/route-name headsigns now name the real terminal, while 7 genuine out-of-box destinations (Sorrento, Aversa, Baiano…) are kept and listed. **SwiftUI/model:** `TransitStore` decodes optional `direction_representatives` and `approximate_shapes` (old bundles still load with longest-trip fallback), and `buildDirections`/`segmentShape` share one `representativeTripsByDirection` lookup so the drawn line and ride slice can never disagree again; no UI or localization changes were needed this step. No outstanding Step 6 findings; field/ground-truth verification remains unverified. |
 
 ## Step 1 — Release blockers and foreground location
 
@@ -715,3 +716,196 @@ Test Case '-[HowToGoUITests.Round8UITests testUserMarkerStaysVisibleBeforeDuring
   active during `regionWillChangeAnimated`; this path is covered by pure
   `MapFollowPolicy` tests and source wiring but was not automatically panned
   in the UI test.
+
+## Step 6 — Transit data validator, route fixes and complete Line 2
+
+Rule applied: **apple-design (HIG)** — honest data and geometry: never draw a
+wrong branch as the main line, label approximate geometry as approximate, keep
+real out-of-box destinations; **swiftui-expert** — one decoded source of truth
+shared by direction and segment geometry, with pure/testable representative
+selection.
+
+The user prompt placeholder for the specific wrongly drawn lines was not filled
+in. No particular line is claimed from that report; the validator was written to
+discover defect classes from the data, and the table below lists only issues
+proved by the bundle and fixture/GTFS evidence.
+
+### Root causes and fixes
+
+| Problem | Root cause | Fix |
+| --- | --- | --- |
+| Wrong branch drawn as a direction's main line | `TransitStore.buildDirections` and `segmentShape` each picked `candidates.max(by: stops.count)`. On 181 dir 0, 175 dir 0, 196 dir 0 and 201BR dir 1 the longest trip is a minority branch (43/57/37/13 stops, 2/6/35/14 runs) instead of the dominant pattern (29/40/36/10 stops, 137/82/112/20 runs). | Added `direction_representatives` to `Resources/route_overrides.json` (curated per-line policy `dominant_pattern`) and emitted by `scripts/apply_route_overrides.py`. `TransitStore` decodes `direction_representatives` (optional, old bundles fall back to longest) and stores one `representativeTripsByDirection` lookup shared by `buildDirections` and `segmentShape`. Validator `direction_rare_variant_representative` checks chosen runs ≥ dominant runs unless policy is `full_station_coverage`. |
+| 20 displayed rail directions had no shape | All trips of the 10 EAV rail routes (bundle routes 111–120: lines 1, 1., 2, 4, 5, 5., 6, 8, 9, 9.) had `shape_index = -1`, so the map drew a fallback stop polyline; route 111 also had two >5 km jumps. | `rebuild_missing_shapes` builds each direction from its most complete stop pattern, densified at ≤150 m segments (20 shapes, indices 255–274, 10–134 points, longest segment 150.4 m), marks them in `approximate_shapes`, and assigns every trip of the direction. They are explicitly approximate straight stop-to-stop connectors, not street geometry. |
+| Line 2 missing 3 stations | Only 9-stop L2 trips fell inside the profiled service dates; Pozzuoli Solfatara, Bagnoli Agnano Terme and Cavalleggeri Aosta were absent from both directions and the station layer (155 stations). | `station_completeness` imports the 12-stop Trenitalia trips from `GTFS/trenitalia` (3 stops, 121 trips = 62 dir 0 + 59 dir 1, 2 raw 14-point shapes). Their service calendar is outside the profile dates so their mask is 0; they drive full-line geometry and station membership (station layer now 158), while departures still use the existing mask-7 trips. `121-1` uses policy `full_station_coverage` (59 runs vs 62 for the 9-stop pattern) and is reported as an explicit validator `info`, not hidden. L2 headsigns are now `POZZUOLI SOLFATARA` / `NAPOLI S.GIOVANNI BARRA`. |
+| 887 stop entries had no shape snap (`shape_index = -1`) | The builder snaps stops only to the nearest shape vertex within 500 m; sparse official shapes can leave a stop metres from the drawn polyline but >500 m from every vertex (10 route-dirs: 22 N6 dir0, 27 N5 dir1, 53 612 dir1, 54 633 dir1, 66 R5 dir1, 68 S3A dir0, 85 421 dir1, 86 412 dir1, 89 180 dir1, 92 169 dir1). | `resnap_unassigned_stops` (override `resnap_unassigned_stops`, max 1000 m) assigns only missing entries to the nearest existing vertex inside their already-assigned monotonic neighbours. All 887 resolved, 0 remaining, no trip has a backward snap; representative stops are 0 >150 m from the drawn polyline. |
+| Duplicate stop records | Three same-name records landed in the same 4-decimal coordinate cell (ANM:4959/4942 COZZOLINO, ANM:6224/6220 S. GIOACCHINO, ANM:6351/6347 GARIBALDI). | `duplicate_stop_merges` remaps all trip references to the canonical stop and removes the alias; the fixer rejects any merge that would make a trip repeat a stop. |
+| 221 trips had empty or route-name headsigns | Raw ANM/EAV trips often carried no headsign, so direction labels fell back or read like the route name. | `normalize_headsigns` sets every such trip to its terminal bundled stop (22,349 trips normalized; headsign table 29 → 172 strings). Seven EAV trips whose real destination lies beyond the map box keep their true headsign (Sorrento, Torre Annunziata - Oplonti, Aversa, Poggiomarino ×2, Sarno, Baiano); they are allowlisted in `headsign_normalization.out_of_bbox_headsigns` and reported as `out_of_bbox_headsign` info. |
+| No independent data-quality check existed | Data assumptions lived only in ad-hoc diagnostics; nothing checked the committed bundle against the app's runtime geometry rules. | Added `scripts/validate_transit_data.py` (text report and `--json`, exit 1 on errors, `--strict` on warnings) mirroring `TransitStore.buildDirections` / `shapeSlice` and `StationLayout.stations`. Every finding prints route, direction, issue, fix and data. Rules and thresholds are documented in `docs/DATA-QUALITY.md`. |
+
+### Before / after validation numbers
+
+`python3 scripts/validate_transit_data.py` (pre-fix bundle at `6c78222` vs fixed):
+
+| Metric | Before | After |
+| --- | ---: | ---: |
+| Stops / routes / directions | 2,437 / 122 / 241 | 2,437 / 122 / 241 |
+| Trips (inactive mask 0) | 22,921 (0) | 23,042 (121) |
+| Shapes / approximate shapes | 253 / 0 | 275 / 20 |
+| Rail stations in station layer | 155 | 158 |
+| Headsign strings | 29 | 172 |
+| Directions using fallback polyline | 20 | 0 |
+| **Errors** | **261** | **0** |
+| **Warnings** | **177** | **38** |
+| Info (documented exceptions) | 17 | 18 |
+
+Pre-fix errors: `direction_fallback_geometry` 20, `shape_teleport` 2,
+`duplicate_stop_record` 3, `missing_headsign` 221,
+`rail_route_missing_station` 3, `direction_rare_variant_representative` 4,
+`too_few_shape_points` 8. Remaining warnings: `sparse_shape_segment` 29 and
+`variant_stop_off_corridor` 9; info: `short_shuttle_shape` 10,
+`out_of_bbox_headsign` 7, `direction_representative_full_coverage` 1. All are
+documented in `docs/DATA-QUALITY.md` (official sparse GTFS shapes left as-is,
+minority branch variants, legitimate elevator shuttles on routes 95–99, real
+out-of-box EAV destinations, and the L2 full-coverage representative).
+
+The real `Resources/napoli_transit.json` was updated only by
+`python3 scripts/apply_route_overrides.py` (never hand-edited; hash matches the
+fixed test copy, and a second run is byte-identical with zero changes). The fixer
+is also called at the end of `scripts/build_transit_data.py`.
+
+### Tests and evidence
+
+- `scripts/validate_transit_data.py` (new): 17 validation rules with route,
+  direction, issue, fix, data; text and `--json` output. Full report summary:
+
+```text
+Summary
+  errors=0 warnings=38 info=18
+  info    direction_representative_full_coverage: 1
+  info    out_of_bbox_headsign: 7
+  info    short_shuttle_shape: 10
+  warning sparse_shape_segment: 29
+  warning variant_stop_off_corridor: 9
+  directions_with_rare_representative=1
+
+RESULT: PASS (0 errors, 38 warnings)
+```
+
+- `scripts/apply_route_overrides.py` + `Resources/route_overrides.json` (new):
+  rerunnable/idempotent fixer. Real run output:
+
+```text
+→ merged duplicate stops: 3
+→ station completeness added: 3 stops, 121 trips, 2 shapes
+→ normalized headsigns: 22349 trips
+→ direction representatives: {'23-0': '390_CodUdp:D616_32029612', '50-0': '390_CodUdp:D616_32029932', '51-0': '390_CodUdp:D616_32024011', '56-1': '390_CodUdp:D616_32025113', '121-1': 'IT::VehicleJourney:railTRENITALIA:80083_0_8-20891-E3E-0083_8-20891-E3E-0083'}
+→ re-snapped missing stop shape indices: 887 (unresolved 0)
+→ rebuilt approximate shapes: 20 (marked 20 total approximate)
+→ 2437 stops, 122 routes, 23042 trips, 275 shapes, 172 headsigns
+→ wrote /Users/emad/Desktop/NapoliMappa/Resources/napoli_transit.json
+```
+
+- `scripts/test_validate_transit_data.py` (new, 18 Python unittest cases):
+  expected real-bundle stats, per-line representatives, L2 stations in both
+  directions and station layer, EAV approximate shape density, zero missing /
+  backward snaps, headsign rules, mutation tests that re-introduce rare-variant,
+  wrong-headsign, missing-snap/trip-shape and missing-station errors, CLI exit
+  codes and JSON, fixer idempotency + merge/resnap/normalization units:
+
+```text
+$ python3 -m unittest scripts/test_validate_transit_data.py
+----------------------------------------------------------------------
+Ran 18 tests in 14.563s
+
+OK
+```
+
+- `Tests/TransitDataQualityTests.swift` (new, 9 XCTest cases against the real
+  bundled `TransitStore`): merged aliases removed and canonical records kept;
+  every trip references valid unique stops with monotonic in-range shape snaps
+  and non-negative shape; no empty/route-name headsign anywhere; the four
+  curated representatives match expected stop counts/headsigns and
+  `segmentShape` equals the displayed direction shape for each; L2 has all 12
+  stations in both directions and in `StationIndex.stations`; all 20
+  approximate EAV shapes have ≥10 points and ≤160 m segments; trips using
+  approximate shapes stay monotonic inside their shape.
+- `docs/DATA-QUALITY.md` (new): checker rules/thresholds, before/after numbers,
+  per-line fixes, residual exceptions and unfixable/future items.
+- `TransitStore.swift` now decodes optional `direction_representatives` and
+  `approximate_shapes`; all existing bundle/route/L2 tests continue to pass.
+- Counts after Step 6: **178 XCTest** (+9), **66 Swift Testing in 12 suites**
+  (unchanged), **13 XCUITests** (unchanged, no UI changes). Zero compiler
+  warnings in app, test, UI test, widget or watch sources.
+
+### Verification — Step 6 (real command output)
+
+`bash /tmp/r8-verify.sh step6`:
+
+```text
+== xcodegen ==
+⚙️  Generating plists...
+⚙️  Generating project...
+⚙️  Writing project...
+Created project at /Users/emad/Desktop/NapoliMappa/HowToGo.xcodeproj
+== lint ==
+lint exit=0
+== test ==
+	 Executed 178 tests, with 0 failures (0 unexpected) in 7.058 (7.109) seconds
+	 Executed 178 tests, with 0 failures (0 unexpected) in 7.058 (7.110) seconds
+✔ Test run with 66 tests in 12 suites passed after 1.613 seconds.
+	 Executed 13 tests, with 0 failures (0 unexpected) in 196.383 (196.401) seconds
+	 Executed 13 tests, with 0 failures (0 unexpected) in 196.383 (196.402) seconds
+** TEST SUCCEEDED **
+test exit=0
+== app product version ==
+0.2.0
+2
+false
+== widget build ==
+2026-12-19 02:12:22.505 appintentsmetadataprocessor[67933:2595677] warning: Metadata extraction skipped, no AppIntents.framework dependency found
+** BUILD SUCCEEDED **
+widget exit=0
+== watch build ==
+2026-12-19 02:12:34.489 appintentsmetadataprocessor[68273:2597403] warning: Metadata extraction skipped, no AppIntents.framework dependency found
+** BUILD SUCCEEDED **
+watch exit=0
+SUMMARY step=step6 lint=0 test=0 widget=0 watch=0
+```
+
+### HIG + SwiftUI review (Step 6 changed files)
+
+- `scripts/validate_transit_data.py`, `scripts/test_validate_transit_data.py`:
+  independent audit mirroring Swift runtime semantics; reports every route,
+  direction, issue and fix instead of hiding exceptions. No UI impact.
+- `Resources/route_overrides.json`, `scripts/apply_route_overrides.py`,
+  `scripts/build_transit_data.py`: curated, deterministic, idempotent
+  preprocessing; approximate shapes are explicitly marked, not disguised as
+  real geometry. No outstanding findings.
+- `Resources/napoli_transit.json`: regenerated via the fixer; Line 2 station
+  layer is complete, branch variants no longer drawn as main lines, EAV rail
+  lines have drawn shapes, headsigns name real terminals. No hand edits.
+- `Sources/Data/Transit/TransitStore.swift`: optional decoding keeps old
+  bundles loadable; one `representativeTripsByDirection` table feeds both the
+  direction polyline and segment slice, removing the duplicated longest-trip
+  selection. No SwiftUI view or localization changes were required this step.
+
+### Unverified / limitations (Step 6 scope)
+
+- Geometry correctness was verified against the GTFS feeds and an independent
+  checker, not against field GPS traces or ground-truth street geometry.
+- The 20 rebuilt EAV rail shapes are approximate straight stop-to-stop lines
+  (densified ≤150 m); they are not street-accurate and are labelled approximate.
+- The 887 re-snapped stop entries snap to the nearest existing official shape
+  vertex, which can be up to ~638 m from the stop along a sparse segment; they
+  are on the drawn polyline but are vertex snaps, not projection splits.
+- 29 official sparse shape segments >1 km (including the 14-point Trenitalia L2
+  shape, up to 3,529 m) are advisory warnings and were left as published.
+- 9 minority branch variants have stops off the displayed dominant-pattern
+  shape (R7, 181, 460, 254, 175, 201BR, 654, 204); representative stops are
+  within 150 m.
+- 7 real EAV headsigns name destinations beyond the map box; 10 lift/elevator
+  shuttle directions legitimately have 2–3 point shapes.
+- L2 full 12-stop trips have mask 0 (outside the profiled calendar) and are
+  used for geometry/stations only; active departures still use the 9-stop trips.
+- The user's specific reported wrong-line list was not provided, so no claim
+  is made that those exact reported lines were reproduced.

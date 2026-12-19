@@ -1,0 +1,105 @@
+{
+  "version": 1,
+  "description": "Curated, rerunnable fixes applied to napoli_transit.json by scripts/apply_route_overrides.py. The bundle is never edited by hand.",
+  "duplicate_stop_merges": [
+    {
+      "alias": "ANM:4959",
+      "canonical": "ANM:4942",
+      "reason": "Same COZZOLINO stop record duplicated 9 m apart for the two directions of route 5."
+    },
+    {
+      "alias": "ANM:6224",
+      "canonical": "ANM:6220",
+      "reason": "Same S. GIOACCHINO stop record duplicated 9 m apart for the two directions of funicular F4."
+    },
+    {
+      "alias": "ANM:6351",
+      "canonical": "ANM:6347",
+      "reason": "Same GARIBALDI stop record duplicated 8 m apart for the two directions of metro L1."
+    }
+  ],
+  "headsign_normalization": {
+    "replace_empty_or_route_name": true,
+    "out_of_bbox_headsigns": {
+      "EAV:1": ["Sorrento"],
+      "EAV:1.": ["Torre Annunziata - Oplonti"],
+      "EAV:2": ["Aversa"],
+      "EAV:4": ["Poggiomarino"],
+      "EAV:6": ["Sarno", "Poggiomarino"],
+      "EAV:8": ["Baiano"]
+    }
+  },
+  "direction_representatives": [
+    {
+      "route_key": "ANM:3454",
+      "short": "181",
+      "direction": 0,
+      "policy": "dominant_pattern",
+      "reason": "The longest trip (43 stops, 2 runs) was a rare variant; 137 of 139 runs use the 29-stop pattern."
+    },
+    {
+      "route_key": "ANM:4112",
+      "short": "175",
+      "direction": 0,
+      "policy": "dominant_pattern",
+      "reason": "The longest trip (57 stops, 6 runs) took a different branch; 82 of 88 runs use the 40-stop pattern."
+    },
+    {
+      "route_key": "ANM:4119",
+      "short": "196",
+      "direction": 0,
+      "policy": "dominant_pattern",
+      "reason": "The longest trip (37 stops) was a rare variant; 112 of 147 runs use the 36-stop pattern."
+    },
+    {
+      "route_key": "ANM:4271",
+      "short": "201BR",
+      "direction": 1,
+      "policy": "dominant_pattern",
+      "reason": "The longest trip (13 stops, 14 runs) took the Nicolini branch; 20 of 34 runs use the 10-stop Tanucci branch."
+    },
+    {
+      "route_key": "TRENITALIA:IT::Line:railTRENITALIA:80083",
+      "short": "L2",
+      "direction": 1,
+      "policy": "full_station_coverage",
+      "reason": "The dominant Pozzuoli -> Barra pattern stops at Campi Flegrei (62 runs vs 59), but the 12-station full run is the only one that contains Pozzuoli Solfatara, Bagnoli Agnano Terme and Cavalleggeri Aosta. The full run is displayed so the station layer stays complete; its real 2027 service mask is kept."
+    }
+  ],
+  "resnap_unassigned_stops": {
+    "max_vertex_metres": 1000,
+    "reason": "Sparse official shapes leave a stop metres from the drawn line but over 500 m from the nearest shape vertex, so the builder wrote shape_index -1 (10 route-directions, 887 stop entries). Re-snap only those missing entries to the nearest vertex inside their monotonic neighbours."
+  },
+  "rebuild_missing_shapes": {
+    "agencies": ["EAV"],
+    "modes": ["rail"],
+    "approximate": true,
+    "max_segment_metres": 150,
+    "reason": "EAV publishes no shape_id for its rail routes. Rebuild a straight-line interchange polyline densified to <=150 m segments and mark it approximate."
+  },
+  "station_completeness": [
+    {
+      "route_key": "TRENITALIA:IT::Line:railTRENITALIA:80083",
+      "short": "L2",
+      "required_stations": [
+        "NAPOLI S.GIOVANNI BARRA",
+        "NAPOLI GIANTURCO",
+        "NAPOLI PIAZZA GARIBALDI",
+        "PIAZZA CAVOUR",
+        "NAPOLI MONTESANTO",
+        "PIAZZA AMEDEO",
+        "NAPOLI MERGELLINA",
+        "NAPOLI PIAZZA LEOPARDI",
+        "NAPOLI CAMPI FLEGREI",
+        "CAVALLEGGERI AOSTA",
+        "BAGNOLI AGNANO TERME",
+        "POZZUOLI SOLFATARA"
+      ],
+      "source_feed": "trenitalia",
+      "stop_key_prefix": "TRENITALIA",
+      "source_route_id": "IT::Line:railTRENITALIA:80083",
+      "only_trips_serving_all_required": true,
+      "reason": "Full 12-station Line 2 runs exist in the Trenitalia feed but their services are outside the three profile dates, so the builder dropped them and three stations vanished from the map. Import those real trips as station-layer coverage (their true day mask is kept)."
+    }
+  ]
+}

@@ -167,9 +167,18 @@ final class TransitStore: Sendable {
     /// Route indices serving each stop. Built once so the map can style a
     /// station without walking the whole timetable on every camera move.
     let routeIndicesByStop: [Set<Int>]
+    /// Direction key ("routeIndex-direction") -> representative trip external
+    /// id, from `Resources/route_overrides.json`. Directions without an entry
+    /// still use their longest trip.
+    let directionRepresentatives: [String: String]
+    /// Shape indices rebuilt or densified by the fixer (approximate lines).
+    let approximateShapeIndices: Set<Int>
 
     private let shapes: [[CLLocationCoordinate2D]]
     private let directionsByRoute: [Int: [RouteDirection]]
+    /// Representative trip per direction key, shared by `buildDirections` and
+    /// `segmentShape` so both read the same shape slice.
+    private let representativeTripsByDirection: [String: TripSchedule]
     /// stop index → trip indices, used by the RAPTOR search to skip the whole
     /// timetable when only a handful of stops are reachable.
     private let tripsByStop: [[Int]]
@@ -195,8 +204,11 @@ final class TransitStore: Sendable {
         routes = []
         trips = []
         routeIndicesByStop = []
+        directionRepresentatives = [:]
+        approximateShapeIndices = []
         shapes = []
         directionsByRoute = [:]
+        representativeTripsByDirection = [:]
         tripsByStop = []
         tripsByRouteDirection = [:]
         tripsByExternalID = [:]
@@ -214,6 +226,9 @@ final class TransitStore: Sendable {
         generated = ISO8601DateFormatter().date(from: raw.generated)
         serviceEnd = raw.serviceEnd.flatMap(Self.parseServiceDate)
         profileDates = raw.profileDates
+        let overrides = raw.directionRepresentatives ?? [:]
+        directionRepresentatives = overrides
+        approximateShapeIndices = Set(raw.approximateShapes ?? [])
         stops = raw.stops.map {
             Stop(id: $0.id, name: $0.name, latitude: $0.lat, longitude: $0.lon)
         }
@@ -283,16 +298,21 @@ final class TransitStore: Sendable {
         }
 
         var directions: [Int: [RouteDirection]] = [:]
+        var representatives: [String: TripSchedule] = [:]
         for routeIndex in routes.indices {
-            directions[routeIndex] = Self.buildDirections(
+            let built = Self.buildDirections(
                 routeIndex: routeIndex,
                 route: routes[routeIndex],
                 routeTrips: byRoute[routeIndex] ?? [],
                 grouped: grouped,
                 stops: stops,
-                shapes: shapes
+                shapes: shapes,
+                overrides: overrides,
+                representatives: &representatives
             )
+            directions[routeIndex] = built
         }
+        representativeTripsByDirection = representatives
 
         var grid: [GridCell: [Int]] = [:]
         for (index, stop) in stops.enumerated() {
@@ -398,20 +418,38 @@ final class TransitStore: Sendable {
         tripsByStop.indices.contains(stopIndex) ? tripsByStop[stopIndex] : []
     }
 
+    /// The trip that draws a direction: the explicit override when it names a
+    /// real trip of that route/direction, otherwise the longest trip.
+    private static func representative(
+        for key: String,
+        candidates: [TripSchedule],
+        overrides: [String: String]
+    ) -> TripSchedule? {
+        if let externalID = overrides[key],
+           let chosen = candidates.first(where: { $0.externalID == externalID }) {
+            return chosen
+        }
+        return candidates.max(by: { $0.stops.count < $1.stops.count })
+    }
+
     private static func buildDirections(
         routeIndex: Int,
         route: TransitRoute,
         routeTrips: [TripSchedule],
         grouped: [String: [TripSchedule]],
         stops: [Stop],
-        shapes: [[CLLocationCoordinate2D]]
+        shapes: [[CLLocationCoordinate2D]],
+        overrides: [String: String],
+        representatives: inout [String: TripSchedule]
     ) -> [RouteDirection] {
         let directionNumbers = Set(routeTrips.map(\.direction)).sorted()
         var result: [RouteDirection] = []
 
         for direction in directionNumbers {
-            let candidates = grouped[key(routeIndex: routeIndex, direction: direction)] ?? []
-            guard let representative = candidates.max(by: { $0.stops.count < $1.stops.count }) else { continue }
+            let directionKey = key(routeIndex: routeIndex, direction: direction)
+            let candidates = grouped[directionKey] ?? []
+            guard let representative = representative(for: directionKey, candidates: candidates, overrides: overrides) else { continue }
+            representatives[directionKey] = representative
 
             // GTFS headsigns are often empty (ANM metro) or just the route name.
             // Fall back to the most common last stop, which is what riders expect.
@@ -425,7 +463,7 @@ final class TransitStore: Sendable {
             }
 
             result.append(RouteDirection(
-                id: "\(routeIndex)-\(direction)",
+                id: directionKey,
                 routeIndex: routeIndex,
                 direction: direction,
                 headsign: headsign,
@@ -436,8 +474,8 @@ final class TransitStore: Sendable {
         return result
     }
 
-    /// The shape of the longest trip in a direction, sliced from its first to
-    /// its last stop. If the bundle's shape indices are missing or not
+    /// The shape of a direction's representative trip, sliced from its first
+    /// to its last stop. If the bundle's shape indices are missing or not
     /// monotonic, draw the stop polyline instead of an invented straight line.
     private static func fullLineShape(
         for trip: TripSchedule,
@@ -492,8 +530,8 @@ final class TransitStore: Sendable {
         fromStopIndex: Int,
         toStopIndex: Int
     ) -> [CLLocationCoordinate2D] {
-        let candidates = tripsByRouteDirection[Self.key(routeIndex: routeIndex, direction: direction)] ?? []
-        guard let representative = candidates.max(by: { $0.stops.count < $1.stops.count }),
+        let directionKey = Self.key(routeIndex: routeIndex, direction: direction)
+        guard let representative = representativeTripsByDirection[directionKey],
               let start = representative.stops.firstIndex(where: { $0.stopIndex == fromStopIndex }),
               let end = representative.stops.firstIndex(where: { $0.stopIndex == toStopIndex }),
               start <= end else { return [] }
@@ -729,12 +767,16 @@ private struct RawFile: Decodable {
     let headsigns: [String]
     let shapes: [[[Double]]]
     let trips: [RawTrip]
+    let directionRepresentatives: [String: String]?
+    let approximateShapes: [Int]?
 
     enum CodingKeys: String, CodingKey {
         case generated
         case serviceEnd = "service_end"
         case profileDates = "profile_dates"
         case stops, routes, headsigns, shapes, trips
+        case directionRepresentatives = "direction_representatives"
+        case approximateShapes = "approximate_shapes"
     }
 }
 

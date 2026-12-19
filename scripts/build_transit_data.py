@@ -666,9 +666,22 @@ def main():
     with open(OUT_PATH, "w", encoding="utf-8") as handle:
         json.dump(payload, handle, ensure_ascii=False, separators=(",", ":"))
 
+    # Apply the curated, rerunnable data-quality fixes from
+    # Resources/route_overrides.json so a clean rebuild reproduces the bundle.
+    overrides_path = os.path.join(ROOT, "Resources", "route_overrides.json")
+    if os.path.exists(overrides_path):
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import apply_route_overrides
+        summary = apply_route_overrides.apply_overrides(OUT_PATH, overrides_path, FEED_DIR)
+        print(f"→ applied route overrides: merged {summary['merged_duplicate_stops']} duplicate stops, "
+              f"added {summary['added_stops']} stations/{summary['added_trips']} trips, "
+              f"normalized {summary['normalized_headsigns']} headsigns, "
+              f"rebuilt {len(summary['rebuilt_shapes'])} approximate shapes")
+
     size_mb = os.path.getsize(OUT_PATH) / (1024 * 1024)
-    print(f"→ {len(out_stops)} stops, {len(out_routes)} routes, {len(out_trips)} trips, "
-          f"{len(out_shapes)} shapes")
+    print(f"→ {summary['stops'] if os.path.exists(overrides_path) else len(out_stops)} stops, "
+          f"{len(out_routes)} routes, {summary['trips'] if os.path.exists(overrides_path) else len(out_trips)} trips, "
+          f"{summary['shapes'] if os.path.exists(overrides_path) else len(out_shapes)} shapes")
     print(f"→ wrote {OUT_PATH} ({size_mb:.1f} MB)")
 
 
