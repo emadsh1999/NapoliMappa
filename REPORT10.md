@@ -69,6 +69,33 @@ lint, full unit + UI tests and app/widget/Watch builds.
     Watch build: `** BUILD SUCCEEDED **`.
   - Compiler warnings: 0 (only the pre-existing `appintentsmetadataprocessor`
     metadata-skip note).
+- **Commit:** `6df4498` (Round 10: extract WidgetPublishingCoordinator with characterization tests).
+
+### 2. Saved places/recents glue → `SavedPlacesCoordinator`
+
+- **Characterization tests first:** `Tests/SavedPlacesCharacterizationTests.swift`
+  (3 tests): a saved-place deep link routes through the destination flow,
+  closes the saved list and increments `mapFocusToken`; a deep link to a
+  deleted place opens the saved list; unrelated URLs and trip links without a
+  journey are rejected; opening saved places closes the search card and picker.
+  Ran green before the move (`Test run with 3 tests in 1 suite passed`).
+- **Moved:** dropped-pin reverse geocoding, saved-place routing via
+  `SavedPlace.routePlace`, deep-link dispatch (`SavedPlaceLink`,
+  `TripActivityLink`), watch route-place resolution and demo saved-place
+  seeding into `Sources/Features/SavedPlacesCoordinator.swift`. No new
+  saved-place state: the coordinator wraps the existing
+  `SavedPlacesViewModel`/`SavedPlacesController` and calls back into `AppModel`
+  through weak closures. `AppModel` keeps `openSavedPlaces`, `dropPin`,
+  `route(to:)` and `handleDeepLink` signatures.
+- **New line count:** `AppModel.swift` 2,910 → 2,862; new coordinator 108 lines.
+- **Verification after move/commit:**
+  - `xcodegen generate`: project regenerated.
+  - `./scripts/lint.sh`: exit 0.
+  - Full tests: `Executed 190 tests, with 0 failures`; `Test run with 74
+    tests in 14 suites passed`; `Executed 14 tests, with 0 failures`; `**
+    TEST SUCCEEDED **`; compiler warnings 0.
+  - App build: `** BUILD SUCCEEDED **`; widget build: `** BUILD SUCCEEDED **`;
+    Watch build: `** BUILD SUCCEEDED **`.
 - **Commit:** filled in the final report commit list.
 
 ## Repository tidy-up

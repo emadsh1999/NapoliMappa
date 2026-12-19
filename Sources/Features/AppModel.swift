@@ -193,6 +193,7 @@ final class AppModel {
     private let trip: TripCoordinator
     private let realtime: RealtimeCoordinator
     private let widgetPublishing: WidgetPublishingCoordinator
+    private let savedPlacesCoordinator: SavedPlacesCoordinator
     @ObservationIgnored private var lastFocusVehicle: LiveVehicle?
     @ObservationIgnored private var focusMissingSince: Date?
 
@@ -245,12 +246,28 @@ final class AppModel {
         searchModel = SearchViewModel(store: transitStore, recents: recentSearches)
         let savedModel = savedPlacesModel ?? SavedPlacesViewModel(store: transitStore)
         self.savedPlacesModel = savedModel
+        self.savedPlacesCoordinator = SavedPlacesCoordinator(viewModel: savedModel)
         if ProcessInfo.processInfo.environment["DEMO_RESET_MAP_CONTROLS"] == "1" {
             // Debug/UI-test harness: start every test from a flat standard map.
             UserDefaults.standard.removeObject(forKey: StorageKey.mapIs3D)
             UserDefaults.standard.removeObject(forKey: StorageKey.mapStyle)
         }
         self.mapControlsModel = mapControlsModel ?? MapControlsModel()
+        savedPlacesCoordinator.onPlaceSelected = { [weak self] place in
+            self?.selectPlace(place)
+        }
+        savedPlacesCoordinator.onSetDestination = { [weak self] place in
+            self?.setDestination(place)
+        }
+        savedPlacesCoordinator.onFocusMap = { [weak self] in
+            self?.mapFocusToken += 1
+        }
+        savedPlacesCoordinator.onOpenSavedPlaces = { [weak self] in
+            self?.openSavedPlaces()
+        }
+        savedPlacesCoordinator.onOpenFollowedTrip = { [weak self] in
+            self?.openFollowedTrip() ?? false
+        }
         savedModel.onPlacesChanged = { [weak self] places in
             guard let self else { return }
             self.watchSession.publish(savedPlaces: places)
@@ -269,7 +286,7 @@ final class AppModel {
                 searchModel.clearRecents()
             }
             if launchEnvironment["DEMO_SEED_SAVED_PLACES"] == "1" {
-                seedDemoSavedPlaces()
+                savedPlacesCoordinator.seedDemoSavedPlaces(store: store)
             }
             if launchEnvironment["DEMO_SAVED_LIST"] == "1" {
                 savedModel.open()
@@ -297,14 +314,7 @@ final class AppModel {
                 // Prefer the phone's saved record so a renamed place keeps its
                 // stable GTFS id. A place deleted since the last sync still
                 // routes by the coordinates the watch sent.
-                let saved = self.savedPlaces.first { $0.id == request.placeID }
-                    ?? SavedPlace(
-                        id: request.placeID,
-                        name: request.name,
-                        subtitle: request.subtitle,
-                        latitude: request.latitude,
-                        longitude: request.longitude
-                    )
+                let saved = self.savedPlacesCoordinator.watchRoutePlace(for: request)
                 self.route(to: saved)
                 reply(true)
             }
@@ -724,46 +734,13 @@ final class AppModel {
 
     /// Drops a pin from a map long-press and asks for an optional name.
     func dropPin(at coordinate: CLLocationCoordinate2D) {
-        Task { @MainActor in
-            let place = await Self.placeForDroppedPin(at: coordinate)
-            selectPlace(place)
-            savedPlacesModel.beginNaming(place)
-        }
-    }
-
-    private static func placeForDroppedPin(at coordinate: CLLocationCoordinate2D) async -> RoutePlace {
-        let location = CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
-        var name = "Dropped pin"
-        var subtitle: String? = String(format: "%.5f, %.5f", coordinate.latitude, coordinate.longitude)
-        if let placemark = try? await CLGeocoder().reverseGeocodeLocation(location).first {
-            let street = [placemark.thoroughfare, placemark.subThoroughfare]
-                .compactMap { $0 }
-                .joined(separator: " ")
-            if let candidate = placemark.name?.trimmingCharacters(in: .whitespacesAndNewlines),
-               !candidate.isEmpty {
-                name = candidate
-            } else if !street.isEmpty {
-                name = street
-            }
-            if !street.isEmpty {
-                subtitle = street
-            }
-        }
-        return RoutePlace.mapItem(
-            name: name,
-            subtitle: subtitle,
-            coordinate: coordinate,
-            nearestStopIndex: nil
-        )
+        savedPlacesCoordinator.dropPin(at: coordinate)
     }
 
     /// Routes to a saved place through the normal destination flow, so saved
     /// stops also use their stable GTFS id after a feed refresh.
     func route(to savedPlace: SavedPlace) {
-        savedPlacesModel.close()
-        let place = savedPlace.routePlace(in: store)
-        setDestination(place)
-        mapFocusToken += 1
+        savedPlacesCoordinator.route(to: savedPlace, store: store)
     }
 
     func openSavedPlaces() {
@@ -774,18 +751,7 @@ final class AppModel {
 
     @discardableResult
     func handleDeepLink(_ url: URL) -> Bool {
-        if TripActivityLink.isTrip(url) {
-            return openFollowedTrip()
-        }
-        guard let id = SavedPlaceLink.savedPlaceID(from: url) else { return false }
-        guard let saved = savedPlacesModel.places.first(where: { $0.id == id }) else {
-            // Keep the link useful after a place was deleted: show the list
-            // instead of silently doing nothing.
-            openSavedPlaces()
-            return true
-        }
-        route(to: saved)
-        return true
+        savedPlacesCoordinator.handleDeepLink(url, store: store)
     }
 
     /// Opens the map on the current leg after a tap on the Live Activity or a
@@ -2766,20 +2732,6 @@ final class AppModel {
     }
 
     // MARK: - Debug harness (env-var driven)
-
-    /// Two stable saved places for the saved-list UI tests and screenshots.
-    private func seedDemoSavedPlaces() {
-        let wanted = [("DANTE", "Dante"), ("GARIBALDI", "Garibaldi")]
-        for (needle, name) in wanted {
-            guard let index = store.stops.firstIndex(where: {
-                $0.name.caseInsensitiveCompare(needle) == .orderedSame
-            }) else { continue }
-            let stop = store.stops[index]
-            guard !savedPlacesModel.places.contains(where: { $0.stopID == stop.id }) else { continue }
-            savedPlacesModel.beginNaming(.stop(stop, index: index))
-            savedPlacesModel.commitPendingName(entered: name)
-        }
-    }
 
     private func applyDebugFlags() {
         let environment = ProcessInfo.processInfo.environment
