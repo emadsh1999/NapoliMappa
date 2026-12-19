@@ -1481,17 +1481,6 @@ final class AppModel {
             .reduce(0) { $0 + $1.minutes }
     }
 
-    /// The road leg the map should follow: the tapped leg first, then the
-    /// first one with live data, otherwise the first road leg.
-    func liveBusRide(for journey: TransitJourney) -> TransitJourneyLeg? {
-        for leg in orderedRoadLegs(in: journey) {
-            if liveArrival(for: leg, notBefore: earliestCatch(for: leg, in: journey)) != nil {
-                return leg
-            }
-        }
-        return orderedRoadLegs(in: journey).first
-    }
-
     /// Road legs of a journey, with the tapped leg promoted to the front.
     private func orderedRoadLegs(in journey: TransitJourney) -> [TransitJourneyLeg] {
         var legs = journey.rideLegs.filter { LiveCapability.supports($0, store: store) }
@@ -1590,21 +1579,6 @@ final class AppModel {
            let updated = merged.first(where: { $0.id == selected.id }) {
             selectedJourney = updated
         }
-    }
-
-    func liveArrivals(
-        routeIndex: Int,
-        direction: Int,
-        boardingStopIndex: Int
-    ) -> [LiveBusArrival] {
-        LiveArrivalCalculator.arrivals(
-            routeIndex: routeIndex,
-            direction: direction,
-            boardingStopIndex: boardingStopIndex,
-            snapshot: realtime.snapshot,
-            reference: Date(),
-            store: store
-        )
     }
 
     /// Resolves real MapKit geometry for every access, transfer and egress

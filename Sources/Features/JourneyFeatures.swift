@@ -81,20 +81,6 @@ struct JourneyContext: Sendable {
         )
     }
 
-    func withWalkingMinutesToFirstStop(_ minutes: Int?) -> JourneyContext {
-        JourneyContext(
-            now: now,
-            originCell: originCell,
-            destinationCell: destinationCell,
-            distanceMeters: distanceMeters,
-            nearestStopMeters: nearestStopMeters,
-            walkingMinutesToFirstStop: minutes,
-            availableModes: availableModes,
-            isFrequentOrigin: isFrequentOrigin,
-            isSavedDestination: isSavedDestination
-        )
-    }
-
     func nearestMeters(for mode: TransitMode) -> Double {
         nearestStopMeters[Self.modeKey(mode)] ?? Self.unavailableStopDistance
     }

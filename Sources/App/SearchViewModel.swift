@@ -77,10 +77,6 @@ final class SearchViewModel {
         recents.refresh(at: date)
     }
 
-    func purgeExpiredRecents(at date: Date? = nil) {
-        recents.purgeExpired(at: date)
-    }
-
     /// Records a destination the rider picked from search. Only transit stops
     /// keep a GTFS id; everything else is matched by coordinate. Kept outside
     /// the App Group so widgets and the watch never read it.

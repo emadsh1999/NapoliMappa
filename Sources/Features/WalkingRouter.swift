@@ -233,11 +233,6 @@ actor WalkingRouter {
         return route
     }
 
-    /// Only used by DEBUG diagnostics and tests.
-    func approximateFallbackCount() -> Int {
-        approximateFallbacks
-    }
-
     // MARK: Request gate
 
     private func waitForSlot() async {

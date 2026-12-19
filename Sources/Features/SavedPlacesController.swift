@@ -48,10 +48,6 @@ final class SavedPlacesController {
         _ = commitName(entered: "", stopID: stopID)
     }
 
-    func cancelNaming() {
-        placePendingName = nil
-    }
-
     func requestRemoval(ids: [String]) {
         pendingRemoval = SavedPlaceRemoval.make(ids: ids, places: places)
     }

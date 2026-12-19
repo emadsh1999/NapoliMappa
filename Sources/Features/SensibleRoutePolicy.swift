@@ -123,30 +123,6 @@ enum SensibleRoutePolicy {
         isSensible(journey, fastestMinutes: fastestMinutes, store: store, limits: relaxationLevels()[0])
     }
 
-    /// Reorders a ranked list so a journey up to five minutes slower wins when
-    /// it has fewer transfers. The fastest option is not necessarily first any
-    /// more: changing lines is the part riders dislike most.
-    static func preferFewerTransfers(_ journeys: [TransitJourney]) -> [TransitJourney] {
-        guard journeys.count > 1 else { return journeys }
-        let ordered = journeys.sorted {
-            if $0.totalMinutes != $1.totalMinutes { return $0.totalMinutes < $1.totalMinutes }
-            return $0.transferCount < $1.transferCount
-        }
-
-        var result: [TransitJourney] = []
-        for journey in ordered {
-            if let index = result.firstIndex(where: { existing in
-                existing.transferCount > journey.transferCount
-                    && existing.totalMinutes <= journey.totalMinutes
-                    && journey.totalMinutes - existing.totalMinutes <= fewerTransfersSlackMinutes
-            }) {
-                result.insert(journey, at: index)
-            } else {
-                result.append(journey)
-            }
-        }
-        return result
-    }
 
     // MARK: Limits
 

@@ -106,10 +106,6 @@ enum StationImportancePolicy {
         return zoomTable.last?.minimumScore ?? 0
     }
 
-    static func isVisible(score: Int, latitudinalDelta: Double) -> Bool {
-        score >= minimumScore(forLatitudinalDelta: latitudinalDelta)
-    }
-
     static func importance(
         lines: [StationLine],
         isTerminal: Bool,

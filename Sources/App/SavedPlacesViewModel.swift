@@ -68,10 +68,6 @@ final class SavedPlacesViewModel {
         controller.skipNaming(stopID: stopID)
     }
 
-    func cancelPendingName() {
-        controller.cancelNaming()
-    }
-
     /// Starts the optional naming step for a place, for example after a pin
     /// drop or a search result. The place itself stays in `AppModel`.
     func beginNaming(_ place: RoutePlace) {

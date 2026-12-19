@@ -271,10 +271,6 @@ struct HowToGoProvider: TimelineProvider {
 enum WidgetMapSnapshot {
     static let scale: CGFloat = 2
 
-    static func pixelSize(for size: CGSize) -> CGSize {
-        CGSize(width: size.width * scale, height: size.height * scale)
-    }
-
     static func image(centeredOn center: CLLocationCoordinate2D, size: CGSize) async -> UIImage? {
         let options = MKMapSnapshotter.Options()
         options.region = MKCoordinateRegion(

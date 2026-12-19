@@ -89,9 +89,9 @@ struct ViewModelTests {
         #expect(search.recentItems.count == 2)
         #expect(search.recentItems.first?.stopID == nil)
 
-        search.purgeExpiredRecents(at: mapTimestamp.addingTimeInterval(72 * 60 * 60))
+        recents.purgeExpired(at: mapTimestamp.addingTimeInterval(72 * 60 * 60))
         #expect(search.recentItems.count == 2, "exactly 72 hours is still kept")
-        search.purgeExpiredRecents(at: mapTimestamp.addingTimeInterval(72 * 60 * 60 + 1))
+        recents.purgeExpired(at: mapTimestamp.addingTimeInterval(72 * 60 * 60 + 1))
         #expect(search.recentItems.isEmpty, "one second past 72 hours is expired")
 
         search.recordRecent(stopPlace, at: updated)

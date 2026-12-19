@@ -449,8 +449,4 @@ final class StationIndex {
         }
         return result.sorted()
     }
-
-    func isRailStop(_ stopIndex: Int) -> Bool {
-        stationIndex(for: stopIndex) != nil
-    }
 }

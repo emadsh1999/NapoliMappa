@@ -200,15 +200,6 @@ final class OnDevicePreferenceLearner: @unchecked Sendable {
         return (1 - weight) * prior + weight * learned
     }
 
-    func learnedScore(vector: [Double]) -> Double? {
-        lock.lock()
-        let current = model
-        lock.unlock()
-        guard let current, vector.count == current.weights.count else { return nil }
-        let logit = zip(vector, current.weights).reduce(current.bias) { $0 + $1.0 * $1.1 }
-        return 1 / (1 + exp(-logit))
-    }
-
     func reset() {
         lock.lock()
         model = nil
