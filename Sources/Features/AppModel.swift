@@ -78,22 +78,25 @@ final class AppModel {
     /// Latest accepted location fix. Setting it also remembers the position so
     /// the marker can stay on the last known spot if a fix briefly disappears.
     var userCoordinate: CLLocationCoordinate2D? {
-        get { rawUserCoordinate }
-        set {
-            rawUserCoordinate = newValue
-            if let newValue {
-                retainedUserCoordinate = newValue
-            }
-        }
+        get { locationTracking.userCoordinate }
+        set { locationTracking.setUserCoordinate(newValue) }
     }
-    private var rawUserCoordinate: CLLocationCoordinate2D?
     /// Last position the app actually knows, retained while `userCoordinate`
     /// is briefly nil (for example between updates).
-    private(set) var retainedUserCoordinate: CLLocationCoordinate2D?
+    var retainedUserCoordinate: CLLocationCoordinate2D? {
+        locationTracking.retainedUserCoordinate
+    }
     /// Latest fix metrics used by the marker's accuracy circle and heading cone.
-    private(set) var userHorizontalAccuracy: CLLocationDistance?
-    private(set) var userCourse: CLLocationDirection?
-    var locationState: LocationState = .idle
+    var userHorizontalAccuracy: CLLocationDistance? {
+        locationTracking.userHorizontalAccuracy
+    }
+    var userCourse: CLLocationDirection? {
+        locationTracking.userCourse
+    }
+    var locationState: LocationState {
+        get { locationTracking.locationState }
+        set { locationTracking.locationState = newValue }
+    }
     var recenterToken = 0
 
     /// Coordinate the person marker should draw: the live fix when present,
@@ -188,7 +191,7 @@ final class AppModel {
     /// when walk geometry or the focused leg changes.
     @ObservationIgnored private var overlayRevision = 0
 
-    private let locationProvider = LocationProvider()
+    private let locationTracking: LocationTrackingCoordinator
     private let watchSession: PhoneWatchSession
     private let trip: TripCoordinator
     private let realtime: RealtimeCoordinator
@@ -199,10 +202,8 @@ final class AppModel {
 
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var refreshCadence: RefreshCadence = .idle
-    @ObservationIgnored private var isSceneActive = true
     @ObservationIgnored private var waitingTask: Task<Void, Never>?
     @ObservationIgnored private var directionsTask: Task<Void, Never>?
-    @ObservationIgnored private var locationRequestedAt: Date?
     @ObservationIgnored private var lastDirectionsPlanOrigin: CLLocationCoordinate2D?
     @ObservationIgnored private var lastLocationReplanAt: Date?
 
@@ -226,7 +227,8 @@ final class AppModel {
         mapControlsModel: MapControlsModel? = nil,
         reminderCenter: TripReminderCenter? = nil,
         realtime: RealtimeCoordinator? = nil,
-        widgetPublishing: WidgetPublishingCoordinator? = nil
+        widgetPublishing: WidgetPublishingCoordinator? = nil,
+        locationTracking: LocationTrackingCoordinator? = nil
     ) {
         let transitStore = TransitStore.shared
         store = transitStore
@@ -239,6 +241,8 @@ final class AppModel {
         )
         self.realtime = realtime ?? RealtimeCoordinator()
         self.widgetPublishing = widgetPublishing ?? WidgetPublishingCoordinator()
+        let resolvedLocationTracking = locationTracking ?? LocationTrackingCoordinator()
+        self.locationTracking = resolvedLocationTracking
         if ProcessInfo.processInfo.environment["DEMO_RESET_SAVED_PLACES"] == "1" {
             // Debug/UI-test harness: start the saved-place flow from empty.
             SavedPlaceStorage.save([], to: SavedPlacesStore.sharedDefaults)
@@ -322,50 +326,26 @@ final class AppModel {
         watchSession.activate()
         watchSession.publish(savedPlaces: savedPlaces)
 
-        locationProvider.onUpdate = { [weak self] location in
-            Task { @MainActor in
-                guard let self else { return }
-                self.locationDidChange(location)
-            }
+        resolvedLocationTracking.hasRouteContext = { [weak self] in
+            self?.hasRouteContext ?? false
         }
-
-        locationProvider.onAuthorization = { [weak self] status in
-            Task { @MainActor in
-                guard let self else { return }
-                switch status {
-                case .authorizedWhenInUse, .authorizedAlways:
-                    if self.locationState == .denied || self.locationState == .idle {
-                        self.locationState = .requesting
-                        self.locationRequestedAt = Date()
-                    }
-                case .denied, .restricted:
-                    self.locationState = .denied
-                case .notDetermined:
-                    break
-                @unknown default:
-                    break
-                }
-            }
+        resolvedLocationTracking.needsWidgetPublish = { [weak self] in
+            self?.widgetPublishing.needsLocationPublish ?? false
         }
-
-        locationProvider.onFailure = { [weak self] _ in
-            Task { @MainActor in
-                guard let self else { return }
-                if self.userCoordinate == nil {
-                    self.locationState = .unavailable
-                }
-            }
+        resolvedLocationTracking.onPublishWidget = { [weak self] in
+            self?.publishWidgetPayload()
+        }
+        resolvedLocationTracking.onLocationAccepted = { [weak self] location in
+            self?.locationDidChange(location)
         }
 
         if ProcessInfo.processInfo.environment["SKIP_LOCATION"] == "1" {
             // Debug/testing fallback: stand near Piazza Dante.
             userCoordinate = CLLocationCoordinate2D(latitude: 40.8437, longitude: 14.2527)
-            userHorizontalAccuracy = 35
+            resolvedLocationTracking.userHorizontalAccuracy = 35
             locationState = .demo
         } else {
-            locationState = .requesting
-            locationRequestedAt = Date()
-            locationProvider.start()
+            resolvedLocationTracking.start()
         }
 
         applyDebugFlags()
@@ -394,7 +374,7 @@ final class AppModel {
     func recenterOnUser() {
         guard displayedUserCoordinate != nil else { return }
         if userCoordinate != nil {
-            locationProvider.refreshIdleLocation()
+            locationTracking.refreshIdleLocation()
         }
         recenterToken &+= 1
     }
@@ -403,16 +383,10 @@ final class AppModel {
     /// foreground stops the model clock and realtime polling unless a trip is
     /// being followed; returning refreshes once and takes a fresh coarse fix.
     func setSceneActive(_ active: Bool) {
-        guard isSceneActive != active else { return }
-        isSceneActive = active
+        guard locationTracking.setSceneActive(active) else { return }
         if active {
-            updateLocationTracking()
-            locationProvider.refreshIdleLocation()
             refresh()
         } else {
-            // Background: never keep foreground-only tracking alive. A
-            // followed trip keeps its own background tracking until it ends.
-            locationProvider.setForegroundTracking(false, requestIdleFix: false)
             updateRefreshLoop()
         }
     }
@@ -431,25 +405,12 @@ final class AppModel {
             || destinationPlace != nil
     }
 
-    private func updateLocationTracking() {
-        let wants = isSceneActive && hasRouteContext
-        locationProvider.setForegroundTracking(wants, requestIdleFix: isSceneActive)
-    }
-
-    /// Called for every accepted location fix. The dot is driven by
-    /// `userCoordinate`; an open route/directions/place card also refreshes its
-    /// walking distance (and re-plans after a meaningful move) while the app is
-    /// in the foreground. Nothing here starts background location.
+    /// Called after every accepted location fix. The coordinator has already
+    /// updated the dot and published the shared location; an open
+    /// route/directions/place card refreshes its walking distance (and re-plans
+    /// after a meaningful move) while the app is in the foreground.
     private func locationDidChange(_ location: CLLocation) {
-        userCoordinate = location.coordinate
-        userHorizontalAccuracy = location.horizontalAccuracy
-        userCourse = UserLocationPresentation.heading(from: location.course)
-        locationState = .live
-        let movedSignificantly = SharedLocationStore.record(location)
-        if movedSignificantly || widgetPublishing.needsLocationPublish {
-            publishWidgetPayload()
-        }
-        guard isSceneActive else { return }
+        guard locationTracking.isSceneActive else { return }
         if isRiding {
             refresh()
             return
@@ -495,15 +456,6 @@ final class AppModel {
         let distanceText = Measurement(value: Double(meters), unit: UnitLength.meters)
             .formatted(.measurement(width: .abbreviated, usage: .road, numberFormatStyle: .number.precision(.fractionLength(0))))
         return String(localized: "\(distanceText) · about \(minutes) min walk")
-    }
-
-    private func updateLocationTimeout() {
-        guard locationState == .requesting,
-              let requested = locationRequestedAt,
-              Date().timeIntervalSince(requested) > 12 else { return }
-        // Keep "Finding your location…" while the permission dialog is up.
-        guard locationProvider.authorizationStatus != .notDetermined else { return }
-        locationState = .unavailable
     }
 
     // MARK: - Selection
@@ -1986,7 +1938,7 @@ final class AppModel {
     // MARK: - Live Activity
 
     private func startRideTracking() {
-        locationProvider.beginTripTracking()
+        locationTracking.beginTripTracking()
         refreshLiveActivity(at: currentDate())
     }
 
@@ -1999,10 +1951,10 @@ final class AppModel {
         rideStartedWall = nil
         cancelLeaveNotification()
         trip.endLiveActivity()
-        locationProvider.endTripTracking()
+        locationTracking.endTripTracking()
         // If the route/directions card is still open, endTripTracking drops
         // back to foreground-only tracking; otherwise the radio idles.
-        updateLocationTracking()
+        locationTracking.updateTracking()
     }
 
     /// Called after every refresh and when riding starts. The coordinator owns
@@ -2027,7 +1979,7 @@ final class AppModel {
         if arrived {
             // Keep the arrival card visible briefly, then the system dismisses
             // it; stop using background location now.
-            locationProvider.endTripTracking()
+            locationTracking.endTripTracking()
         }
         // Saved places, next departures and the current trip live in one
         // versioned App Group payload. This is a no-op when nothing changed.
@@ -2224,8 +2176,8 @@ final class AppModel {
     // MARK: - Refresh
 
     func refresh() {
-        updateLocationTimeout()
-        updateLocationTracking()
+        locationTracking.updateLocationTimeout()
+        locationTracking.updateTracking()
         defer { updateRefreshLoop() }
 
         let current = currentDate()
@@ -2496,7 +2448,7 @@ final class AppModel {
         // followed, so an idle backgrounded app does no network or join work.
         realtime.pollIfNeeded(
             now: Date(),
-            isSceneActive: isSceneActive,
+            isSceneActive: locationTracking.isSceneActive,
             isRiding: isRiding,
             rerankKey: { [weak self] snapshot in
                 self?.realtimeRerankKey(for: snapshot) ?? 0
@@ -2559,7 +2511,7 @@ final class AppModel {
             tripArrived: tripProgress?.phase == .arrived,
             isWaiting: isWaiting,
             hasRouteActivity: hasRouteContext,
-            isSceneActive: isSceneActive
+            isSceneActive: locationTracking.isSceneActive
         )
         guard cadence != refreshCadence || (cadence != .idle && refreshTask == nil) else { return }
         refreshTask?.cancel()
@@ -2627,7 +2579,7 @@ final class AppModel {
         if let origin = store.stop(at: originIndex) {
             selectedStopIndex = originIndex
             userCoordinate = origin.coordinate
-            userHorizontalAccuracy = 35
+            locationTracking.userHorizontalAccuracy = 35
         }
         if let destinationStop = store.stop(at: destinationIndex) {
             trackedDestinationIndex = destinationIndex
@@ -2742,7 +2694,7 @@ final class AppModel {
                let latitude = Double(parts[0]),
                let longitude = Double(parts[1]) {
                 userCoordinate = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
-                userHorizontalAccuracy = 35
+                locationTracking.userHorizontalAccuracy = 35
                 locationState = .demo
             }
         }

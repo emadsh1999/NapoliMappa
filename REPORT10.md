@@ -96,6 +96,34 @@ lint, full unit + UI tests and app/widget/Watch builds.
     TEST SUCCEEDED **`; compiler warnings 0.
   - App build: `** BUILD SUCCEEDED **`; widget build: `** BUILD SUCCEEDED **`;
     Watch build: `** BUILD SUCCEEDED **`.
+- **Commit:** `1130e76` (Round 10: extract SavedPlacesCoordinator with characterization tests).
+
+### 3. Location policy → `LocationTrackingCoordinator`
+
+- **Characterization tests first:** `Tests/LocationTrackingCharacterizationTests.swift`
+  (3 tests): the preview model exposes the demo fix, accuracy, retained
+  coordinate and recenter token; recentering without a displayed fix keeps the
+  retained position; scene-phase toggles keep the demo fix and are idempotent.
+  Ran green before the move (`Test run with 3 tests in 1 suite passed`).
+- **Moved:** the `LocationProvider` lifecycle and its update/authorization/
+  failure callbacks, observable location state (`userCoordinate`,
+  `retainedUserCoordinate`, `userHorizontalAccuracy`, `userCourse`,
+  `locationState`), scene-active foreground tracking, the 12 s fix timeout,
+  `SharedLocationStore.record` and the significant-move/needs-first-location
+  widget publish trigger into `Sources/Features/LocationTrackingCoordinator.swift`.
+  `LocationProvider` conforms to a small `LocationProviding` protocol so tests
+  can inject a fake. `AppModel` forwards the same public properties and keeps
+  refresh/re-planing via weak closures; trip tracking calls stay explicit.
+- **New line count:** `AppModel.swift` 2,862 → 2,814; new coordinator 163 lines.
+- **Verification after move/commit:**
+  - Focused: `LocationTrackingCharacterizationTests` (3), `UserLocationMarkerTests`
+    (9 XCTest) and `HeatPolicyTests` (8 Swift Testing) green.
+  - `./scripts/lint.sh`: exit 0.
+  - Full tests: `Executed 190 tests, with 0 failures`; `Test run with 77
+    tests in 15 suites passed`; `Executed 14 tests, with 0 failures`; `**
+    TEST SUCCEEDED **`; compiler warnings 0.
+  - App build: `** BUILD SUCCEEDED **`; widget build: `** BUILD SUCCEEDED **`;
+    Watch build: `** BUILD SUCCEEDED **`.
 - **Commit:** filled in the final report commit list.
 
 ## Repository tidy-up
