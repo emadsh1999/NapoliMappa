@@ -2130,6 +2130,556 @@
           }
         }
       }
+    },
+    "the bus": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "il bus"
+          }
+        }
+      }
+    },
+    "the line": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "la linea"
+          }
+        }
+      }
+    },
+    "your stop": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "la tua fermata"
+          }
+        }
+      }
+    },
+    "the next line": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "la prossima linea"
+          }
+        }
+      }
+    },
+    "the next stop": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "la prossima fermata"
+          }
+        }
+      }
+    },
+    "You have arrived": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sei arrivato"
+          }
+        }
+      }
+    },
+    "Arrived": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrivato"
+          }
+        }
+      }
+    },
+    "Walk": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A piedi"
+          }
+        }
+      }
+    },
+    "Transfer": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambio"
+          }
+        }
+      }
+    },
+    "Final walk": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tratto finale"
+          }
+        }
+      }
+    },
+    "At stop": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alla fermata"
+          }
+        }
+      }
+    },
+    "On board": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A bordo"
+          }
+        }
+      }
+    },
+    "Bus passed": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bus passato"
+          }
+        }
+      }
+    },
+    "Off route": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fuori percorso"
+          }
+        }
+      }
+    },
+    "Board line %@ at %@, %@ (%lld min)": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prendi la linea %1$@ a %2$@, %3$@ (%4$lld min)"
+          }
+        }
+      }
+    },
+    "then walk %lld min to %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "poi cammina %1$lld min fino a %2$@"
+          }
+        }
+      }
+    },
+    "Then board line %@ at %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Poi prendi la linea %1$@ a %2$@"
+          }
+        }
+      }
+    },
+    "Walk %lld min to %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cammina %1$lld min fino a %2$@"
+          }
+        }
+      }
+    },
+    "Head to %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vai a %@"
+          }
+        }
+      }
+    },
+    "Transfer: walk %lld min to %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambio: cammina %1$lld min fino a %2$@"
+          }
+        }
+      }
+    },
+    "Transfer to %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambio a %@"
+          }
+        }
+      }
+    },
+    "Walk to %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cammina fino a %@"
+          }
+        }
+      }
+    },
+    "Next departure at %@ (%lld min)": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prossima partenza alle %1$@ (%2$lld min)"
+          }
+        }
+      }
+    },
+    "No more departures today": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessun'altra corsa oggi"
+          }
+        }
+      }
+    },
+    "You missed %@ at %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hai perso %1$@ a %2$@"
+          }
+        }
+      }
+    },
+    "You missed %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hai perso %@"
+          }
+        }
+      }
+    },
+    "Stay on for %lld stops, then walk %lld min to %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resta a bordo per %1$lld fermate, poi cammina %2$lld min fino a %3$@"
+          }
+        }
+      }
+    },
+    "Stay on for %lld stops, then board at %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resta a bordo per %1$lld fermate, poi sali a %2$@"
+          }
+        }
+      }
+    },
+    "Stay on for %lld stops": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resta a bordo per %lld fermate"
+          }
+        }
+      }
+    },
+    "Vehicle is at the stop": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il mezzo è alla fermata"
+          }
+        }
+      }
+    },
+    "Get off at %@, then walk %lld min to %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scendi a %1$@, poi cammina %2$lld min fino a %3$@"
+          }
+        }
+      }
+    },
+    "Get off at %@, then board line %@ at %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scendi a %1$@, poi prendi la linea %2$@ a %3$@"
+          }
+        }
+      }
+    },
+    "Get off at %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scendi a %@"
+          }
+        }
+      }
+    },
+    "Get off at the next stop": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scendi alla prossima fermata"
+          }
+        }
+      }
+    },
+    "at %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "a %@"
+          }
+        }
+      }
+    },
+    "Continue %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continua per %@"
+          }
+        }
+      }
+    },
+    "%@ · in %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · tra %2$@"
+          }
+        }
+      }
+    },
+    "%lld m": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld m"
+          }
+        }
+      }
+    },
+    "You're at %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sei a %@"
+          }
+        }
+      }
+    },
+    "%@ leaves at %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ parte alle %2$@"
+          }
+        }
+      }
+    },
+    "On board %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A bordo della %@"
+          }
+        }
+      }
+    },
+    "You're at %@ — get off here": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sei a %@ — scendi qui"
+          }
+        }
+      }
+    },
+    "Finding a new walking route to %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerco un nuovo percorso a piedi per %@"
+          }
+        }
+      }
+    },
+    "Arrived at %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sei arrivato a %@"
+          }
+        }
+      }
+    },
+    "Off route — finding a new walking route": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fuori percorso — cerco un nuovo percorso a piedi"
+          }
+        }
+      }
+    },
+    "Trip progress": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avanzamento viaggio"
+          }
+        }
+      }
+    },
+    "End trip": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Termina viaggio"
+          }
+        }
+      }
+    },
+    "Next departure": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prossima partenza"
+          }
+        }
+      }
+    },
+    "Use next departure": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa la prossima partenza"
+          }
+        }
+      }
+    },
+    "End this trip?": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminare questo viaggio?"
+          }
+        }
+      }
+    },
+    "End anyway": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Termina comunque"
+          }
+        }
+      }
+    },
+    "Keep going": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continua"
+          }
+        }
+      }
+    },
+    "You haven't arrived yet. Navigation and reminders will stop.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non sei ancora arrivato. Navigazione e promemoria si fermeranno."
+          }
+        }
+      }
+    },
+    "Arrival time": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ora di arrivo"
+          }
+        }
+      }
+    },
+    "Line %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Linea %@"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

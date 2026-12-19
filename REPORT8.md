@@ -10,7 +10,8 @@ schemes built, and must add zero new compiler warnings. One commit per step:
 | Step | Commit | Title | Tests after step |
 | --- | --- | --- | --- |
 | 1 | `9b4939d` | Fix release blockers and keep foreground location live for open route cards | 137 XCTest + 64 Swift Testing (12 suites) + 9 XCUITests |
-| 2 | this commit | Keep route options stable, hide learning and add privacy | 142 XCTest + 65 Swift Testing (12 suites) + 11 XCUITests |
+| 2 | `100783b` | Keep route options stable, hide learning and add privacy | 142 XCTest + 65 Swift Testing (12 suites) + 11 XCUITests |
+| 3 | this commit | Start trip + real trip navigation | 152 XCTest + 65 Swift Testing (12 suites) + 12 XCUITests |
 
 ## Skills
 
@@ -23,6 +24,7 @@ SwiftUI review of the changed files and the fixes made.
 | --- | --- | --- |
 | 1 | HIG — surface capabilities, truthful permissions and live feedback that match user expectations; SwiftUI — keep state changes explicit and testable rather than hidden in lifecycle side effects. | **HIG:** location now has three honest, documented modes (idle one-shot, foreground route card, followed trip) instead of requesting background tracking for a simple place card; the open place card shows a live distance/walk estimate while foreground updates run; Time Sensitive is declared only where used (arriving vehicle alerts); version and export-compliance answers are embedded so TestFlight/App Store Connect do not block. **SwiftUI/model:** every `CLLocationManager` switch goes through one `LocationMode` table; `setForegroundTracking` is idempotent so `refresh()` cannot restart updates on every tick; backgrounding always turns foreground-only updates off while an active trip keeps its own background updates; the simulated-walk UI test uses real Core Location. No outstanding findings. |
 | 2 | HIG — keep user choices visible and stable, and state privacy in plain language; SwiftUI — drive list order/selection from an explicit pure policy and expose real selected state to accessibility. | **HIG:** a tapped route expands its itinerary in place, keeps the sheet open, and never hides or consumes another option; the chosen row has a clear accent border and stays selected through live polls; only the first row can show “Suggested” and only when it is not already “Fastest”; learning labels, reasons and counts are gone from route screens; Settings opens with a plain-language Privacy link and keeps opt-out/reset/delete controls. **SwiftUI/model:** `RouteOptionOrder.merge` is a pure value-type policy tested independently, never drops an ID, refreshes by ID, and only moves the top suggestion when explicitly asked; `AppModel` uses it for live rerank, walking refinement and timer refresh; `TransitJourneyRow` exposes `.isSelected` and an accessibility value; route rows use a dedicated `route-option-` identifier so map overlay IDs cannot collide. No outstanding findings. |
+| 3 | HIG — one clear current instruction at a glance, confirm early trip end; SwiftUI — pure testable state machine driving UI. | **HIG:** the compact card leads with one large current instruction (“Walk 5 min to TOLEDO”), a quieter next instruction (“Board line L1 at TOLEDO, 12:08 (8 min)”), then turn hint, progress bar + percent, and a full-width 44 pt End trip button; states are never colour-only (off-route and missed-bus have icons + words), VoiceOver gets “Arrival time, HH:mm” as label + value, and ending before arrival uses a destructive alert with “Keep going” vs “End anyway”. **SwiftUI/model:** `TripNavigator` is a pure `Sendable` value state machine (`advance`) with edge-event output; the card renders `navigationInstruction` only and has no scheduling/GPS logic; automatic phase/leg changes drive focus and reminders from one place; the alert replaced `confirmationDialog` after the simulator accessibility tree showed the cancel action missing from the dialog. No outstanding Step 3 findings. |
 
 ## Step 1 — Release blockers and foreground location
 
@@ -285,3 +287,143 @@ SUMMARY step=step2 lint=0 test=0 widget=0 watch=0
   server contract and an updated `docs/PRIVACY.md` + Privacy screen before release.
 - No physical device means App Group availability and real Lock Screen/Dynamic
   Island rendering remain to be checked in later steps/manual portal steps.
+
+## Step 3 — Start trip and real trip navigation
+
+Rule applied: **HIG** — one clear current instruction at a glance and confirm
+ending early; **SwiftUI** — a pure, testable navigation state machine drives the
+compact card, reminders and Live Activity inputs.
+
+### Root causes and fixes
+
+| Problem | Root cause | Fix |
+| --- | --- | --- |
+| “Follow trip” / “Follow bus” only animated position; there was no real navigation | `startTrip`/`toggleRiding` existed only as line/vehicle following; no state machine tracked walking, waiting, on-board, transfer, final walk or arrival, and no navigation card existed. | Renamed the action to **Start trip** in the destination card, tracked card and selected route row (`route-start-trip` / `trip-start-button`); starting now resets navigation, selects the focused leg, requests permissions only then, starts ride tracking and schedules reminders. The old “Stop following” / “Get off” actions are **End trip**. |
+| Navigation phases depended on a clock countdown | Old `TripProgress.advance` was schedule-driven with no GPS or vehicle evidence and had no missed-bus/off-route handling. | Added pure `Sources/Models/TripNavigator.swift` with the required hysteresis thresholds (40 m boarding, 80 m alighting, 40 m destination, 60/30 m off-route, 60 m vehicle/rider tolerance, 1.6 latch exit). Walking advances only with GPS at the stop; boarding requires the followed live vehicle at the stop/within rider tolerance (scheduled fallback only when no vehicle exists and the rider is at the stop after departure); alighting requires the vehicle at the alighting stop or GPS within 80 m; arrival is terminal. Legs, arrival and reminders update from the real focused/live vehicle, not the clock. |
+| No turn-by-turn walking or off-route recovery | Walking legs only had straight/polyline geometry, and nothing compared GPS to a route. | `MapKitWalkingDirectionsProvider` now extracts `MKRoute.steps` as `WalkingStep`s (instruction, distance, SF Symbol); `TripNavigator` projects GPS onto the real walking polyline, scales step progress to the geometry and shows the next turn + distance. Walking more than 60 m from a real route emits `.offRoute`; staying within 30 m clears it. `AppModel` automatically requests a new MapKit walking route from the current position (throttled to 15 s), replaces the leg geometry/minutes and clears the banner; approximate/dashed routes never produce false off-route detections. |
+| Missed bus left the rider waiting forever | No check compared the live vehicle sequence with the boarding position, and there was no rebooking path. | While waiting, a vehicle whose stop sequence passed the boarding stop (or pulled away after being near) creates `MissedBusOffer` with the next scheduled departure on that route/direction/stop, or “No more departures today”. The card shows “You missed R1 at Corso A” and a **Use next departure** button; `AppModel.useNextDeparture()` replaces the ride via `TransitJourney.replacingRide(at:with:)` (shifting later legs/arrival, preserving the full leg array), resets the navigator/focus and reschedules notifications. |
+| No “get off next stop” feedback, haptics or local alerts | Reminder planner only scheduled per-leg leave/arriving reminders; no navigation-edge events existed. | `TripNavigator` emits once-per-change events (`reachedStop`, `boarded`, `getOffAtNextStop`, `alighted`, `missedBus`, `offRoute`, `backOnRoute`, `arrived`). Added `TripHaptics` (soft impacts for normal transitions, warning/success notifications for off-route/missed/arrived, disabled by `DEMO_DISABLE_HAPTICS=1`) and `TripNotificationPlanner.eventPlans` producing quiet one-shot active reminders (`playsSound = false`, no Time Sensitive) with stable `howtogo.event.<journeyID>.<key>` identifiers; rebooking replaces the old event request instead of duplicating. No spoken audio is used. |
+| No clear arrival state or safe early end | `isRiding` could only be toggled off silently; arrival had no explicit “You have arrived” UI. | The compact `TripNavigationCard` shows “You have arrived” with a green state and one-tap End trip; ending before arrival opens an alert “End this trip?” with **End anyway** (destructive) and **Keep going** (cancel). `endTrip()` clears navigator/progress/instruction, cancels reroute and reminder work, stops ride tracking and the Live Activity, while keeping the arrived state visible until the rider ends it. |
+| New navigation copy had no Italian strings | `Localizable.xcstrings` lacked all new instruction/notification/confirmation keys. | Added 55 keys (catalog now 268 keys) with Italian translations in compact format, including positional placeholders for multi-argument formats; no existing translation was overwritten. |
+
+### Tests and evidence
+
+- `Tests/TripNavigatorTests.swift` (8 XCTest): clock-only walking does not
+  advance and GPS at the stop latches waiting (with hysteresis); live vehicle
+  boards, decrements stops, emits one `getOffAtNextStop`, alights and arrives
+  with the exact required copy (“Walk 5 min to Corso A”, “Board line R1 at
+  Corso A, 08:00 (10 min)”, “Stay on for 2 stops”, “Get off at the next stop”,
+  “You have arrived”); scheduled fallback only after departure; missed bus
+  offers the 09:00 next departure (“You missed R1 at Corso A” / “Next departure
+  at 09:00 (68 min)”) and “No more departures today” with no later run; real
+  walking polyline gives steps/progress, enters off-route >60 m once and clears
+  within 30 m with `backOnRoute`; final walk reaches the destination and arrival
+  is terminal; two-ride transfer walks to R2 with transfer instructions;
+  `replacingRide` shifts later legs/arrival/wait minutes and ignores an
+  out-of-range index.
+- `Tests/WalkingRouterTests.testMapKitStepsArePreservedOnRealRoutesAndNeverOnApproximateOnes`
+  (1 XCTest): MapKit steps survive on real routes, symbols map to SF Symbols,
+  and approximate routes never carry steps.
+- `Tests/TripNotificationPlannerTests.testEventPlansAreQuietSingleAlertsWithStableIdentifiers`
+  (1 XCTest): at-stop, missed-bus, on-board, next-stop, off-route and arrived
+  plans have stable identifiers, `.navigationEvent` kind, `.active`
+  interruption, `playsSound == false`, and localized copy.
+- `UITests/Round8UITests.testStartingATripShowsNavigationCardAndEndingAsksForConfirmation`
+  (1 XCUITest): launches the real app with deterministic demo clock/location,
+  opens Garibaldi transit options, selects an option, taps **Start trip**,
+  asserts `trip-navigation-card`, `trip-nav-primary` non-empty (“Walk 5 min to
+  TOLEDO” with real MapKit hint “Start on Via Aurelio Fierro”), “Trip progress”,
+  taps **End trip**, checks the “End this trip?” alert and message, chooses
+  **Keep going** (card stays), then **End anyway** (card disappears). Screenshots
+  `trip-navigation-card` and `trip-end-confirmation` were exported from the test
+  result and visually reviewed: the card is legible above the directions
+  sheet in the compact medium detent with large current instruction, quieter
+  next step, 0% progress and full-width 44 pt End trip button; the alert shows
+  Keep going beside the red End anyway.
+
+Counts after Step 3: **152 XCTest** (+10), **65 Swift Testing in 12 suites**
+(unchanged), **12 XCUITests** (+1).
+
+### Verification — Step 3 (real command output)
+
+`/tmp/r8-verify.sh step3` runs `xcodegen generate`, `./scripts/lint.sh`, the
+full `HowToGo` test action (unit + UI tests), then widget and watch scheme
+builds:
+
+```text
+== xcodegen ==
+⚙️  Generating plists...
+⚙️  Generating project...
+⚙️  Writing project...
+Created project at /Users/emad/Desktop/NapoliMappa/HowToGo.xcodeproj
+== lint ==
+lint exit=0
+== test ==
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.678 (0.679) seconds
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.007 (0.009) seconds
+	 Executed 8 tests, with 0 failures (0 unexpected) in 1.573 (1.574) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.184 (0.185) seconds
+	 Executed 11 tests, with 0 failures (0 unexpected) in 0.009 (0.011) seconds
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.047 (0.048) seconds
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.253 (0.254) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.100 (0.101) seconds
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.021 (0.023) seconds
+	 Executed 7 tests, with 0 failures (0 unexpected) in 0.007 (0.008) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.564 (0.565) seconds
+	 Executed 8 tests, with 0 failures (0 unexpected) in 0.003 (0.005) seconds
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.713 (0.714) seconds
+	 Executed 11 tests, with 0 failures (0 unexpected) in 0.010 (0.012) seconds
+	 Executed 8 tests, with 0 failures (0 unexpected) in 0.009 (0.011) seconds
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.005 (0.006) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.004 (0.005) seconds
+	 Executed 13 tests, with 0 failures (0 unexpected) in 0.007 (0.009) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.006 (0.007) seconds
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.008 (0.009) seconds
+	 Executed 152 tests, with 0 failures (0 unexpected) in 4.564 (4.601) seconds
+	 Executed 152 tests, with 0 failures (0 unexpected) in 4.564 (4.604) seconds
+2026-12-19 01:09:42.746538+0100 HowToGo[56880:2447984] [MKCoreLocationProvider] CLLocationManager(<CLLocationManager: 0x110e008f0>) for <MKCoreLocationProvider: 0x1072bf240> did fail with error: Error Domain=kCLErrorDomain Code=0 "(null)"
+✔ Test run with 65 tests in 12 suites passed after 1.113 seconds.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 25.663 (25.667) seconds
+	 Executed 6 tests, with 0 failures (0 unexpected) in 81.430 (81.434) seconds
+	 Executed 4 tests, with 0 failures (0 unexpected) in 62.979 (62.983) seconds
+	 Executed 12 tests, with 0 failures (0 unexpected) in 170.073 (170.086) seconds
+	 Executed 12 tests, with 0 failures (0 unexpected) in 170.073 (170.087) seconds
+** TEST SUCCEEDED **
+test exit=0
+== app product version ==
+0.2.0
+2
+false
+== widget build ==
+2026-12-19 01:12:49.264 appintentsmetadataprocessor[57857:2460745] warning: Metadata extraction skipped, no AppIntents.framework dependency found
+** BUILD SUCCEEDED **
+widget exit=0
+== watch build ==
+2026-12-19 01:13:00.301 appintentsmetadataprocessor[58184:2462522] warning: Metadata extraction skipped, no AppIntents.framework dependency found
+** BUILD SUCCEEDED **
+watch exit=0
+SUMMARY step=step3 lint=0 test=0 widget=0 watch=0
+```
+
+- `grep -E "warning:"` over the full test, widget and watch logs found **zero**
+  compiler warnings in app/test code; only the two pre-existing
+  `appintentsmetadataprocessor` messages from widget/watch remain.
+- The first targeted UI run failed because SwiftUI's `confirmationDialog`
+  exposed only “End anyway” in the simulator accessibility tree with no
+  cancel button; replaced it with a standard `.alert` with **Keep going**
+  (cancel) and **End anyway** (destructive), then the targeted and full runs
+  passed. This is recorded rather than hidden because it changed the final UI.
+
+### Unverified / limitations (Step 3 scope)
+
+- No physical iPhone: real GPS drift, real Core Location updates while walking
+  and real haptic feedback could not be felt or measured; haptic calls are
+  compiled and gated, and the state transitions are covered by pure tests.
+- The UI test proves the real start-trip flow, MapKit walking hint, compact
+  card and end-trip confirmation on the simulator, but a complete on-board ride
+  with a live ANM vehicle, missed-bus offer button, off-route automatic
+  reroute and a real local notification delivery were not reproduced against
+  the live feed (they are covered by deterministic unit tests with fake GPS and
+  scheduled/live vehicle snapshots).
+- No real notification permission/delivery on hardware; no real Lock Screen or
+  Dynamic Island checks yet (Step 4 scope).

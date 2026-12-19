@@ -102,16 +102,33 @@ struct TransitJourneyRow: View {
                 Divider()
                     .padding(.vertical, 2)
                 TransitItinerary(model: model, journey: journey)
-                Button {
-                    model.closeDirections()
-                } label: {
-                    Label("Show on map", systemImage: "map")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
+                HStack(spacing: 10) {
+                    Button {
+                        model.closeDirections()
+                    } label: {
+                        Label("Show on map", systemImage: "map")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                    }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+
+                    if !model.isRiding, model.canFollowTrip {
+                        Button {
+                            model.startTrip()
+                            model.closeDirections()
+                        } label: {
+                            Label("Start trip", systemImage: "location.fill")
+                                .font(.subheadline.weight(.semibold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 8)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .buttonBorderShape(.capsule)
+                        .accessibilityIdentifier("route-start-trip")
+                    }
                 }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.capsule)
             }
         }
         .padding(14)

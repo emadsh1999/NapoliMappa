@@ -13,6 +13,7 @@ struct MapCardView: View {
     @Environment(SearchViewModel.self) private var searchModel
     @Environment(SavedPlacesViewModel.self) private var savedPlacesModel
     @State private var showClearRecentsConfirmation = false
+    @State private var showEndTripConfirmation = false
     /// Captured when the card appears; recent ages are static text rather
     /// than a live-updating relative date that ticks every minute.
     @State private var recentAgeReference = Date()
@@ -133,6 +134,14 @@ struct MapCardView: View {
                 savedPlacesModel.cancelPendingRemoval()
             }
         }
+        .alert("End this trip?", isPresented: $showEndTripConfirmation) {
+            Button("End anyway", role: .destructive) {
+                model.endTrip()
+            }
+            Button("Keep going", role: .cancel) {}
+        } message: {
+            Text("You haven't arrived yet. Navigation and reminders will stop.")
+        }
         .alert("Rename saved place", isPresented: renamingBinding) {
             TextField("Name", text: $renameText)
             Button("Save") {
@@ -209,6 +218,16 @@ struct MapCardView: View {
                 if !isPresented { renaming = nil }
             }
         )
+    }
+
+    /// Asks before ending a trip that has not arrived yet; a completed trip
+    /// can be dismissed immediately.
+    private func requestEndTrip() {
+        if model.tripHasArrived {
+            model.endTrip()
+        } else {
+            showEndTripConfirmation = true
+        }
     }
 
     private func setDetent(_ detent: PresentationDetent) {
@@ -850,6 +869,10 @@ struct MapCardView: View {
                     .accessibilityLabel("Clear destination")
                 }
 
+                if model.isRiding, model.navigationInstruction != nil {
+                    TripNavigationCard(model: model, onEndTrip: requestEndTrip)
+                }
+
                 TravelModePicker(selection: model.directionsMode) { mode in
                     model.setDirectionsMode(mode)
                 }
@@ -881,21 +904,13 @@ struct MapCardView: View {
                     .buttonStyle(.plain)
                 }
 
-                if model.isRiding, let progress = model.rideProgress {
-                    Text(progress.stopsRemaining == 0
-                         ? "You're at your stop — get off here"
-                         : "Get off in \(progress.stopsRemaining) stop\(progress.stopsRemaining == 1 ? "" : "s") · about \(progress.minutesRemaining ?? 0) min")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.green)
-                    if let next = progress.nextStopName, progress.stopsRemaining > 0 {
-                        Text("Next stop: \(next)")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                } else if model.isRiding, model.selectedJourney == nil, let stops = model.focusedStopsAway {
+                if model.isRiding,
+                   model.navigationInstruction == nil,
+                   model.selectedJourney == nil,
+                   let stops = model.focusedStopsAway {
                     Text(stops == 0
                          ? "At your stop — get off here"
-                         : "\(stops) stop\(stops == 1 ? "" : "s") to \(model.selectedStop?.name ?? "your stop")")
+                         : "\(stops) stop\(stops == 1 ? "" : "s") to \(model.selectedStop?.name ?? String(localized: "your stop"))")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.green)
                 }
@@ -909,20 +924,28 @@ struct MapCardView: View {
                     }
                     .buttonStyle(.borderedProminent)
 
-                    if model.canFollowTrip || model.isRiding {
+                    if model.isRiding {
+                        if model.navigationInstruction == nil {
+                            Button {
+                                requestEndTrip()
+                            } label: {
+                                Label("End trip", systemImage: "stop.fill")
+                                    .frame(minHeight: 44)
+                            }
+                            .buttonStyle(.bordered)
+                            .tint(.red)
+                            .accessibilityIdentifier("trip-end-button")
+                        }
+                    } else if model.canFollowTrip || model.canFollowLiveBus {
                         Button {
-                            model.toggleRiding()
+                            model.startTrip()
                         } label: {
-                            Label(
-                                model.isRiding
-                                    ? "Stop following"
-                                    : (model.canFollowLiveBus ? "Follow bus" : "Follow trip"),
-                                systemImage: model.isRiding ? "stop.fill" : "location.fill"
-                            )
-                            .frame(minHeight: 44)
+                            Label("Start trip", systemImage: "location.fill")
+                                .frame(minHeight: 44)
                         }
                         .buttonStyle(.bordered)
-                        .tint(model.isRiding ? .red : .accentColor)
+                        .tint(.accentColor)
+                        .accessibilityIdentifier("trip-start-button")
                     }
                 }
                 .font(.subheadline.weight(.semibold))
@@ -1125,13 +1148,21 @@ struct MapCardView: View {
                     }
                 }
 
-                if model.isRiding, let destination = model.trackedDestination {
+                if model.isRiding, model.navigationInstruction != nil {
+                    TripNavigationCard(model: model, onEndTrip: requestEndTrip)
+                }
+
+                if model.isRiding,
+                   model.navigationInstruction == nil,
+                   let destination = model.trackedDestination {
                     Text("On board → \(destination.name)")
                         .font(.caption)
                         .foregroundStyle(.green)
                 }
 
-                if model.isRiding, let progress = model.rideProgress {
+                if model.isRiding,
+                   model.navigationInstruction == nil,
+                   let progress = model.rideProgress {
                     Text(progress.stopsRemaining == 0
                          ? "You're at your stop — get off here"
                          : "Get off in \(progress.stopsRemaining) stop\(progress.stopsRemaining == 1 ? "" : "s") · about \(progress.minutesRemaining ?? 0) min")
@@ -1142,10 +1173,13 @@ struct MapCardView: View {
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
-                } else if model.isRiding, model.selectedJourney == nil, let stops = model.focusedStopsAway {
+                } else if model.isRiding,
+                          model.navigationInstruction == nil,
+                          model.selectedJourney == nil,
+                          let stops = model.focusedStopsAway {
                     Text(stops == 0
                          ? "At your stop — get off here"
-                         : "\(stops) stop\(stops == 1 ? "" : "s") to \(model.selectedStop?.name ?? "your stop")")
+                         : "\(stops) stop\(stops == 1 ? "" : "s") to \(model.selectedStop?.name ?? String(localized: "your stop"))")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.green)
                 }
@@ -1185,12 +1219,15 @@ struct MapCardView: View {
 
                 HStack(spacing: 10) {
                     if model.isRiding {
-                        Button("Get off") {
-                            model.toggleRiding()
+                        if model.navigationInstruction == nil {
+                            Button("End trip") {
+                                requestEndTrip()
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(.red)
+                            .frame(minHeight: 44)
+                            .accessibilityIdentifier("trip-end-button")
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(.red)
-                        .frame(minHeight: 44)
                     } else {
                         Button(model.isWaiting ? "Stop waiting" : "I'm waiting") {
                             model.toggleWaiting()
@@ -1199,13 +1236,14 @@ struct MapCardView: View {
                         .tint(.orange)
                         .frame(minHeight: 44)
 
-                        Button("Board") {
-                            model.toggleRiding()
+                        Button("Start trip") {
+                            model.startTrip()
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(.green)
                         .disabled(model.vehicles.isEmpty)
                         .frame(minHeight: 44)
+                        .accessibilityIdentifier("trip-start-button")
                     }
                 }
                 .font(.subheadline.weight(.semibold))

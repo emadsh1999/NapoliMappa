@@ -228,4 +228,113 @@ final class TripNotificationPlannerTests: XCTestCase {
             transfers: []
         )
     }
+
+    // MARK: Navigation event plans (Step 3)
+
+    func testEventPlansAreQuietSingleAlertsWithStableIdentifiers() throws {
+        let journey = try transferJourney()
+        var state = try XCTUnwrap(TripNavigator.advance(
+            previous: nil,
+            journey: journey,
+            store: store,
+            now: base,
+            location: nil
+        )).state
+
+        // Waiting at the stop.
+        state.phase = .waitingAtStop
+        let waiting = TripNotificationPlanner.eventPlans(
+            for: journey,
+            state: state,
+            store: store,
+            destinationName: "Destinazione",
+            now: base.addingTimeInterval(120)
+        )
+        XCTAssertEqual(waiting.count, 1)
+        XCTAssertEqual(waiting[0].identifier, "howtogo.event.notification-test.at-stop-0")
+        XCTAssertEqual(waiting[0].kind, .navigationEvent)
+        XCTAssertEqual(waiting[0].title, "You're at Origin")
+        XCTAssertTrue(waiting[0].body.hasPrefix("R1 leaves at "))
+        XCTAssertEqual(waiting[0].fireDate, base.addingTimeInterval(122))
+        XCTAssertFalse(waiting[0].isRealtime)
+        XCTAssertEqual(waiting[0].interruption, .active)
+        XCTAssertFalse(waiting[0].playsSound)
+        XCTAssertEqual(waiting[0].legIndex, 0)
+        XCTAssertEqual(waiting[0].legCount, 2)
+
+        // Missed bus with no later run.
+        state.missedBus = MissedBusOffer(
+            rideLegID: "ride-1",
+            routeShortName: "R1",
+            boardingStopName: "Origin",
+            missedDeparture: base.addingTimeInterval(10 * 60),
+            nextDeparture: nil,
+            minutesUntilNext: nil,
+            detectedAt: base.addingTimeInterval(120)
+        )
+        let missed = TripNotificationPlanner.eventPlans(
+            for: journey,
+            state: state,
+            store: store,
+            destinationName: "Destinazione",
+            now: base.addingTimeInterval(120)
+        )
+        XCTAssertEqual(missed.map(\.identifier), ["howtogo.event.notification-test.missed-bus-ride-1"])
+        XCTAssertEqual(missed[0].title, "You missed R1")
+        XCTAssertEqual(missed[0].body, "No more departures today")
+        XCTAssertFalse(missed[0].playsSound)
+
+        // On board with the next-stop alert.
+        state.missedBus = nil
+        state.phase = .onBoard
+        state.didAlertNextStop = true
+        state.stopsRemaining = 1
+        let onBoard = TripNotificationPlanner.eventPlans(
+            for: journey,
+            state: state,
+            store: store,
+            destinationName: "Destinazione",
+            now: base.addingTimeInterval(180)
+        )
+        XCTAssertEqual(onBoard.map(\.identifier), [
+            "howtogo.event.notification-test.on-board-0",
+            "howtogo.event.notification-test.next-stop-0",
+        ])
+        XCTAssertEqual(onBoard[0].title, "On board R1")
+        XCTAssertEqual(onBoard[0].body, "Get off at Piazza A")
+        XCTAssertEqual(onBoard[1].title, "Get off at the next stop")
+        XCTAssertEqual(onBoard[1].body, "Next stop: Piazza A")
+        XCTAssertTrue(onBoard.allSatisfy { $0.kind == .navigationEvent && !$0.playsSound })
+
+        // Off-route walking.
+        state.phase = .walkingToStop
+        state.isOffRoute = true
+        state.walkLegID = "walk-access"
+        let offRoute = TripNotificationPlanner.eventPlans(
+            for: journey,
+            state: state,
+            store: store,
+            destinationName: "Destinazione",
+            now: base.addingTimeInterval(200)
+        )
+        XCTAssertEqual(offRoute.map(\.identifier), ["howtogo.event.notification-test.off-route-walk-access"])
+        XCTAssertEqual(offRoute[0].title, "Off route")
+        XCTAssertEqual(offRoute[0].body, "Finding a new walking route to Origin")
+
+        // Arrived.
+        state.isOffRoute = false
+        state.phase = .arrived
+        let arrived = TripNotificationPlanner.eventPlans(
+            for: journey,
+            state: state,
+            store: store,
+            destinationName: "Destinazione",
+            now: base.addingTimeInterval(240)
+        )
+        XCTAssertEqual(arrived.map(\.identifier), ["howtogo.event.notification-test.arrived"])
+        XCTAssertEqual(arrived[0].title, "You have arrived")
+        XCTAssertEqual(arrived[0].body, "Arrived at Destinazione")
+        XCTAssertFalse(arrived[0].playsSound)
+        XCTAssertEqual(arrived[0].interruption, .active)
+    }
 }

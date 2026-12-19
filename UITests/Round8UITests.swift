@@ -181,6 +181,58 @@ final class Round8UITests: XCTestCase {
         attachScreenshot(of: app, named: "privacy-screen")
     }
 
+    // MARK: - Start trip / navigation card / End trip
+
+    func testStartingATripShowsNavigationCardAndEndingAsksForConfirmation() {
+        let app = XCUIApplication()
+        app.launchEnvironment["SKIP_LOCATION"] = "1"
+        app.launchEnvironment["DEMO_TIME"] = "12:00"
+        app.launchEnvironment["DEMO_DIRECTIONS"] = "Garibaldi"
+        app.launchEnvironment["DEMO_RESET_MAP_CONTROLS"] = "1"
+        app.launchEnvironment["DEMO_RESET_SAVED_PLACES"] = "1"
+        app.launchEnvironment["DEMO_RESET_RECENTS"] = "1"
+        app.launch()
+
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'route-option-'"))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 25), "transit route options should load")
+        rows.firstMatch.tap()
+        let startTrip = app.buttons["route-start-trip"].firstMatch
+        XCTAssertTrue(startTrip.waitForExistence(timeout: 15), "the selected route option should offer Start trip")
+        startTrip.tap()
+
+        let card = app.descendants(matching: .any)["trip-navigation-card"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 15), "starting a trip should show the compact navigation card")
+        let primary = app.descendants(matching: .any)["trip-nav-primary"].firstMatch
+        XCTAssertTrue(primary.waitForExistence(timeout: 10), "the card should show one large current instruction")
+        XCTAssertFalse(primary.label.isEmpty, "the primary instruction must not be empty")
+        XCTAssertTrue(app.staticTexts["Trip progress"].firstMatch.exists, "the card should show trip progress")
+        attachScreenshot(of: app, named: "trip-navigation-card")
+
+        let end = app.buttons["trip-nav-end"].firstMatch
+        XCTAssertTrue(end.waitForExistence(timeout: 5), "the navigation card should offer End trip")
+        end.tap()
+        XCTAssertTrue(app.staticTexts["End this trip?"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(
+            app.staticTexts
+                .matching(NSPredicate(format: "label CONTAINS 'Navigation and reminders will stop'"))
+                .firstMatch.exists
+        )
+        attachScreenshot(of: app, named: "trip-end-confirmation")
+        let keepGoing = app.buttons["Keep going"].firstMatch
+        XCTAssertTrue(keepGoing.waitForExistence(timeout: 5), "confirmation should offer Keep going")
+        keepGoing.tap()
+        XCTAssertTrue(card.waitForExistence(timeout: 5), "Keep going must leave navigation running")
+
+        // A second End trip tap really ends it after confirmation.
+        end.tap()
+        let endAnyway = app.buttons["End anyway"].firstMatch
+        XCTAssertTrue(endAnyway.waitForExistence(timeout: 5))
+        endAnyway.tap()
+        let gone = NSPredicate(format: "exists == false")
+        let goneExpectation = XCTNSPredicateExpectation(predicate: gone, object: card)
+        XCTAssertEqual(XCTWaiter().wait(for: [goneExpectation], timeout: 10), .completed)
+    }
+
     // MARK: - Foreground simulated walk
 
     func testOpenPlaceCardReceivesSimulatedForegroundWalk() {

@@ -370,6 +370,43 @@ struct TransitJourney: Identifiable, Sendable {
         return copy
     }
 
+    /// Replaces one ride leg (for example with the next departure after a
+    /// missed bus) and moves every later timed leg by the same shift so the
+    /// itinerary stays coherent. Totals, arrival and waiting time follow.
+    func replacingRide(at index: Int, with leg: TransitJourneyLeg) -> TransitJourney {
+        guard legs.indices.contains(index) else { return self }
+        let old = legs[index]
+        let oldDeparture = old.departure ?? departure
+        let newDeparture = leg.departure ?? oldDeparture
+        let delta = newDeparture.timeIntervalSince(oldDeparture)
+        let deltaMinutes = Int((delta / 60).rounded())
+        var newLegs = legs
+        newLegs[index] = leg
+        if delta != 0 {
+            for later in newLegs.indices where later > index {
+                newLegs[later] = newLegs[later].shifted(by: delta)
+            }
+        }
+        let newArrival = arrival.addingTimeInterval(delta)
+        let newTotal = max(1, Int((newArrival.timeIntervalSince(departure) / 60).rounded()))
+        return TransitJourney(
+            id: id,
+            legs: newLegs,
+            departure: departure,
+            arrival: newArrival,
+            totalMinutes: newTotal,
+            walkMinutes: walkMinutes,
+            waitMinutes: max(0, waitMinutes + deltaMinutes),
+            transferCount: transferCount,
+            transfers: transfers,
+            score: score,
+            isFastest: isFastest,
+            isRecommended: isRecommended,
+            isExploration: isExploration,
+            personalisationReason: personalisationReason
+        )
+    }
+
     /// Applies a live delay (or early arrival) to the bus legs. The rider's
     /// departure is unchanged, so extra delay shows up as extra waiting time.
     func shifted(by seconds: TimeInterval) -> TransitJourney {

@@ -111,9 +111,16 @@ final class AppModel {
     /// while a trip is followed, or by a manual tap until the next automatic
     /// phase/leg change wins again.
     var focusedLegID: String?
-    /// Current-leg progress for the followed journey. Pure model; updated from
-    /// schedule, GPS proximity and live bus ETA.
+    /// Current-leg progress for the followed journey, mirrored from
+    /// `tripNavigator` for the Live Activity, watch and reminder planner.
     private(set) var tripProgress: TripProgress?
+    /// Full navigation state machine for the active trip: location- and
+    /// vehicle-driven phase, real walking steps, off-route and missed-bus
+    /// state, and the arrival end state.
+    private(set) var tripNavigator: TripNavigator?
+    /// The compact navigation card's current and next instruction for this
+    /// tick. Pure output of `TripNavigator`.
+    private(set) var navigationInstruction: TripNavigationInstruction?
     var directionsOverlay: DirectionsOverlay?
     var isPlanningDirections = false
     var directionsError: String?
@@ -131,6 +138,8 @@ final class AppModel {
     @ObservationIgnored private var pendingDemoJourneyRoute: String?
     @ObservationIgnored private let requestGate = LatestRequestGate()
     @ObservationIgnored private var walkingRefinementToken = UUID()
+    @ObservationIgnored private var walkingRerouteTask: Task<Void, Never>?
+    @ObservationIgnored private var lastWalkingRerouteAt: Date?
     /// Real MapKit routes already resolved per journey, keyed by journey id and
     /// leg id. Re-ranking and re-previewing reuse these instead of falling back
     /// to the planner's straight-line estimates.
@@ -752,7 +761,7 @@ final class AppModel {
 
     private func resetDirectionResults() {
         if isRiding, selectedJourney != nil {
-            cancelLeaveNotification()
+            endTrip()
         }
         selectedJourney = nil
         selectedRoutePlan = nil
@@ -766,6 +775,8 @@ final class AppModel {
         transitPlanGeneratedAt = nil
         journeyRouteIndex = nil
         tripProgress = nil
+        tripNavigator = nil
+        navigationInstruction = nil
         manualFocusedLegID = nil
         lastAutomaticProgressKey = nil
         cancelWalkingRefinement(clearCache: true)
@@ -921,9 +932,11 @@ final class AppModel {
         resolvedWalkingRoutes = [:]
         unavailableWalkingLegIDs = []
         isLoadingWalkingRoutes = false
-        // Following a newly chosen option restarts progress at its first leg.
+        // A newly chosen option restarts navigation at its first leg.
         if isRiding {
             tripProgress = nil
+            tripNavigator = nil
+            navigationInstruction = nil
             lastAutomaticProgressKey = nil
         }
         // Until MapKit returns, draw only the ride segments. The planner's
@@ -1123,12 +1136,31 @@ final class AppModel {
 
     // MARK: - Current-leg progress
 
-    /// Advances `tripProgress` for the followed journey and pushes automatic
-    /// phase/leg changes into the focus fields. A manual tap survives while the
-    /// progress key is unchanged; the next automatic change clears it.
+    var tripHasArrived: Bool {
+        tripNavigator?.hasArrived == true || tripProgress?.phase == .arrived
+    }
+
+    var missedBusOffer: MissedBusOffer? {
+        tripNavigator?.missedBus
+    }
+
+    private func tripDestinationName(for journey: TransitJourney) -> String {
+        destinationPlace?.name
+            ?? journey.rideLegs.last?
+                .alightingStopIndex
+                .flatMap { store.stop(at: $0)?.name }
+            ?? "your destination"
+    }
+
+    /// Advances the pure `TripNavigator` for the followed journey from real
+    /// location and the followed vehicle, then pushes automatic phase/leg
+    /// changes into the focus fields. A manual tap survives while the progress
+    /// key is unchanged; the next automatic change clears it.
     private func advanceTripProgress(at current: Date) {
         guard isRiding, let journey = selectedJourney else {
             if tripProgress != nil { tripProgress = nil }
+            if tripNavigator != nil { tripNavigator = nil }
+            if navigationInstruction != nil { navigationInstruction = nil }
             return
         }
 
@@ -1143,28 +1175,34 @@ final class AppModel {
             }
         }
 
-        let previousRideIndex = tripProgress?.rideIndex
-        let progress = TripProgress.advance(
-            previous: tripProgress,
+        let previousState = tripNavigator
+        guard let result = TripNavigator.advance(
+            previous: previousState,
             journey: journey,
             store: store,
             now: current,
             location: userCoordinate,
-            liveETA: etas
-        )
-        tripProgress = progress
-        guard let progress,
-              journey.rideLegs.indices.contains(progress.rideIndex) else { return }
-        let leg = journey.rideLegs[progress.rideIndex]
-        let automaticKey = "\(progress.rideIndex)-\(progress.phase.rawValue)"
+            liveETA: etas,
+            vehicle: navigationVehicleSnapshot(for: journey, state: previousState, liveETA: etas),
+            walkingRoutes: resolvedWalkingRoutes,
+            destinationName: tripDestinationName(for: journey)
+        ) else { return }
 
+        let state = result.state
+        tripNavigator = state
+        tripProgress = result.progressSnapshot
+        navigationInstruction = result.instruction
+
+        guard journey.rideLegs.indices.contains(state.rideIndex) else { return }
+        let leg = journey.rideLegs[state.rideIndex]
+        let automaticKey = "\(state.rideIndex)-\(state.phase.rawValue)"
         let automaticChanged = lastAutomaticProgressKey != automaticKey
         if automaticChanged {
             // Automatic phase/leg changes beat manual tap focus.
             lastAutomaticProgressKey = automaticKey
             manualFocusedLegID = nil
             focusedLegID = leg.id
-            if previousRideIndex != progress.rideIndex {
+            if previousState?.rideIndex != state.rideIndex {
                 // A followed vehicle from the previous leg is no longer the
                 // rider's bus; do not let its disappearance stop the trip.
                 focusVehicleID = nil
@@ -1172,7 +1210,7 @@ final class AppModel {
                 focusMissingSince = nil
             }
             applyFocusRouteFields(to: leg)
-            if let journey = selectedJourney, directionsOverlay != nil {
+            if directionsOverlay != nil {
                 directionsOverlay = buildDirectionsOverlay(for: journey)
             }
             mapFocusToken += 1
@@ -1182,6 +1220,134 @@ final class AppModel {
             // e.g. journey was replaced/refined with the same progress key.
             applyFocus(to: leg, moveCamera: true, refreshNow: false)
         }
+
+        handleNavigationEvents(result.events, journey: journey, state: state)
+        if !result.events.isEmpty, !automaticChanged {
+            scheduleLeaveNotificationIfNeeded()
+        }
+        if state.isOffRoute,
+           state.phase == .walkingToStop || state.phase == .transferWalk || state.phase == .finalWalk {
+            rerouteWalkingIfNeeded(for: journey)
+        }
+    }
+
+    /// The current ride leg's real vehicle, never a vehicle from another line
+    /// and never a timetable animation pretending to be live.
+    private func navigationVehicleSnapshot(
+        for journey: TransitJourney,
+        state: TripNavigator?,
+        liveETA: [String: LiveBusArrival]
+    ) -> TripVehicleSnapshot? {
+        let rideIndex = min(max(state?.rideIndex ?? 0, 0), max(journey.rideLegs.count - 1, 0))
+        guard journey.rideLegs.indices.contains(rideIndex) else { return nil }
+        let ride = journey.rideLegs[rideIndex]
+        var candidates = vehicles.filter {
+            $0.isRealtime && $0.routeIndex == ride.routeIndex && ($0.direction == ride.direction)
+        }
+        if let last = lastFocusVehicle,
+           last.isRealtime,
+           last.routeIndex == ride.routeIndex,
+           last.direction == ride.direction,
+           !candidates.contains(where: { $0.id == last.id }) {
+            candidates.append(last)
+        }
+        let live = liveETA[ride.id] ?? liveArrival(
+            for: ride,
+            notBefore: earliestCatch(for: ride, in: journey),
+            walkMinutesBefore: walkMinutesBefore(ride, in: journey)
+        )
+        let match = candidates.first(where: { $0.id == focusVehicleID })
+            ?? live.flatMap { arrival in
+                candidates.first(where: {
+                    $0.id == arrival.id
+                        || $0.id == "live-\(arrival.vehicleID)"
+                        || $0.id == arrival.vehicleID
+                })
+            }
+            ?? (state?.phase == .onBoard && lastFocusVehicle?.routeIndex == ride.routeIndex
+                ? lastFocusVehicle
+                : nil)
+        guard let match else { return nil }
+        return TripVehicleSnapshot(
+            id: match.id,
+            coordinate: match.coordinate,
+            trip: match.trip,
+            currentStopSequence: match.currentStopSequence,
+            isRealtime: match.isRealtime
+        )
+    }
+
+    private func handleNavigationEvents(
+        _ events: [TripNavigationEvent],
+        journey: TransitJourney,
+        state: TripNavigator
+    ) {
+        guard !events.isEmpty else { return }
+        for event in events {
+            TripHaptics.play(event)
+        }
+    }
+
+    /// Off-route while walking triggers one automatic re-route from the
+    /// rider's current position to the same walking leg's destination.
+    private func rerouteWalkingIfNeeded(for journey: TransitJourney) {
+        guard isRiding,
+              let state = tripNavigator,
+              state.isOffRoute,
+              let leg = TripNavigator.currentWalkingLeg(for: state, in: journey),
+              let from = userCoordinate,
+              let to = leg.coordinates.last,
+              distance(from, to) >= 20 else { return }
+        let now = Date()
+        if let last = lastWalkingRerouteAt, now.timeIntervalSince(last) < 15 { return }
+        lastWalkingRerouteAt = now
+        let journeyID = journey.id
+        let legID = leg.id
+        walkingRerouteTask?.cancel()
+        walkingRerouteTask = Task { @MainActor [weak self] in
+            let route = await WalkingRouter.shared.route(from: from, to: to)
+            guard !Task.isCancelled else { return }
+            self?.applyWalkingReroute(route, journeyID: journeyID, legID: legID)
+        }
+    }
+
+    private func applyWalkingReroute(_ route: WalkingRoute, journeyID: String, legID: String) {
+        guard isRiding,
+              let current = selectedJourney,
+              current.id == journeyID,
+              !route.isApproximate,
+              route.isDrawable,
+              route.coordinates.count >= 2,
+              route.minutes > 0 else { return }
+
+        resolvedWalkingRoutes[legID] = route
+        var cache = walkingRouteCache[journeyID] ?? [:]
+        cache[legID] = route
+        walkingRouteCache[journeyID] = cache
+
+        let updated = current.updatingWalking(using: [legID: route])
+        selectedJourney = updated
+        if let index = transitJourneys.firstIndex(where: { $0.id == updated.id }) {
+            transitJourneys[index] = updated
+        }
+        if let index = scheduledTransitJourneys.firstIndex(where: { $0.id == updated.id }) {
+            scheduledTransitJourneys[index] = scheduledTransitJourneys[index]
+                .updatingWalking(using: [legID: route])
+        }
+        if var state = tripNavigator {
+            state.isOffRoute = false
+            state.distanceFromWalkRoute = nil
+            state.walkProgressMeters = 0
+            state.walkStepIndex = 0
+            state.distanceToNextTurn = nil
+            tripNavigator = state
+        }
+        if directionsOverlay != nil {
+            directionsOverlay = buildDirectionsOverlay(for: updated)
+        }
+        rerankAfterWalkingRefinement()
+        refresh()
+        scheduleLeaveNotificationIfNeeded()
     }
 
     /// Builds the overlay for a journey using only resolved walking routes, with
@@ -1667,15 +1833,17 @@ final class AppModel {
 
     func toggleRiding() {
         if isRiding {
-            isRiding = false
-            focusVehicleID = nil
-            lastFocusVehicle = nil
-            focusMissingSince = nil
-            cancelLeaveNotification()
-            stopRideTracking()
-            updateRefreshLoop()
-            return
+            endTrip()
+        } else {
+            startTrip()
         }
+    }
+
+    /// Starts navigation for the selected journey (or the nearest vehicle when
+    /// only a line is tracked). The pure `TripNavigator` takes over from the
+    /// first refresh and drives the navigation card, reminders and activity.
+    func startTrip() {
+        guard !isRiding else { return }
         if let journey = selectedJourney, !LiveCapability.supportsTripActivity(journey) {
             return
         }
@@ -1706,19 +1874,119 @@ final class AppModel {
         waitingTask?.cancel()
         waitingTask = nil
 
-        // Start (or restart) current-leg progress at this moment and push the
-        // automatic current leg into focus before building the activity.
+        // Start navigation from the beginning of the chosen journey.
         manualFocusedLegID = nil
         tripProgress = nil
+        tripNavigator = nil
+        navigationInstruction = nil
         lastAutomaticProgressKey = nil
-        advanceTripProgress(at: currentDate())
+        refresh()
 
-        // Permission is requested only when the rider actually starts
-        // following a bus, not at launch.
+        // Permission is requested only when the rider actually starts a trip,
+        // not at launch.
         requestNotificationPermissionIfNeeded()
         scheduleLeaveNotificationIfNeeded()
         startRideTracking()
         updateRefreshLoop()
+    }
+
+    /// Ends the trip immediately. The UI asks for confirmation before calling
+    /// this when the rider has not arrived yet.
+    func endTrip() {
+        guard isRiding || tripNavigator != nil || tripProgress != nil else { return }
+        isRiding = false
+        focusVehicleID = nil
+        lastFocusVehicle = nil
+        focusMissingSince = nil
+        walkingRerouteTask?.cancel()
+        walkingRerouteTask = nil
+        lastWalkingRerouteAt = nil
+        stopRideTracking()
+        updateRefreshLoop()
+    }
+
+    /// Applies the next departure offered after a missed bus: moves the
+    /// missed ride leg (and any later legs) onto that trip and resumes waiting.
+    func useNextDeparture() {
+        guard isRiding,
+              let offer = tripNavigator?.missedBus,
+              let current = selectedJourney,
+              let nextDeparture = offer.nextDeparture,
+              let legIndex = current.legs.firstIndex(where: { $0.id == offer.rideLegID }),
+              current.legs.indices.contains(legIndex) else { return }
+        let oldRide = current.legs[legIndex]
+        guard oldRide.kind == .ride,
+              let routeIndex = oldRide.routeIndex,
+              let direction = oldRide.direction,
+              let boardingStopIndex = oldRide.boardingStopIndex,
+              let alightingStopIndex = oldRide.alightingStopIndex else { return }
+
+        let seconds = TransitClock.secondsSinceMidnight(nextDeparture)
+        let mask = TransitClock.dayMask(for: nextDeparture)
+        guard let next = store.nextRide(
+            routeIndex: routeIndex,
+            direction: direction,
+            boardingStopIndex: boardingStopIndex,
+            alightingStopIndex: alightingStopIndex,
+            after: seconds - 1,
+            mask: mask,
+            maxWait: 3 * 60 * 60
+        ) else { return }
+        let newDeparture = TransitClock.date(secondsSinceMidnight: next.boarding.arrival, on: nextDeparture)
+        let newArrival = TransitClock.date(secondsSinceMidnight: next.alighting.arrival, on: nextDeparture)
+        let stopCount = max(0, next.alightingPosition - next.boardingPosition)
+        let newLeg = TransitJourneyLeg.ride(
+            id: oldRide.id,
+            routeIndex: routeIndex,
+            direction: direction,
+            boardingStopIndex: boardingStopIndex,
+            alightingStopIndex: alightingStopIndex,
+            departure: newDeparture,
+            arrival: newArrival,
+            minutes: next.rideMinutes,
+            stopCount: stopCount,
+            routeShortName: oldRide.routeShortName ?? store.route(at: routeIndex)?.shortName ?? "",
+            headsign: oldRide.headsign ?? next.trip.headsign,
+            mode: oldRide.mode ?? store.route(at: routeIndex)?.mode ?? .bus,
+            coordinates: oldRide.coordinates
+        )
+        // `replacingRide` works on the full legs list, not only ride legs, so
+        // a leading access walk or transfer walk is never overwritten.
+        let updated = current.replacingRide(at: legIndex, with: newLeg)
+        selectedJourney = updated
+        if let index = transitJourneys.firstIndex(where: { $0.id == updated.id }) {
+            transitJourneys[index] = updated
+        }
+        if let index = scheduledTransitJourneys.firstIndex(where: { $0.id == updated.id }) {
+            scheduledTransitJourneys[index] = scheduledTransitJourneys[index]
+                .replacingRide(at: legIndex, with: newLeg)
+        }
+        // Forget the missed bus and wait for the newly selected departure.
+        focusVehicleID = nil
+        lastFocusVehicle = nil
+        focusMissingSince = nil
+        if var state = tripNavigator {
+            state.missedBus = nil
+            state.phase = .waitingAtStop
+            state.rideDelay = 0
+            state.vehicleWasNearBoardingStop = false
+            state.nearBoardingStop = true
+            state.stopsRemaining = nil
+            state.didAlertNextStop = false
+            state.isOffRoute = false
+            state.distanceFromWalkRoute = nil
+            state.walkLegID = nil
+            tripNavigator = state
+        }
+        tripProgress = nil
+        navigationInstruction = nil
+        lastAutomaticProgressKey = nil
+        if directionsOverlay != nil {
+            directionsOverlay = buildDirectionsOverlay(for: updated)
+        }
+        mapFocusToken += 1
+        refresh()
+        scheduleLeaveNotificationIfNeeded()
     }
 
     // MARK: - Live Activity
@@ -1730,6 +1998,8 @@ final class AppModel {
 
     private func stopRideTracking() {
         tripProgress = nil
+        tripNavigator = nil
+        navigationInstruction = nil
         lastAutomaticProgressKey = nil
         manualFocusedLegID = nil
         cancelLeaveNotification()
@@ -1764,12 +2034,7 @@ final class AppModel {
               let ride = TripActivityBuilder.currentRide(for: journey, progress: progress) else {
             return nil
         }
-        let lastAlightingName = journey.rideLegs.last?
-            .alightingStopIndex
-            .flatMap { store.stop(at: $0)?.name }
-        let destinationName = destinationPlace?.name
-            ?? lastAlightingName
-            ?? "your destination"
+        let destinationName = tripDestinationName(for: journey)
         let live = liveArrival(
             for: ride,
             notBefore: earliestCatch(for: ride, in: journey),
@@ -1781,7 +2046,7 @@ final class AppModel {
             store: store,
             destinationName: destinationName,
             live: live,
-            stopsRemaining: rideProgress?.stopsRemaining,
+            stopsRemaining: tripNavigator?.stopsRemaining ?? rideProgress?.stopsRemaining,
             at: current
         )
     }
@@ -1812,13 +2077,6 @@ final class AppModel {
             cancelLeaveNotification()
             return
         }
-        // Arriving at the destination is trip end: drop both pending and
-        // already-delivered reminders for this trip.
-        if tripProgress?.phase == .arrived {
-            cancelLeaveNotification()
-            return
-        }
-
         var etas: [String: LiveBusArrival] = [:]
         for leg in journey.rideLegs {
             if let live = liveArrival(
@@ -1830,14 +2088,29 @@ final class AppModel {
             }
         }
 
-        let plans = TripCoordinator.notificationPlans(
+        // Per-leg leave/arriving reminders stop at arrival; one-shot alerts
+        // for major navigation events are derived from the pure state and
+        // deduplicated by their stable identifiers.
+        let legPlans = TripCoordinator.notificationPlans(
             journey: journey,
             progress: tripProgress,
             store: store,
             liveETA: etas,
             now: current
         )
-        trip.reconcileReminders(plans: plans, now: current)
+        let eventPlans: [TripNotificationPlan]
+        if let state = tripNavigator {
+            eventPlans = TripNotificationPlanner.eventPlans(
+                for: journey,
+                state: state,
+                store: store,
+                destinationName: tripDestinationName(for: journey),
+                now: current
+            )
+        } else {
+            eventPlans = []
+        }
+        trip.reconcileReminders(plans: legPlans + eventPlans, now: current)
     }
 
     private func cancelLeaveNotification() {
@@ -1909,6 +2182,9 @@ final class AppModel {
         focusMissingSince = nil
         waitingTask?.cancel()
         waitingTask = nil
+        walkingRerouteTask?.cancel()
+        walkingRerouteTask = nil
+        lastWalkingRerouteAt = nil
         cancelLeaveNotification()
         stopRideTracking()
     }

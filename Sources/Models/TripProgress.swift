@@ -10,6 +10,7 @@ enum TripProgressPhase: String, Codable, Hashable, Sendable, CaseIterable {
     case waitingAtStop
     case onBoard
     case transferWalk
+    case finalWalk
     case arrived
 
     var title: String {
@@ -18,6 +19,7 @@ enum TripProgressPhase: String, Codable, Hashable, Sendable, CaseIterable {
         case .waitingAtStop: return "Waiting at the stop"
         case .onBoard: return "On board"
         case .transferWalk: return "Transfer walk"
+        case .finalWalk: return "Walk to destination"
         case .arrived: return "Arrived"
         }
     }
@@ -28,6 +30,7 @@ enum TripProgressPhase: String, Codable, Hashable, Sendable, CaseIterable {
         case .waitingAtStop: return "clock.fill"
         case .onBoard: return "bus.fill"
         case .transferWalk: return "figure.walk.circle"
+        case .finalWalk: return "figure.walk"
         case .arrived: return "checkmark.circle.fill"
         }
     }

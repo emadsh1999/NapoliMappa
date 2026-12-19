@@ -283,6 +283,47 @@ final class WalkingRouterTests: XCTestCase {
         )
         XCTAssertEqual(journey.updatingWalking(using: ["walk-1": approximate]).walkMinutes, 3)
     }
+
+    func testMapKitStepsArePreservedOnRealRoutesAndNeverOnApproximateOnes() async {
+        let path = [
+            origin,
+            CLLocationCoordinate2D(latitude: 40.8404, longitude: 14.2510),
+            destination
+        ]
+        let steps = [
+            WalkingStep(instruction: "Turn right", distanceMeters: 80),
+            WalkingStep(instruction: "Turn left toward the stop", distanceMeters: 90)
+        ]
+        let result = MapKitWalkingResult(
+            coordinates: path,
+            distanceMeters: WalkingRouter.polylineLength(path),
+            expectedTravelTime: 120,
+            steps: steps
+        )
+        let provider = StubWalkingProvider(responses: [.success(result)])
+        let router = WalkingRouter(
+            provider: provider,
+            waterChecker: StubWaterChecker(crosses: false),
+            retryDelays: [0]
+        )
+
+        let route = await router.route(from: origin, to: destination)
+        XCTAssertFalse(route.isApproximate)
+        XCTAssertEqual(route.steps, steps)
+        XCTAssertEqual(route.steps.map(\.symbol), ["arrow.turn.up.right", "arrow.turn.up.left"])
+
+        // A dashed fallback never carries turn-by-turn steps.
+        let fallback = WalkingRoute(
+            coordinates: path,
+            distanceMeters: 100,
+            minutes: 1,
+            isApproximate: true,
+            steps: steps
+        )
+        XCTAssertTrue(fallback.steps.isEmpty)
+        XCTAssertEqual(WalkingStep.symbol(for: "At the roundabout, take the first exit"), "arrow.triangle.turn.up.right.circle")
+        XCTAssertEqual(WalkingStep.symbol(for: "Svolta a destra"), "arrow.turn.up.right")
+    }
 }
 
 private struct StubWalkingError: Error {}

@@ -2,6 +2,35 @@ import Foundation
 import CoreLocation
 import MapKit
 
+/// One turn-by-turn instruction from a real `MKRoute` walking response.
+struct WalkingStep: Equatable, Sendable {
+    let instruction: String
+    let distanceMeters: CLLocationDistance
+    let symbol: String
+
+    init(instruction: String, distanceMeters: CLLocationDistance, symbol: String? = nil) {
+        self.instruction = instruction
+        self.distanceMeters = distanceMeters
+        self.symbol = symbol ?? Self.symbol(for: instruction)
+    }
+
+    /// MapKit localises instruction text but does not hand back an SF Symbol,
+    /// so the manoeuvre is picked from the plain words.
+    static func symbol(for instruction: String) -> String {
+        let text = instruction.lowercased()
+        if text.contains("roundabout") || text.contains("rotatoria") { return "arrow.triangle.turn.up.right.circle" }
+        if text.contains("u-turn") || text.contains("inversione") { return "arrow.uturn.down" }
+        if text.contains("sharp left") || text.contains("svolta brusca a sinistra") { return "arrow.turn.down.left" }
+        if text.contains("sharp right") || text.contains("svolta brusca a destra") { return "arrow.turn.down.right" }
+        if text.contains("slight left") || text.contains("leggermente a sinistra") { return "arrow.up.left" }
+        if text.contains("slight right") || text.contains("leggermente a destra") { return "arrow.up.right" }
+        if text.contains("left") || text.contains("sinistra") { return "arrow.turn.up.left" }
+        if text.contains("right") || text.contains("destra") { return "arrow.turn.up.right" }
+        if text.contains("destination") || text.contains("destinazione") { return "flag.checkered" }
+        return "arrow.up"
+    }
+}
+
 /// A walking route used to draw and price the access legs of an itinerary.
 ///
 /// `isApproximate` is true only when MapKit could not produce a street route
@@ -12,6 +41,22 @@ struct WalkingRoute: Sendable {
     let distanceMeters: CLLocationDistance
     let minutes: Int
     let isApproximate: Bool
+    /// Real turn-by-turn steps from MapKit; empty for a dashed fallback.
+    let steps: [WalkingStep]
+
+    init(
+        coordinates: [CLLocationCoordinate2D],
+        distanceMeters: CLLocationDistance,
+        minutes: Int,
+        isApproximate: Bool,
+        steps: [WalkingStep] = []
+    ) {
+        self.coordinates = coordinates
+        self.distanceMeters = distanceMeters
+        self.minutes = minutes
+        self.isApproximate = isApproximate
+        self.steps = isApproximate ? [] : steps
+    }
 
     static func approximate(from origin: CLLocationCoordinate2D, to destination: CLLocationCoordinate2D) -> WalkingRoute {
         let distance = CLLocation(latitude: origin.latitude, longitude: origin.longitude)
@@ -51,6 +96,19 @@ struct MapKitWalkingResult: Sendable {
     let coordinates: [CLLocationCoordinate2D]
     let distanceMeters: CLLocationDistance
     let expectedTravelTime: TimeInterval
+    let steps: [WalkingStep]
+
+    init(
+        coordinates: [CLLocationCoordinate2D],
+        distanceMeters: CLLocationDistance,
+        expectedTravelTime: TimeInterval,
+        steps: [WalkingStep] = []
+    ) {
+        self.coordinates = coordinates
+        self.distanceMeters = distanceMeters
+        self.expectedTravelTime = expectedTravelTime
+        self.steps = steps
+    }
 }
 
 protocol WalkingDirectionsProviding: Sendable {
@@ -74,10 +132,16 @@ struct MapKitWalkingDirectionsProvider: WalkingDirectionsProviding {
 
         let response = try await MKDirections(request: request).calculate()
         guard let route = response.routes.first else { return nil }
+        let steps = route.steps.compactMap { step -> WalkingStep? in
+            let instruction = step.instructions.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !instruction.isEmpty else { return nil }
+            return WalkingStep(instruction: instruction, distanceMeters: step.distance)
+        }
         return MapKitWalkingResult(
             coordinates: route.polyline.coordinates,
             distanceMeters: route.distance,
-            expectedTravelTime: route.expectedTravelTime
+            expectedTravelTime: route.expectedTravelTime,
+            steps: steps
         )
     }
 }
@@ -255,7 +319,8 @@ actor WalkingRouter {
                     coordinates: result.coordinates,
                     distanceMeters: result.distanceMeters,
                     minutes: max(1, Int((result.expectedTravelTime / 60).rounded())),
-                    isApproximate: false
+                    isApproximate: false,
+                    steps: result.steps
                 )
             } catch {
                 continue

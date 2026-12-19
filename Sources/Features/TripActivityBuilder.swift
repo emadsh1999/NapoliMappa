@@ -48,6 +48,7 @@ enum TripActivityBuilder {
               let route = store.route(at: routeIndex) else { return nil }
 
         let phase = TripPhase(progress.phase)
+        let isFinalWalk = progress.phase == .finalWalk
         let scheduledDeparture = ride.departure ?? journey.departure
         let scheduledArrival = ride.arrival ?? journey.arrival
         let departure = scheduledDeparture.addingTimeInterval(progress.rideDelay)
@@ -55,12 +56,18 @@ enum TripActivityBuilder {
         let boardingStop = ride.boardingStopIndex.flatMap { store.stop(at: $0)?.name } ?? "the stop"
         let alightingStop = ride.alightingStopIndex.flatMap { store.stop(at: $0)?.name } ?? "your stop"
         let walkMinutes = walkMinutesBefore(ride, in: journey)
+        let egressMinutes = walkMinutesAfter(ride, in: journey)
         let isRealtime = live?.isRealtime == true
-        let minutesToDeparture = phase == .onBoard || phase == .arrived
+        let minutesToDeparture = phase == .onBoard || phase == .arrived || isFinalWalk
             ? 0
             : max(0, Int(ceil(departure.timeIntervalSince(now) / 60)))
 
         let message: String
+        if isFinalWalk {
+            message = egressMinutes > 0
+                ? "Walk \(egressMinutes) min to \(destinationName)"
+                : "Walk to \(destinationName)"
+        } else {
         switch phase {
         case .walkingToStop:
             message = walkMinutes > 0
@@ -87,6 +94,7 @@ enum TripActivityBuilder {
         case .arrived:
             message = "You have arrived at \(destinationName)"
         }
+        }
 
         return TripActivityAttributes.ContentState(
             phase: phase,
@@ -112,6 +120,24 @@ enum TripActivityBuilder {
     /// even if the app was suspended and could not update it.
     static func staleDate(for journey: TransitJourney, now: Date) -> Date {
         max(now.addingTimeInterval(120), journey.arrival.addingTimeInterval(600))
+    }
+
+    /// Walking minutes immediately after this ride: a transfer walk to the
+    /// next ride, or the egress walk to the destination for the final ride.
+    static func walkMinutesAfter(
+        _ leg: TransitJourneyLeg,
+        in journey: TransitJourney
+    ) -> Int {
+        guard let index = journey.legs.firstIndex(where: { $0.id == leg.id }) else {
+            return 0
+        }
+        var cursor = index + 1
+        var minutes = 0
+        while cursor < journey.legs.count, journey.legs[cursor].kind == .walk {
+            minutes += journey.legs[cursor].minutes
+            cursor += 1
+        }
+        return minutes
     }
 
     /// Walking minutes immediately before this ride: the access walk for the
@@ -153,6 +179,7 @@ private extension TripPhase {
         case .waitingAtStop: self = .waitingAtStop
         case .onBoard: self = .onBoard
         case .transferWalk: self = .transferWalk
+        case .finalWalk: self = .walkingToStop
         case .arrived: self = .arrived
         }
     }

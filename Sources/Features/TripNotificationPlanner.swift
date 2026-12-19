@@ -7,6 +7,10 @@ enum TripNotificationKind: String, Equatable, Sendable {
     case leave
     case arriving
     case nextLeg
+    /// A one-shot quiet alert for a navigation event (at the stop, on board,
+    /// get off next, missed bus, off route, arrived). Never time-sensitive and
+    /// never plays a sound.
+    case navigationEvent
 }
 
 /// One local reminder for one upcoming ride leg. Scheduled lines (metro, rail,
@@ -154,6 +158,152 @@ enum TripNotificationPlanner {
             ))
         }
         return result
+    }
+
+    // MARK: Navigation event alerts
+
+    /// Quiet one-shot local alerts for major navigation events, derived from
+    /// the pure `TripNavigator` state so repeated refresh ticks produce the
+    /// same stable identifiers and never duplicate a banner. All are active
+    /// interruption level with no sound and no spoken audio.
+    static func eventPlans(
+        for journey: TransitJourney,
+        state: TripNavigator,
+        store: TransitStore,
+        destinationName: String,
+        now: Date
+    ) -> [TripNotificationPlan] {
+        guard !journey.rideLegs.isEmpty else { return [] }
+        let rideIndex = min(max(state.rideIndex, 0), journey.rideLegs.count - 1)
+        let ride = journey.rideLegs[rideIndex]
+        let boardingStop = ride.boardingStopIndex
+            .flatMap { store.stop(at: $0)?.name } ?? String(localized: "the stop")
+        let alightingStop = ride.alightingStopIndex
+            .flatMap { store.stop(at: $0)?.name } ?? String(localized: "your stop")
+        let routeName = ride.routeShortName ?? String(localized: "the line")
+        let fireDate = now.addingTimeInterval(2)
+
+        func makePlan(
+            key: String,
+            legID: String,
+            title: String,
+            body: String
+        ) -> TripNotificationPlan {
+            TripNotificationPlan(
+                identifier: "howtogo.event.\(journey.id).\(key)",
+                journeyID: journey.id,
+                legID: legID,
+                legIndex: rideIndex,
+                legCount: journey.rideLegs.count,
+                kind: .navigationEvent,
+                title: title,
+                body: body,
+                fireDate: fireDate,
+                isRealtime: false
+            )
+        }
+
+        var plans: [TripNotificationPlan] = []
+
+        switch state.phase {
+        case .waitingAtStop:
+            if let offer = state.missedBus {
+                let body: String
+                if let next = offer.nextDeparture, let minutes = offer.minutesUntilNext {
+                    body = String(
+                        format: String(localized: "Next departure at %@ (%lld min)"),
+                        timeText(next), minutes
+                    )
+                } else {
+                    body = String(localized: "No more departures today")
+                }
+                plans.append(makePlan(
+                    key: "missed-bus-\(offer.rideLegID)",
+                    legID: ride.id,
+                    title: String(
+                        format: String(localized: "You missed %@"),
+                        offer.routeShortName
+                    ),
+                    body: body
+                ))
+            } else {
+                let scheduledDeparture = ride.departure ?? journey.departure
+                let departure = scheduledDeparture.addingTimeInterval(state.rideDelay)
+                plans.append(makePlan(
+                    key: "at-stop-\(rideIndex)",
+                    legID: ride.id,
+                    title: String(
+                        format: String(localized: "You're at %@"),
+                        boardingStop
+                    ),
+                    body: String(
+                        format: String(localized: "%@ leaves at %@"),
+                        routeName, timeText(departure)
+                    )
+                ))
+            }
+
+        case .onBoard:
+            plans.append(makePlan(
+                key: "on-board-\(rideIndex)",
+                legID: ride.id,
+                title: String(
+                    format: String(localized: "On board %@"),
+                    routeName
+                ),
+                body: String(
+                    format: String(localized: "Get off at %@"),
+                    alightingStop
+                )
+            ))
+            if state.didAlertNextStop {
+                let body: String
+                if state.stopsRemaining == 0 {
+                    body = String(
+                        format: String(localized: "You're at %@ — get off here"),
+                        alightingStop
+                    )
+                } else {
+                    body = String(
+                        format: String(localized: "Next stop: %@"),
+                        alightingStop
+                    )
+                }
+                plans.append(makePlan(
+                    key: "next-stop-\(rideIndex)",
+                    legID: ride.id,
+                    title: String(localized: "Get off at the next stop"),
+                    body: body
+                ))
+            }
+
+        case .walkingToStop, .transferWalk, .finalWalk:
+            if state.isOffRoute {
+                let destination = state.phase == .finalWalk ? destinationName : boardingStop
+                plans.append(makePlan(
+                    key: "off-route-\(state.walkLegID ?? "walk")",
+                    legID: ride.id,
+                    title: String(localized: "Off route"),
+                    body: String(
+                        format: String(localized: "Finding a new walking route to %@"),
+                        destination
+                    )
+                ))
+            }
+
+        case .arrived:
+            plans.append(makePlan(
+                key: "arrived",
+                legID: ride.id,
+                title: String(localized: "You have arrived"),
+                body: String(
+                    format: String(localized: "Arrived at %@"),
+                    destinationName
+                )
+            ))
+        }
+
+        return plans
     }
 
     private static func timeText(_ date: Date) -> String {
