@@ -232,7 +232,7 @@ final class TripActivityTests: XCTestCase {
             XCTAssertFalse(phase.title.isEmpty)
             XCTAssertFalse(phase.symbol.isEmpty)
         }
-        XCTAssertEqual(TripPhase.allCases.count, 5)
+        XCTAssertEqual(TripPhase.allCases.count, 6)
     }
 
     func testStaleDateIsInTheFutureAndAfterArrival() throws {
@@ -254,6 +254,260 @@ final class TripActivityTests: XCTestCase {
         XCTAssertTrue(TripActivityLink.isTrip(URL(string: "howtogo://trip")!))
         XCTAssertFalse(TripActivityLink.isTrip(URL(string: "howtogo://route?saved=a")!))
         XCTAssertFalse(TripActivityLink.isTrip(URL(string: "https://trip")!))
+    }
+
+
+    // MARK: Step 4 — instructed Live Activity
+
+    func testNavigationInstructionDrivesInstructionNextStepProgressAndMode() throws {
+        let journey = try sampleJourney()
+        let now = base.addingTimeInterval(9 * 60)
+        let progress = TripProgress(
+            rideIndex: 0,
+            phase: .onBoard,
+            nearBoardingStop: false,
+            nearAlightingStop: false,
+            rideDelay: 0,
+            readyAt: base.addingTimeInterval(8 * 60)
+        )
+        let arrival = base.addingTimeInterval(19 * 60)
+        let navigation = TripNavigationInstruction(
+            primary: "Get off at Museo",
+            next: "Then walk 4 min to Destinazione",
+            turnHint: nil,
+            symbol: "bus.fill",
+            phaseTitle: "On board",
+            arrival: arrival,
+            progress: 0.72,
+            isOffRoute: false
+        )
+        let state = try XCTUnwrap(TripActivityBuilder.state(
+            for: journey,
+            progress: progress,
+            store: fixtureStore,
+            live: nil,
+            stopsRemaining: 2,
+            destinationName: "Destinazione",
+            at: now,
+            navigation: navigation
+        ))
+
+        XCTAssertEqual(state.phase, .onBoard)
+        XCTAssertEqual(state.message, "Get off at Museo")
+        XCTAssertEqual(state.nextStep, "Then walk 4 min to Destinazione")
+        XCTAssertEqual(state.symbolName, "bus.fill")
+        XCTAssertEqual(state.progressFraction, 0.72, accuracy: 0.0001)
+        XCTAssertEqual(state.arrival, arrival)
+        XCTAssertEqual(state.countdown, arrival, "on board counts down to arrival")
+        XCTAssertEqual(state.legIndex, 1)
+        XCTAssertEqual(state.legCount, 1)
+    }
+
+    func testCountdownTargetDependsOnPhase() throws {
+        let journey = try sampleJourney()
+        let now = base.addingTimeInterval(2 * 60)
+        func make(_ phase: TripProgressPhase) throws -> TripActivityAttributes.ContentState {
+            try XCTUnwrap(TripActivityBuilder.state(
+                for: journey,
+                progress: TripProgress(
+                    rideIndex: 0,
+                    phase: phase,
+                    nearBoardingStop: false,
+                    nearAlightingStop: false,
+                    rideDelay: 60,
+                    readyAt: base
+                ),
+                store: fixtureStore,
+                live: nil,
+                stopsRemaining: nil,
+                destinationName: "Destinazione",
+                at: now
+            ))
+        }
+
+        let walking = try make(.walkingToStop)
+        XCTAssertEqual(walking.countdown, base.addingTimeInterval(11 * 60), "departure deadline")
+        XCTAssertFalse(TripPhase.walkingToStop.countsDownToArrival)
+
+        let waiting = try make(.waitingAtStop)
+        XCTAssertEqual(waiting.countdown, base.addingTimeInterval(11 * 60))
+        XCTAssertNil(waiting.nextStep)
+
+        let onBoard = try make(.onBoard)
+        XCTAssertEqual(onBoard.countdown, base.addingTimeInterval(21 * 60), "arrival deadline")
+        XCTAssertTrue(TripPhase.onBoard.countsDownToArrival)
+        XCTAssertEqual(onBoard.minutesToDeparture, 0)
+
+        let transfer = try make(.transferWalk)
+        XCTAssertEqual(transfer.countdown, base.addingTimeInterval(11 * 60))
+        XCTAssertEqual(transfer.phase, .transferWalk)
+
+        let finalWalk = try make(.finalWalk)
+        XCTAssertEqual(finalWalk.phase, .finalWalk)
+        XCTAssertEqual(finalWalk.countdown, base.addingTimeInterval(21 * 60))
+        XCTAssertTrue(TripPhase.finalWalk.isWalking)
+        XCTAssertEqual(finalWalk.message, "Walk 4 min to Destinazione")
+
+        let arrived = try make(.arrived)
+        XCTAssertNil(arrived.countdown, "arrived shows a checkmark, never a countdown")
+        XCTAssertEqual(arrived.progressFraction, 1, accuracy: 0.0001)
+    }
+
+    func testFinalWalkIsWalkingButNotArrived() {
+        XCTAssertEqual(TripPhase.finalWalk.title, "Final walk")
+        XCTAssertFalse(TripPhase.finalWalk.symbol.isEmpty)
+        XCTAssertTrue(TripPhase.finalWalk.isWalking)
+        XCTAssertFalse(TripPhase.arrived.isWalking)
+        XCTAssertFalse(TripPhase.arrived.countsDownToArrival)
+        XCTAssertFalse(TripPhase.waitingAtStop.countsDownToArrival)
+        XCTAssertFalse(TripPhase.transferWalk.countsDownToArrival)
+    }
+
+    func testOnlyInstructionAndPhaseChangesAreMeaningfulWhileProgressIsNot() {
+        let baseState = TripActivityAttributes.ContentState(
+            phase: .waitingAtStop,
+            routeShortName: "R1",
+            headsign: "Ospedale",
+            lineColorHex: "0066B3",
+            boardingStopName: "Toledo",
+            alightingStopName: "Museo",
+            departure: base.addingTimeInterval(480),
+            arrival: base.addingTimeInterval(1200),
+            updatedAt: base,
+            minutesToDeparture: 8,
+            stopsAway: nil,
+            stopsRemaining: nil,
+            isRealtime: false,
+            message: "Board line R1 at Toledo, 08:08 (8 min)",
+            legIndex: 1,
+            legCount: 1,
+            nextStep: "Stay on for 4 stops",
+            progress: 0.1,
+            countdown: base.addingTimeInterval(480),
+            modeSymbol: "bus.fill"
+        )
+        XCTAssertTrue(TripActivityChange.isMeaningful(from: nil, to: baseState))
+
+        var progressed = baseState
+        progressed.progress = 0.95
+        progressed.updatedAt = base.addingTimeInterval(400)
+        progressed.minutesToDeparture = 1
+        progressed.countdown = base.addingTimeInterval(470)
+        progressed.stopsAway = 2
+        XCTAssertFalse(
+            TripActivityChange.isMeaningful(from: baseState, to: progressed),
+            "progress/countdown/time ticks must not bypass the 15 s throttle"
+        )
+
+        var differentNext = baseState
+        differentNext.nextStep = "Get off at Museo"
+        XCTAssertTrue(TripActivityChange.isMeaningful(from: baseState, to: differentNext))
+
+        var differentMode = baseState
+        differentMode.modeSymbol = "tram.fill"
+        XCTAssertTrue(TripActivityChange.isMeaningful(from: baseState, to: differentMode))
+
+        var differentPhase = baseState
+        differentPhase.phase = .onBoard
+        XCTAssertTrue(TripActivityChange.isMeaningful(from: baseState, to: differentPhase))
+    }
+
+    // MARK: Step 4 — End trip Live Activity intent signal
+
+    func testTripEndRequestIsConsumedOnce() throws {
+        let suite = "TripEndRequestTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        XCTAssertNil(TripEndRequest.requestedAt(defaults: defaults))
+        XCTAssertNil(TripEndRequest.consume(defaults: defaults))
+
+        let requested = base.addingTimeInterval(42)
+        TripEndRequest.request(at: requested, defaults: defaults)
+        XCTAssertEqual(TripEndRequest.requestedAt(defaults: defaults), requested)
+        XCTAssertEqual(TripEndRequest.consume(defaults: defaults), requested)
+        XCTAssertNil(TripEndRequest.consume(defaults: defaults), "a single tap ends at most one trip")
+    }
+
+    func testInteractiveEndTripIntentIsAWiredLiveActivityIntent() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let intent = try String(
+            contentsOf: root.appendingPathComponent("Sources/Features/TripEndIntent.swift"),
+            encoding: .utf8
+        )
+        XCTAssertTrue(intent.contains("struct EndTripIntent: LiveActivityIntent"))
+        XCTAssertTrue(intent.contains("TripEndRequest.request()"))
+        XCTAssertTrue(intent.contains("Activity<TripActivityAttributes>.activities"))
+        XCTAssertTrue(intent.contains("howtogo."))
+
+        let project = try String(
+            contentsOf: root.appendingPathComponent("project.yml"),
+            encoding: .utf8
+        )
+        for source in [
+            "Sources/Features/TripEndIntent.swift",
+            "Sources/Models/TripEndRequest.swift",
+            "Resources/Localizable.xcstrings",
+        ] {
+            XCTAssertTrue(project.contains(source), "widget target missing \(source)")
+        }
+    }
+
+    func testWidgetIsLocalizedForEveryNewLiveActivityLabel() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let data = try Data(contentsOf: root.appendingPathComponent("Resources/Localizable.xcstrings"))
+        let catalog = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: data) as? [String: Any]
+        )
+        let strings = try XCTUnwrap(catalog["strings"] as? [String: Any])
+        for key in [
+            "Walk to the stop",
+            "Waiting at the stop",
+            "Transfer walk",
+            "Final walk",
+            "Leg %lld of %lld",
+            "Updated %@",
+            "Departs in",
+            "Arrives in",
+            "STALE",
+            "SCHEDULED",
+            "%lld stops left",
+            "1 stop left",
+            "End trip",
+            "Line %@",
+            "Trip progress",
+        ] {
+            let entry = try XCTUnwrap(strings[key] as? [String: Any], "missing \(key)")
+            let localizations = try XCTUnwrap(entry["localizations"] as? [String: Any])
+            let italian = try XCTUnwrap(localizations["it"] as? [String: Any])
+            let unit = try XCTUnwrap(italian["stringUnit"] as? [String: Any])
+            XCTAssertEqual(unit["state"] as? String, "translated", key)
+            XCTAssertFalse((unit["value"] as? String ?? "").isEmpty, key)
+        }
+    }
+
+    func testLiveActivityWidgetUsesSelfUpdatingTimerProgressAndPreviews() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let source = try String(
+            contentsOf: root.appendingPathComponent("WidgetExtension/TripLiveActivityWidget.swift"),
+            encoding: .utf8
+        )
+        XCTAssertTrue(source.contains("Text(timerInterval:"))
+        XCTAssertTrue(source.contains("countsDown: true"))
+        XCTAssertTrue(source.contains("progressFraction"))
+        XCTAssertTrue(source.contains("Button(intent: EndTripIntent())"))
+        XCTAssertTrue(source.contains("isLuminanceReduced"))
+        XCTAssertTrue(source.contains("colorScheme"))
+        XCTAssertTrue(source.contains("@Environment(\\.dynamicTypeSize)"))
+        XCTAssertTrue(source.contains("TripActivityPreviewData.finalWalk"))
+        XCTAssertTrue(source.contains("as: .dynamicIsland(.expanded)"))
+        XCTAssertTrue(source.contains("as: .content"))
     }
 
     // MARK: Fixtures

@@ -41,60 +41,80 @@ enum TripActivityBuilder {
         live: LiveBusArrival?,
         stopsRemaining: Int?,
         destinationName: String,
-        at now: Date
+        at now: Date,
+        navigation: TripNavigationInstruction? = nil
     ) -> TripActivityAttributes.ContentState? {
         guard let ride = currentRide(for: journey, progress: progress),
               let routeIndex = ride.routeIndex,
               let route = store.route(at: routeIndex) else { return nil }
 
         let phase = TripPhase(progress.phase)
-        let isFinalWalk = progress.phase == .finalWalk
         let scheduledDeparture = ride.departure ?? journey.departure
         let scheduledArrival = ride.arrival ?? journey.arrival
         let departure = scheduledDeparture.addingTimeInterval(progress.rideDelay)
-        let arrival = scheduledArrival.addingTimeInterval(progress.rideDelay)
+        let arrival = navigation?.arrival ?? scheduledArrival.addingTimeInterval(progress.rideDelay)
         let boardingStop = ride.boardingStopIndex.flatMap { store.stop(at: $0)?.name } ?? "the stop"
         let alightingStop = ride.alightingStopIndex.flatMap { store.stop(at: $0)?.name } ?? "your stop"
         let walkMinutes = walkMinutesBefore(ride, in: journey)
         let egressMinutes = walkMinutesAfter(ride, in: journey)
         let isRealtime = live?.isRealtime == true
-        let minutesToDeparture = phase == .onBoard || phase == .arrived || isFinalWalk
+        let minutesToDeparture = phase == .onBoard || phase == .arrived || phase == .finalWalk
             ? 0
             : max(0, Int(ceil(departure.timeIntervalSince(now) / 60)))
 
         let message: String
-        if isFinalWalk {
-            message = egressMinutes > 0
-                ? "Walk \(egressMinutes) min to \(destinationName)"
-                : "Walk to \(destinationName)"
+        if let navigation {
+            message = navigation.primary
         } else {
-        switch phase {
-        case .walkingToStop:
-            message = walkMinutes > 0
-                ? "Walk \(walkMinutes) min to \(boardingStop)"
-                : "Head to \(boardingStop)"
-        case .transferWalk:
-            message = walkMinutes > 0
-                ? "Transfer: walk \(walkMinutes) min to \(boardingStop)"
-                : "Transfer to \(boardingStop)"
-        case .waitingAtStop:
-            if let live, live.isRealtime {
-                message = "\(live.routeShortName) in \(max(0, live.minutes)) min at \(boardingStop)"
-            } else {
-                message = "\(route.shortName) at \(boardingStop) · \(timeText(departure)) scheduled"
+            switch phase {
+            case .walkingToStop:
+                message = walkMinutes > 0
+                    ? "Walk \(walkMinutes) min to \(boardingStop)"
+                    : "Head to \(boardingStop)"
+            case .transferWalk:
+                message = walkMinutes > 0
+                    ? "Transfer: walk \(walkMinutes) min to \(boardingStop)"
+                    : "Transfer to \(boardingStop)"
+            case .waitingAtStop:
+                if let live, live.isRealtime {
+                    message = "\(live.routeShortName) in \(max(0, live.minutes)) min at \(boardingStop)"
+                } else {
+                    message = "\(route.shortName) at \(boardingStop) · \(timeText(departure)) scheduled"
+                }
+            case .onBoard:
+                if let stopsRemaining {
+                    message = stopsRemaining == 0
+                        ? "Get off at \(alightingStop)"
+                        : "Get off in \(stopsRemaining) stop\(stopsRemaining == 1 ? "" : "s")"
+                } else {
+                    message = "Get off at \(alightingStop)"
+                }
+            case .finalWalk:
+                message = egressMinutes > 0
+                    ? "Walk \(egressMinutes) min to \(destinationName)"
+                    : "Walk to \(destinationName)"
+            case .arrived:
+                message = "You have arrived at \(destinationName)"
             }
-        case .onBoard:
-            if let stopsRemaining {
-                message = stopsRemaining == 0
-                    ? "Get off at \(alightingStop)"
-                    : "Get off in \(stopsRemaining) stop\(stopsRemaining == 1 ? "" : "s")"
-            } else {
-                message = "Get off at \(alightingStop)"
-            }
-        case .arrived:
-            message = "You have arrived at \(destinationName)"
         }
+
+        // The big countdown counts down to the next departure while walking
+        // or waiting, and to arrival while on board or on the final walk.
+        let countdown: Date?
+        if phase == .arrived {
+            countdown = nil
+        } else {
+            let target = phase.countsDownToArrival ? arrival : departure
+            countdown = max(target, now.addingTimeInterval(1))
         }
+
+        // Fallback whole-trip progress for callers that do not supply the
+        // pure navigator instruction (old tests / watch-style previews).
+        let total = journey.arrival.timeIntervalSince(journey.departure)
+        let fallbackProgress = total > 0
+            ? min(max(now.timeIntervalSince(journey.departure) / total, 0), 1)
+            : 0
+        let progressValue = navigation?.progress ?? (phase == .arrived ? 1 : fallbackProgress)
 
         return TripActivityAttributes.ContentState(
             phase: phase,
@@ -112,7 +132,11 @@ enum TripActivityBuilder {
             isRealtime: isRealtime,
             message: message,
             legIndex: min(max(progress.rideIndex, 0), journey.rideLegs.count - 1) + 1,
-            legCount: journey.rideLegs.count
+            legCount: journey.rideLegs.count,
+            nextStep: navigation?.next,
+            progress: progressValue,
+            countdown: countdown,
+            modeSymbol: navigation?.symbol ?? phase.symbol
         )
     }
 
@@ -179,7 +203,7 @@ private extension TripPhase {
         case .waitingAtStop: self = .waitingAtStop
         case .onBoard: self = .onBoard
         case .transferWalk: self = .transferWalk
-        case .finalWalk: self = .walkingToStop
+        case .finalWalk: self = .finalWalk
         case .arrived: self = .arrived
         }
     }

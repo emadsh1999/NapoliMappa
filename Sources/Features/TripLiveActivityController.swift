@@ -58,6 +58,21 @@ final class TripLiveActivityController {
         }
     }
 
+    func finish(
+        state: TripActivityAttributes.ContentState,
+        staleDate: Date,
+        dismissAt: Date
+    ) {
+        guard let activity else { return }
+        self.activity = nil
+        Task {
+            await activity.end(
+                ActivityContent(state: state, staleDate: staleDate),
+                dismissalPolicy: .after(dismissAt)
+            )
+        }
+    }
+
     func end() {
         guard let activity else { return }
         self.activity = nil

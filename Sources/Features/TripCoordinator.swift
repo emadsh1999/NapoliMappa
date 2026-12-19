@@ -19,6 +19,13 @@ protocol TripLiveActivitySink: AnyObject {
         staleDate: Date
     )
     func update(state: TripActivityAttributes.ContentState, staleDate: Date)
+    /// Ends the activity with its final arrived state and a timed dismissal
+    /// so the arrival card stays glanceable briefly, then disappears.
+    func finish(
+        state: TripActivityAttributes.ContentState,
+        staleDate: Date,
+        dismissAt: Date
+    )
     func end()
 }
 
@@ -109,8 +116,13 @@ final class TripCoordinator {
         reminders.cancelAll()
     }
 
-    /// Starts, throttles or ends the Live Activity. Returns true when the trip
-    /// reached the arrival phase so the caller can stop background location.
+    /// How long an arrived Live Activity stays on the Lock Screen before the
+    /// system dismisses it automatically.
+    static let arrivedDismissalDelay: TimeInterval = 60
+
+    /// Starts, throttles, finishes on arrival or ends the Live Activity.
+    /// Returns true when the trip reached the arrival phase so the caller can
+    /// stop background location.
     @discardableResult
     func updateLiveActivity(payload: TripActivityPayload?, at current: Date) -> Bool {
         guard let payload else {
@@ -122,6 +134,28 @@ final class TripCoordinator {
                 watchSession.publish(trip: nil)
             }
             return false
+        }
+
+        // Arrival is terminal: finish once with the final content and a timed
+        // dismissal, then never start/update another activity for this ride.
+        if payload.state.phase == .arrived {
+            if lastLiveActivityState?.phase == .arrived {
+                return true
+            }
+            if liveActivity.isActive {
+                liveActivity.finish(
+                    state: payload.state,
+                    staleDate: payload.staleDate,
+                    dismissAt: current.addingTimeInterval(Self.arrivedDismissalDelay)
+                )
+            }
+            lastLiveActivityState = payload.state
+            lastLiveActivityUpdate = current
+            watchSession.publish(trip: WatchTripSnapshot(
+                journeyID: payload.attributes.journeyID,
+                state: payload.state
+            ))
+            return true
         }
 
         if liveActivity.isActive {
@@ -146,7 +180,7 @@ final class TripCoordinator {
             journeyID: payload.attributes.journeyID,
             state: payload.state
         ))
-        return payload.state.phase == .arrived
+        return false
     }
 
     /// Ends the activity and clears the watch card when a trip is cancelled,
@@ -170,7 +204,8 @@ final class TripCoordinator {
         destinationName: String,
         live: LiveBusArrival?,
         stopsRemaining: Int?,
-        at current: Date
+        at current: Date,
+        navigation: TripNavigationInstruction? = nil
     ) -> TripActivityPayload? {
         guard let attributes = TripActivityBuilder.attributes(
             for: journey,
@@ -185,7 +220,8 @@ final class TripCoordinator {
             live: live,
             stopsRemaining: stopsRemaining,
             destinationName: destinationName,
-            at: current
+            at: current,
+            navigation: navigation
         ) else { return nil }
 
         return TripActivityPayload(

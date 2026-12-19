@@ -14,6 +14,9 @@ enum StorageKey {
     static let mapIs3D = "map_is_3d_v1"
     static let mapStyle = "map_style_v1"
     static let tripRemindersEnabled = "trip_reminders_enabled_v1"
+    /// Timestamp (reference date) written by the Live Activity "End trip"
+    /// intent and consumed by `AppModel` on its next refresh.
+    static let tripEndRequestedAt = "trip_end_requested_at_v1"
 }
 
 enum StorageGroup {

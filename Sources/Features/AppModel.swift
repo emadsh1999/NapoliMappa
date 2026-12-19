@@ -176,6 +176,9 @@ final class AppModel {
     @ObservationIgnored private var demoBaseDate: Date?
     @ObservationIgnored private var demoBaseWall: Date?
     @ObservationIgnored private var didAutoBoard = false
+    /// Wall-clock start of the followed trip, compared with the Live Activity
+    /// "End trip" intent request so an old request cannot end a newer trip.
+    @ObservationIgnored private var rideStartedWall: Date?
 
     private let tiredAfter: TimeInterval = 8
 
@@ -920,9 +923,10 @@ final class AppModel {
     func previewJourney(_ journey: TransitJourney) {
         let journeyChanged = selectedJourney?.id != journey.id
         if isRiding, journeyChanged {
-            // A journey change cancels every reminder for the old itinerary
-            // before the new leg set is scheduled.
+            // A journey change cancels every reminder and the Live Activity
+            // for the old itinerary before the new leg set is scheduled.
             cancelLeaveNotification()
+            trip.endLiveActivity()
         }
         selectedJourney = journey
         selectedRoutePlan = nil
@@ -1869,6 +1873,7 @@ final class AppModel {
         lastFocusVehicle = target
         focusMissingSince = nil
         isRiding = true
+        rideStartedWall = Date()
         isWaiting = false
         avatarTired = false
         waitingTask?.cancel()
@@ -2002,6 +2007,7 @@ final class AppModel {
         navigationInstruction = nil
         lastAutomaticProgressKey = nil
         manualFocusedLegID = nil
+        rideStartedWall = nil
         cancelLeaveNotification()
         trip.endLiveActivity()
         locationProvider.endTripTracking()
@@ -2014,12 +2020,24 @@ final class AppModel {
     /// the throttled ActivityKit lifecycle; the model decides when the trip has
     /// reached its destination so background location can stop.
     private func refreshLiveActivity(at current: Date) {
+        // A tap on the Live Activity "End trip" button writes a one-shot
+        // App Group request. Consume it once; only a request made after this
+        // trip started may end the current trip.
+        if let requestedAt = TripEndRequest.consume() {
+            if let started = rideStartedWall,
+               requestedAt >= started.addingTimeInterval(-1),
+               isRiding || tripNavigator != nil || tripProgress != nil {
+                endTrip()
+                return
+            }
+        }
         let arrived = trip.updateLiveActivity(
             payload: activityPayload(at: current),
             at: current
         )
         if arrived {
-            // Keep the arrival card visible but stop using background location.
+            // Keep the arrival card visible briefly, then the system dismisses
+            // it; stop using background location now.
             locationProvider.endTripTracking()
         }
     }
@@ -2047,7 +2065,8 @@ final class AppModel {
             destinationName: destinationName,
             live: live,
             stopsRemaining: tripNavigator?.stopsRemaining ?? rideProgress?.stopsRemaining,
-            at: current
+            at: current,
+            navigation: navigationInstruction
         )
     }
 

@@ -212,10 +212,14 @@ struct HeatPolicyTests {
         )
         var tick = base
         tick.updatedAt = Date(timeIntervalSince1970: 115)
+        tick.minutesToDeparture = 4
+        tick.progress = 0.4
+        tick.countdown = Date(timeIntervalSince1970: 1300)
+        tick.stopsAway = 2
         #expect(!TripActivityChange.isMeaningful(from: base, to: tick))
 
         var moved = base
-        moved.minutesToDeparture = 4
+        moved.nextStep = "Board at the stop"
         #expect(TripActivityChange.isMeaningful(from: base, to: moved))
 
         var nextLeg = base

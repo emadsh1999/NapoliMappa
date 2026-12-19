@@ -9,15 +9,17 @@ enum TripPhase: String, Codable, Hashable, Sendable, CaseIterable {
     case waitingAtStop
     case onBoard
     case transferWalk
+    case finalWalk
     case arrived
 
     var title: String {
         switch self {
-        case .walkingToStop: return "Walk to the stop"
-        case .waitingAtStop: return "Waiting at the stop"
-        case .onBoard: return "On board"
-        case .transferWalk: return "Transfer walk"
-        case .arrived: return "Arrived"
+        case .walkingToStop: return String(localized: "Walk to the stop")
+        case .waitingAtStop: return String(localized: "Waiting at the stop")
+        case .onBoard: return String(localized: "On board")
+        case .transferWalk: return String(localized: "Transfer walk")
+        case .finalWalk: return String(localized: "Final walk")
+        case .arrived: return String(localized: "Arrived")
         }
     }
 
@@ -27,16 +29,23 @@ enum TripPhase: String, Codable, Hashable, Sendable, CaseIterable {
         case .waitingAtStop: return "clock.fill"
         case .onBoard: return "bus.fill"
         case .transferWalk: return "figure.walk.circle"
+        case .finalWalk: return "figure.walk.circle.fill"
         case .arrived: return "checkmark.circle.fill"
         }
     }
 
     var isWalking: Bool {
-        self == .walkingToStop || self == .transferWalk
+        self == .walkingToStop || self == .transferWalk || self == .finalWalk
     }
 
     var isWaiting: Bool {
         self == .waitingAtStop
+    }
+
+    /// Whether the big Live Activity countdown counts down to arrival
+    /// (on board / final walk) rather than to the next departure.
+    var countsDownToArrival: Bool {
+        self == .onBoard || self == .finalWalk
     }
 }
 
@@ -64,8 +73,31 @@ struct TripActivityAttributes: ActivityAttributes {
         /// Dynamic Island and watch can all say “leg 2 of 3”.
         var legIndex: Int
         var legCount: Int
+        /// The quieter second line from `TripNavigator` (“Board line …”).
+        var nextStep: String? = nil
+        /// 0…1 progress through the whole journey for the thin progress bar.
+        var progress: Double? = nil
+        /// Self-updating `Text(timerInterval:)` target: the next departure
+        /// while walking/waiting, or arrival while on board / final walk.
+        var countdown: Date? = nil
+        /// SF Symbol for the current mode/phase (bus, tram, train, walk…).
+        var modeSymbol: String? = nil
 
         var isScheduled: Bool { !isRealtime }
+
+        var progressFraction: Double {
+            min(max(progress ?? 0, 0), 1)
+        }
+
+        var nextStepText: String? {
+            guard let nextStep, !nextStep.isEmpty else { return nil }
+            return nextStep
+        }
+
+        var symbolName: String {
+            guard let modeSymbol, !modeSymbol.isEmpty else { return phase.symbol }
+            return modeSymbol
+        }
     }
 
     var journeyID: String

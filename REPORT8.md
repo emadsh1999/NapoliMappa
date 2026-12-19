@@ -11,7 +11,8 @@ schemes built, and must add zero new compiler warnings. One commit per step:
 | --- | --- | --- | --- |
 | 1 | `9b4939d` | Fix release blockers and keep foreground location live for open route cards | 137 XCTest + 64 Swift Testing (12 suites) + 9 XCUITests |
 | 2 | `100783b` | Keep route options stable, hide learning and add privacy | 142 XCTest + 65 Swift Testing (12 suites) + 11 XCUITests |
-| 3 | this commit | Start trip + real trip navigation | 152 XCTest + 65 Swift Testing (12 suites) + 12 XCUITests |
+| 3 | `52bc035` | Start trip + real trip navigation | 152 XCTest + 65 Swift Testing (12 suites) + 12 XCUITests |
+| 4 | this commit | Redesign Live Activity and Dynamic Island | 160 XCTest + 66 Swift Testing (12 suites) + 12 XCUITests |
 
 ## Skills
 
@@ -25,6 +26,7 @@ SwiftUI review of the changed files and the fixes made.
 | 1 | HIG — surface capabilities, truthful permissions and live feedback that match user expectations; SwiftUI — keep state changes explicit and testable rather than hidden in lifecycle side effects. | **HIG:** location now has three honest, documented modes (idle one-shot, foreground route card, followed trip) instead of requesting background tracking for a simple place card; the open place card shows a live distance/walk estimate while foreground updates run; Time Sensitive is declared only where used (arriving vehicle alerts); version and export-compliance answers are embedded so TestFlight/App Store Connect do not block. **SwiftUI/model:** every `CLLocationManager` switch goes through one `LocationMode` table; `setForegroundTracking` is idempotent so `refresh()` cannot restart updates on every tick; backgrounding always turns foreground-only updates off while an active trip keeps its own background updates; the simulated-walk UI test uses real Core Location. No outstanding findings. |
 | 2 | HIG — keep user choices visible and stable, and state privacy in plain language; SwiftUI — drive list order/selection from an explicit pure policy and expose real selected state to accessibility. | **HIG:** a tapped route expands its itinerary in place, keeps the sheet open, and never hides or consumes another option; the chosen row has a clear accent border and stays selected through live polls; only the first row can show “Suggested” and only when it is not already “Fastest”; learning labels, reasons and counts are gone from route screens; Settings opens with a plain-language Privacy link and keeps opt-out/reset/delete controls. **SwiftUI/model:** `RouteOptionOrder.merge` is a pure value-type policy tested independently, never drops an ID, refreshes by ID, and only moves the top suggestion when explicitly asked; `AppModel` uses it for live rerank, walking refinement and timer refresh; `TransitJourneyRow` exposes `.isSelected` and an accessibility value; route rows use a dedicated `route-option-` identifier so map overlay IDs cannot collide. No outstanding findings. |
 | 3 | HIG — one clear current instruction at a glance, confirm early trip end; SwiftUI — pure testable state machine driving UI. | **HIG:** the compact card leads with one large current instruction (“Walk 5 min to TOLEDO”), a quieter next instruction (“Board line L1 at TOLEDO, 12:08 (8 min)”), then turn hint, progress bar + percent, and a full-width 44 pt End trip button; states are never colour-only (off-route and missed-bus have icons + words), VoiceOver gets “Arrival time, HH:mm” as label + value, and ending before arrival uses a destructive alert with “Keep going” vs “End anyway”. **SwiftUI/model:** `TripNavigator` is a pure `Sendable` value state machine (`advance`) with edge-event output; the card renders `navigationInstruction` only and has no scheduling/GPS logic; automatic phase/leg changes drive focus and reminders from one place; the alert replaced `confirmationDialog` after the simulator accessibility tree showed the cancel action missing from the dialog. No outstanding Step 3 findings. |
+| 4 | **apple-design (HIG)** — glanceable Live Activity: one current instruction, self-updating countdown, readable line badge, Dynamic Type/Always-On; **widgets** skill — Live Activity phases, `Text(timerInterval:)`, `staleDate`, finish on arrival, interactive `LiveActivityIntent`; **swiftui-expert** — pure builder/change tests. | **HIG:** the Lock Screen card now leads with the real `TripNavigator` instruction (“Get off at Museo”), a quieter next step, a large countdown that is a system timer rather than pushed updates, a thin whole-trip progress bar with percent, boarding → alighting stops, LIVE/SCHEDULED/STALE status, and an interactive **End trip** button. The line badge uses black text on bright/yellow lines and white on dark lines over the raw line hue; keyline/progress darken bright hues on light cards. The arrived state swaps the countdown for a checkmark; Always-On dims and drops the “Updated” time. **SwiftUI/widgets:** one `ContentState` (new optional `nextStep`/`progress`/`countdown`/`modeSymbol`) feeds Lock Screen, expanded/compact/minimal Dynamic Island and watch; `TripActivityChange` ignores progress/countdown/time ticks so the 15 s throttle is never bypassed; arrival calls `finish` once with final arrived content and `.after(60 s)` dismissal, and terminal state prevents restart; `EndTripIntent: LiveActivityIntent` writes a one-shot App Group request consumed by `AppModel.refreshLiveActivity`, then ends activities and removes pending `howtogo.` notifications. Previews cover walking, waiting, on board, transfer, final walk/arriving and arrived in light/dark plus Always-On and Dynamic Island expanded/compact/minimal. No outstanding Step 4 code findings; hardware rendering remains unverified. |
 
 ## Step 1 — Release blockers and foreground location
 
@@ -427,3 +429,147 @@ SUMMARY step=step3 lint=0 test=0 widget=0 watch=0
   scheduled/live vehicle snapshots).
 - No real notification permission/delivery on hardware; no real Lock Screen or
   Dynamic Island checks yet (Step 4 scope).
+
+## Step 4 — Live Activity and Dynamic Island redesign
+
+Rule applied: **apple-design (HIG)** — one clear current instruction, a
+self-updating countdown and readable line colour at a glance, with Dynamic
+Type/Always-On support; **widgets** — Live Activity lifecycle, `staleDate`,
+interactive `LiveActivityIntent`, compact/expanded/minimal Dynamic Island;
+**swiftui-expert** — pure builder/diff tests and Optional/defaulted Codable
+fields so existing payloads and the watch snapshot stay compatible.
+
+### Root causes and fixes
+
+| Problem | Root cause | Fix |
+| --- | --- | --- |
+| Live Activity showed generic phase copy instead of the current instruction | `TripActivityBuilder.state` built strings from clock/leg data alone and was never passed the navigation instruction that the card and reminders already used. `TripPhase` had no final-walk case and mapped `.finalWalk` back to `.walkingToStop`. | `TripPhase` now includes `.finalWalk` (title “Final walk”, walk symbol, `isWalking`, `countsDownToArrival`). `TripActivityBuilder.state` takes an optional `TripNavigationInstruction`: `message = primary`, `nextStep = next`, `progress = progress`, `modeSymbol = symbol` (bus/tram/metro/rail/funicular/ferry icons from `TripNavigator`). Old callers still get the previous progress-based fallback so existing tests and payloads remain valid. `TripCoordinator.activityPayload` and `AppModel.activityPayload(at:)` pass `navigationInstruction`. |
+| No countdown, whole-trip progress or mode/line icons | The old Lock Screen view only had a static line pill, phase, message, stops, “Updated” text and no progress or timer. | Redesigned `WidgetExtension/TripLiveActivityWidget.swift`: mode SF Symbol in a tinted rounded square, line badge in raw line colour with luminance-chosen black/white text, phase + “Leg x of y”, updated status, instruction, second-line next step, big `Text(timerInterval:countsDown:)` countdown (departure deadline while walking/waiting/transfer, arrival while on board/final walk, checkmark on arrived), full-width 4 pt progress bar + percent, stops, LIVE/SCHEDULED/STALE badge and End trip button. A `GeometryReader` capsule renders `progressFraction` and copy falls back safely when new Optional fields are nil. |
+| Countdown ticks or progress would defeat the low update rate | `TripActivityChange.isMeaningful` compared `minutesToDeparture` and did not know the new instruction/next-step/mode fields; a timer tick would otherwise need pushes every second. | `TripActivityChange.isMeaningful` now compares phase, line, stops, message, `nextStep`, `modeSymbol`, realtime flag and leg numbering, and deliberately ignores `progress`, `countdown`, `minutesToDeparture`, `stopsAway` and `updatedAt` timestamps. The timer is rendered by WidgetKit from `Text(timerInterval: state.updatedAt...target)` using the existing `staleDate`; the coordinator throttle remains ≤1 update per 15 s or immediately on instruction/phase change. |
+| Activity stayed alive after arrival | `TripCoordinator.updateLiveActivity` returned `true` on `.arrived` but kept updating the activity; `TripLiveActivityController` had no timed finish. | Added `finish(state:staleDate:dismissAt:)` to `TripLiveActivitySink`/`TripLiveActivityController` using `activity.end(ActivityContent(...), dismissalPolicy: .after(dismissAt))`. On arrival the coordinator finishes once with the final arrived state at `now + 60 s`, remembers the terminal arrived phase so repeating payloads never restart/finish again, and `AppModel` stops background location on arrival. Cancellation/reset/journey change still call `end()` immediately (`.immediate`) and clear state. |
+| No interactive end without opening the app | Live Activity only offered a deep link; no `AppIntents`/`LiveActivityIntent` existed and the widget target could not share app state. | Added `Sources/Features/TripEndIntent.swift` (`EndTripIntent: LiveActivityIntent`, iOS 17 target) and `Sources/Models/TripEndRequest.swift` (one-shot timestamp in App Group defaults under new `StorageKey.tripEndRequestedAt`). The intent writes the request, ends all `TripActivityAttributes` activities immediately and removes pending `howtogo.` notifications; `AppModel.refreshLiveActivity` consumes the request and ends only a trip started before the request (`rideStartedWall`). `TripEndIntent`/`TripEndRequest` are compiled into both app and widget targets in `project.yml`. |
+| Widget labels were English-only and the Lock Screen lacked previews/Always-On/Dynamic Type polish | Widget target did not include the string catalog, fonts were fixed and the widget had a single hard-coded colour mapping (no countdown/progress/previews/luminance handling). | Added `Resources/Localizable.xcstrings` to `HowToGoWidgets` and added 14 new en/it keys (catalog now 282 keys: phase titles, countdown captions, leg/stops/updated strings, status words, widget home labels). Semantic fonts scale with Dynamic Type; at accessibility sizes the countdown/progress stack vertically; `@Environment(\.colorScheme)` selects light/dark palettes; `@Environment(\.isLuminanceReduced)` dims the always-on card and hides the “Updated” time. Previews cover six states × light/dark (12 Lock Screen previews) plus Always-On and Dynamic Island `.expanded`/`.compact`/`.minimal` and `.content` previews. Dynamic Island uses `@available(iOS 27.0, *)` `isDynamicIslandLimitedInWidth` to fall back from a 56 pt timer to a mode symbol in limited-width compact slots. |
+
+### Tests and evidence
+
+- `Tests/TripActivityTests.swift` (now 19 XCTest, +8):
+  `testNavigationInstructionDrivesInstructionNextStepProgressAndMode` checks
+  primary/next/symbol/progress/arrival/countdown/leg fields from a real
+  `TripNavigationInstruction`; `testCountdownTargetDependsOnPhase` checks
+  walking/waiting/transfer count down to departure, on board/final walk to
+  arrival, and arrived has no countdown (`progress == 1`);
+  `testFinalWalkIsWalkingButNotArrived` covers the new `TripPhase`;
+  `testOnlyInstructionAndPhaseChangesAreMeaningfulWhileProgressIsNot` proves
+  progress/countdown/time/stops-away drift is not meaningful while next-step,
+  mode and phase changes are; `testTripEndRequestIsConsumedOnce` covers the
+  one-shot App Group signal; `testInteractiveEndTripIntentIsAWiredLiveActivityIntent`
+  and `testWidgetIsLocalizedForEveryNewLiveActivityLabel` guard the intent,
+  target sources and 15 localized keys; `testLiveActivityWidgetUsesSelfUpdatingTimerProgressAndPreviews`
+  guards `Text(timerInterval:countsDown:)`, `progressFraction`,
+  `Button(intent: EndTripIntent())`, luminance/colorScheme/Dynamic Type
+  handling and preview declarations.
+- `Tests/TripActivityTests` older count updated from 5 to 6 phases;
+  `Tests/HeatPolicyTests.liveActivityMeaningfulChange` now asserts timestamp,
+  ETA, progress, countdown and stops-away drift are throttled and next-step /
+  phase changes are meaningful; `Tests/ModernSwiftTestingTests` includes
+  `.finalWalk` in `isWalking`.
+- `Tests/CoordinatorTests.swift` uses a `finishes`/`lastDismissAt`-aware
+  `TestLiveActivitySink`; the throttle test now checks that arrival finishes
+  once at `now + 60 s` and reports `true`, repeats are ignored, and a new
+  non-arrived payload still starts a fresh activity; the clearing test still
+  ends immediately.
+- `Tests/LiveActivityWiringTests` continues to guard Info.plist keys,
+  entitlements, bundle IDs, widget bundle membership and widget deep-link
+  markers, and still passes. Counts after Step 4: **160 XCTest** (+8), **66
+  Swift Testing in 12 suites** (+1), **12 XCUITests** (unchanged; full four
+  UI test classes rerun by the test action).
+
+### Verification — Step 4 (real command output)
+
+`/tmp/r8-verify.sh step4` runs `xcodegen generate`, `./scripts/lint.sh`, the
+full `HowToGo` test action (unit + UI tests), then widget and watch scheme
+builds:
+
+```text
+== xcodegen ==
+⚙️  Generating plists...
+⚙️  Generating project...
+⚙️  Writing project...
+Created project at /Users/emad/Desktop/NapoliMappa/HowToGo.xcodeproj
+== lint ==
+lint exit=0
+== test ==
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.640 (0.640) seconds
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.006 (0.007) seconds
+	 Executed 8 tests, with 0 failures (0 unexpected) in 1.553 (1.555) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.175 (0.177) seconds
+	 Executed 11 tests, with 0 failures (0 unexpected) in 0.008 (0.011) seconds
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.041 (0.042) seconds
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.217 (0.219) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.101 (0.103) seconds
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.020 (0.022) seconds
+	 Executed 7 tests, with 0 failures (0 unexpected) in 0.007 (0.009) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.548 (0.549) seconds
+	 Executed 8 tests, with 0 failures (0 unexpected) in 0.004 (0.006) seconds
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.717 (0.718) seconds
+	 Executed 19 tests, with 0 failures (0 unexpected) in 0.022 (0.026) seconds
+	 Executed 8 tests, with 0 failures (0 unexpected) in 0.009 (0.011) seconds
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.004 (0.005) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.005 (0.006) seconds
+	 Executed 13 tests, with 0 failures (0 unexpected) in 0.008 (0.010) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.006 (0.007) seconds
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.008 (0.010) seconds
+	 Executed 160 tests, with 0 failures (0 unexpected) in 4.430 (4.469) seconds
+	 Executed 160 tests, with 0 failures (0 unexpected) in 4.430 (4.470) seconds
+2026-12-19 01:24:38.132090+0100 HowToGo[60461:2491039] [MKCoreLocationProvider] CLLocationManager(<CLLocationManager: 0x10d5f88f0>) for <MKCoreLocationProvider: 0x103abb180> did fail with error: Error Domain=kCLErrorDomain Code=0 "(null)"
+✔ Test run with 66 tests in 12 suites passed after 1.239 seconds.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 25.168 (25.173) seconds
+	 Executed 6 tests, with 0 failures (0 unexpected) in 80.198 (80.202) seconds
+	 Executed 4 tests, with 0 failures (0 unexpected) in 62.585 (62.588) seconds
+	 Executed 12 tests, with 0 failures (0 unexpected) in 167.952 (167.964) seconds
+	 Executed 12 tests, with 0 failures (0 unexpected) in 167.952 (167.965) seconds
+** TEST SUCCEEDED **
+test exit=0
+== app product version ==
+0.2.0
+2
+false
+== widget build ==
+2026-12-19 01:27:41.056 appintentsmetadataprocessor[61216:2501168] warning: Metadata extraction skipped, no AppIntents.framework dependency found
+** BUILD SUCCEEDED **
+widget exit=0
+== watch build ==
+2026-12-19 01:27:53.015 appintentsmetadataprocessor[61591:2502864] warning: Metadata extraction skipped, no AppIntents.framework dependency found
+** BUILD SUCCEEDED **
+watch exit=0
+SUMMARY step=step4 lint=0 test=0 widget=0 watch=0
+```
+
+- Widget target already carried the pre-existing
+  `appintentsmetadataprocessor` “Metadata extraction skipped” warning in Step 3;
+  after adding `LiveActivityIntent` the same single message remains (no new
+  compiler warnings in widget, watch, app or tests). The app and test logs have
+  zero compiler warnings.
+- Note on the interactive button: `LiveActivityIntent` and the Lock Screen
+  `Button(intent:)` compile for the iOS 17 deployment target and are wired
+  through the App Group one-shot signal; see limitations below for what could
+  not be exercised on hardware.
+
+### Unverified / limitations (Step 4 scope)
+
+- No physical iPhone: a real Lock Screen Live Activity, real Dynamic Island
+  expanded/compact/minimal rendering, Always-On display dimming, real local
+  notification removal after tapping End trip, and real interactive intent
+  execution from the Lock Screen could not be observed. Rendering is verified
+  by compiling the widget and previews (12 light/dark Lock Screen previews,
+  Always-On and Dynamic Island expanded/compact/minimal previews) and by pure
+  state/copy tests; the simulator did not display a real Lock Screen activity.
+- `EndTripIntent` relies on the App Group (`group.com.emad.howtogo`) being
+  provisioned on device; until Step 8’s manual portal steps are completed, a
+  tap in the widget process still ends activities and removes pending
+  notifications, but the shared “end trip” signal reaches `AppModel` only when
+  the App Group container exists.
+- The widget/watch scheme builds still print the pre-existing
+  `appintentsmetadataprocessor` “Metadata extraction skipped, no
+  AppIntents.framework dependency found” message; no new compiler warnings were
+  introduced.

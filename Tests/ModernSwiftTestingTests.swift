@@ -8,7 +8,7 @@ struct TripPresentationTests {
     func phaseHasPresentation(_ phase: TripPhase) {
         #expect(!phase.title.isEmpty)
         #expect(!phase.symbol.isEmpty)
-        #expect(phase.isWalking == (phase == .walkingToStop || phase == .transferWalk))
+        #expect(phase.isWalking == (phase == .walkingToStop || phase == .transferWalk || phase == .finalWalk))
         #expect(phase.isWaiting == (phase == .waitingAtStop))
     }
 }

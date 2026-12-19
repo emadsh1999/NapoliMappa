@@ -68,7 +68,10 @@ targets:
       - path: Sources/Models/SavedPlaceStorage.swift
       - path: Sources/Data/StorageKeys.swift
       - path: Sources/Models/TripActivityAttributes.swift
+      - path: Sources/Models/TripEndRequest.swift
+      - path: Sources/Features/TripEndIntent.swift
       - path: Sources/Data/SharedLocationStore.swift
+      - path: Resources/Localizable.xcstrings
     info:
       path: Support/HowToGoWidgets-Info.plist
       properties:

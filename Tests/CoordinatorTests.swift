@@ -34,8 +34,11 @@ private final class TestLiveActivitySink: TripLiveActivitySink {
     private(set) var isActive = false
     private(set) var starts = 0
     private(set) var updates = 0
+    private(set) var finishes = 0
     private(set) var ends = 0
     private(set) var lastState: TripActivityAttributes.ContentState?
+    private(set) var lastStaleDate: Date?
+    private(set) var lastDismissAt: Date?
 
     func start(
         attributes: TripActivityAttributes,
@@ -50,6 +53,19 @@ private final class TestLiveActivitySink: TripLiveActivitySink {
     func update(state: TripActivityAttributes.ContentState, staleDate: Date) {
         updates += 1
         lastState = state
+        lastStaleDate = staleDate
+    }
+
+    func finish(
+        state: TripActivityAttributes.ContentState,
+        staleDate: Date,
+        dismissAt: Date
+    ) {
+        finishes += 1
+        isActive = false
+        lastState = state
+        lastStaleDate = staleDate
+        lastDismissAt = dismissAt
     }
 
     func end() {
@@ -580,15 +596,55 @@ struct TripCoordinatorTests {
         #expect(coordinator.updateLiveActivity(payload: payload(state: staleUpdate), at: base.addingTimeInterval(21)) == false)
         #expect(sink.updates == 2)
 
-        // Arrival updates and reports that background location can stop.
-        let arrived = state(phase: .arrived, minutes: 0, message: "Arrived")
-        #expect(coordinator.updateLiveActivity(payload: payload(state: arrived), at: base.addingTimeInterval(22)) == true)
+        // Arrival finishes the activity with the final arrived content, a
+        // stale date and a timed dismissal, and reports that background
+        // location can stop. Progress alone never bypasses the throttle.
+        let almostArrived = state(
+            phase: .finalWalk,
+            minutes: 0,
+            message: "Walk 1 min to Destinazione"
+        )
+        var walked = almostArrived
+        walked.progress = 0.98
+        #expect(coordinator.updateLiveActivity(payload: payload(state: walked), at: base.addingTimeInterval(22)) == false)
         #expect(sink.updates == 3)
+        #expect(sink.lastState?.progress == 0.98)
+
+        let arrivedAt = base.addingTimeInterval(23)
+        let arrived = state(phase: .arrived, minutes: 0, message: "Arrived")
+        #expect(coordinator.updateLiveActivity(payload: payload(state: arrived), at: arrivedAt) == true)
+        #expect(sink.finishes == 1)
+        #expect(sink.updates == 3)
+        #expect(sink.lastState?.phase == .arrived)
+        #expect(sink.lastStaleDate == payload(state: arrived).staleDate)
+        #expect(sink.lastDismissAt == arrivedAt.addingTimeInterval(TripCoordinator.arrivedDismissalDelay))
+        #expect(!sink.isActive)
+
+        // Arrival is terminal: repeating the arrived payload never restarts
+        // or finishes a second activity.
+        #expect(coordinator.updateLiveActivity(payload: payload(state: arrived), at: base.addingTimeInterval(24)) == true)
+        #expect(sink.finishes == 1)
+        #expect(sink.starts == 1)
 
         coordinator.endLiveActivity()
-        #expect(sink.ends == 1)
+        #expect(sink.ends == 0)
         #expect(!sink.isActive)
         #expect(coordinator.lastLiveActivityState == nil)
+    }
+
+    @Test("A non-arrived payload starts again after a previous arrived trip ended")
+    func newTripStartsAfterArrival() {
+        let (coordinator, _, sink) = makeCoordinator()
+        let arrived = state(phase: .arrived, minutes: 0, message: "Arrived")
+        #expect(coordinator.updateLiveActivity(payload: payload(state: arrived), at: base) == true)
+        #expect(sink.finishes == 0)
+        #expect(sink.starts == 0)
+
+        let fresh = state(minutes: 6, message: "Bus in 6 min")
+        #expect(coordinator.updateLiveActivity(payload: payload(state: fresh), at: base.addingTimeInterval(5)) == false)
+        #expect(sink.starts == 1)
+        #expect(sink.isActive)
+        #expect(sink.finishes == 0)
     }
 
     @Test("Clearing the trip payload ends an active Live Activity without double-ending")

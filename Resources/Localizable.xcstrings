@@ -2680,6 +2680,146 @@
           }
         }
       }
+    },
+    "Walk to the stop": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A piedi verso la fermata"
+          }
+        }
+      }
+    },
+    "Waiting at the stop": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attesa alla fermata"
+          }
+        }
+      }
+    },
+    "Transfer walk": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tratto a piedi"
+          }
+        }
+      }
+    },
+    "Leg %lld of %lld": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tratta %lld di %lld"
+          }
+        }
+      }
+    },
+    "Updated %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggiornato %@"
+          }
+        }
+      }
+    },
+    "Departs in": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partenza tra"
+          }
+        }
+      }
+    },
+    "Arrives in": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrivo tra"
+          }
+        }
+      }
+    },
+    "STALE": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NON AGGIORNATO"
+          }
+        }
+      }
+    },
+    "SCHEDULED": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PROGRAMMATO"
+          }
+        }
+      }
+    },
+    "%lld stops left": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ancora %lld fermate"
+          }
+        }
+      }
+    },
+    "1 stop left": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ancora 1 fermata"
+          }
+        }
+      }
+    },
+    "HowToGo": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HowToGo"
+          }
+        }
+      }
+    },
+    "Open to choose a destination": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apri per scegliere una destinazione"
+          }
+        }
+      }
+    },
+    "Save a place in HowToGo to reach it here.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salva un luogo in HowToGo per raggiungerlo qui."
+          }
+        }
+      }
     }
   },
   "version": "1.0"
