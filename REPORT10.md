@@ -1,0 +1,85 @@
+# Round 10 — AppModel split and repository tidy-up
+
+**Branch:** `opencode-round10` (from `opencode-round9` at `ce2e244`)
+
+## Proposed grouping (written before moving code)
+
+`Sources/Features/AppModel.swift` is 2,938 lines. Reading it by responsibility
+gives these seams, to be extracted in this order:
+
+1. **Widget publishing** (`makeWidgetPayload`, `publishWidgetPayload`,
+   `lastPublishedWidgetPayload` duplicate suppression, `WidgetCenter` reload) →
+   `WidgetPublishingCoordinator` (`@MainActor`, owned by `AppModel`, explicit
+   inputs, no reference back to `AppModel`).
+2. **Saved places and recents glue** (pin drop/naming, saved-place route request,
+   saved-places sheet opening, `howtogo://route?saved=<id>` deep links) →
+   `SavedPlacesCoordinator` that orchestrates the existing
+   `SavedPlacesViewModel` / `SavedPlacesController` rather than duplicating
+   saved-place state; recent-search state stays in `SearchViewModel` /
+   `RecentSearchesStore`.
+3. **Location policy** (idle/foreground/trip tracking calls, scene-active
+   handling, location-fix handling, significant-move widget refresh, place-card
+   distance/walk text, location timeout, provider callback wiring) →
+   `LocationTrackingCoordinator` owning the `LocationProvider` and a weak
+   `AppModel` reference for the observable model state it updates.
+4. **Realtime polling and vehicle matching** (timetable/live vehicle rebuild,
+   journey vehicle append, next-arrival resolution, ANM shape matching, rerank
+   signature) → existing `RealtimeCoordinator`, extended with pure matching
+   helpers and explicit inputs; `AppModel` keeps its observable fields and
+   forwards.
+5. **Trip lifecycle and navigation** (start/end trip, current-leg progress,
+   navigation vehicle snapshot, off-route rerouting, missed-bus next departure,
+   Live Activity/reminder scheduling and focus-vehicle sync) → existing
+   `TripCoordinator`, using explicit dependencies and characterization tests for
+   start, next leg, missed bus, off-route, arrival and end trip before moving.
+6. **Directions and journey planning glue** (planning requests, walking
+   refinement, ranking/order, selection/overlay building) → only if steps 1–5
+   stay clean and the line target is not already met; this is kept last because
+   it carries the highest regression risk.
+
+Rules for every extraction: tests pinning current `AppModel` behaviour are
+written first and run green; code moves with the same logic, names and comments
+where possible; public `AppModel` property/method names do not change; no new
+singletons, no `@unchecked Sendable`; after each commit run `xcodegen generate`,
+lint, full unit + UI tests and app/widget/Watch builds.
+
+## Extraction log
+
+### 1. Widget publishing → `WidgetPublishingCoordinator`
+
+- **Characterization tests first:** `Tests/WidgetPublishingCharacterizationTests.swift`
+  (3 tests): forced publish writes the payload, identical content is
+  suppressed, a saved-place change publishes again, a recorded shared location
+  is preferred, and the coordinator only saves/reloads on change or force.
+  Ran green before the move (`Test run with 3 tests in 1 suite passed`).
+- **Moved:** `makeWidgetPayload(at:)`, `publishWidgetPayload(force:)`,
+  `lastPublishedWidgetPayload` duplicate suppression and the
+  `WidgetPayloadStore.save`/`WidgetCenter.shared.reloadAllTimelines()` side
+  effects into `Sources/Features/WidgetPublishingCoordinator.swift` (`@MainActor`,
+  explicit state inputs, injectable save/reload closures for tests).
+  `AppModel` keeps the `publishWidgetPayload(force:)` signature and forwards.
+- **New line count:** `AppModel.swift` 2,938 → 2,910; new coordinator 82 lines.
+- **Verification after move/commit:**
+  - `xcodegen generate`: project regenerated.
+  - `./scripts/lint.sh`: exit 0.
+  - Full tests: `Executed 190 tests, with 0 failures`; `Test run with 71
+    tests in 13 suites passed`; `Executed 14 tests, with 0 failures`; `**
+    TEST SUCCEEDED **`.
+  - App build: `** BUILD SUCCEEDED **`; widget build: `** BUILD SUCCEEDED **`;
+    Watch build: `** BUILD SUCCEEDED **`.
+  - Compiler warnings: 0 (only the pre-existing `appintentsmetadataprocessor`
+    metadata-skip note).
+- **Commit:** filled in the final report commit list.
+
+## Repository tidy-up
+
+_(filled in after code extractions)_
+
+## Needs a decision
+
+_(filled in at the end)_
+
+## Not verified
+
+- Physical device: no real Lock Screen/Dynamic Island, GPS, notification
+  delivery or field ground truth (simulator and unit/UI tests only).

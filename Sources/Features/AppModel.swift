@@ -175,9 +175,6 @@ final class AppModel {
     @ObservationIgnored private var walkingRefinementToken = UUID()
     @ObservationIgnored private var walkingRerouteTask: Task<Void, Never>?
     @ObservationIgnored private var lastWalkingRerouteAt: Date?
-    /// Last content written to the App Group widget payload; compared so
-    /// routine refreshes never spend widget reload budget on identical data.
-    @ObservationIgnored private var lastPublishedWidgetPayload: WidgetPayload?
     /// Real MapKit routes already resolved per journey, keyed by journey id and
     /// leg id. Re-ranking and re-previewing reuse these instead of falling back
     /// to the planner's straight-line estimates.
@@ -195,6 +192,7 @@ final class AppModel {
     private let watchSession: PhoneWatchSession
     private let trip: TripCoordinator
     private let realtime: RealtimeCoordinator
+    private let widgetPublishing: WidgetPublishingCoordinator
     @ObservationIgnored private var lastFocusVehicle: LiveVehicle?
     @ObservationIgnored private var focusMissingSince: Date?
 
@@ -226,7 +224,8 @@ final class AppModel {
         savedPlacesModel: SavedPlacesViewModel? = nil,
         mapControlsModel: MapControlsModel? = nil,
         reminderCenter: TripReminderCenter? = nil,
-        realtime: RealtimeCoordinator? = nil
+        realtime: RealtimeCoordinator? = nil,
+        widgetPublishing: WidgetPublishingCoordinator? = nil
     ) {
         let transitStore = TransitStore.shared
         store = transitStore
@@ -238,6 +237,7 @@ final class AppModel {
             watchSession: watch
         )
         self.realtime = realtime ?? RealtimeCoordinator()
+        self.widgetPublishing = widgetPublishing ?? WidgetPublishingCoordinator()
         if ProcessInfo.processInfo.environment["DEMO_RESET_SAVED_PLACES"] == "1" {
             // Debug/UI-test harness: start the saved-place flow from empty.
             SavedPlaceStorage.save([], to: SavedPlacesStore.sharedDefaults)
@@ -436,9 +436,7 @@ final class AppModel {
         userCourse = UserLocationPresentation.heading(from: location.course)
         locationState = .live
         let movedSignificantly = SharedLocationStore.record(location)
-        if movedSignificantly
-            || lastPublishedWidgetPayload == nil
-            || lastPublishedWidgetPayload?.lastKnownLocation == nil {
+        if movedSignificantly || widgetPublishing.needsLocationPublish {
             publishWidgetPayload()
         }
         guard isSceneActive else { return }
@@ -2072,49 +2070,23 @@ final class AppModel {
 
     // MARK: - Widget payload
 
-    /// Builds the shared widget payload from the model's current state. Pure
-    /// inputs let tests cover the mapping without a running app.
-    private func makeWidgetPayload(at current: Date) -> WidgetPayload {
-        let lastKnown = SharedLocationStore.lastKnown()
-            ?? userCoordinate.map {
-                SharedLocation(latitude: $0.latitude, longitude: $0.longitude, updatedAt: current)
-            }
-        let trip = WidgetPayloadPublisher.makeCurrentTrip(
-            isRiding: isRiding,
-            journey: selectedJourney,
-            rideIndex: tripProgress?.rideIndex ?? 0,
-            navigation: navigationInstruction,
-            destinationName: selectedJourney.map { tripDestinationName(for: $0) } ?? "",
-            store: store,
-            stopsRemaining: tripNavigator?.stopsRemaining,
-            now: current
-        )
-        return WidgetPayloadPublisher.makePayload(
-            savedPlaces: savedPlacesModel.places,
-            lastKnown: lastKnown,
-            store: store,
-            now: current,
-            currentTrip: trip
-        )
-    }
-
-    /// Writes the payload to the App Group and reloads every widget timeline
-    /// only when the visible content changed (or on launch/reset via `force`).
+    /// Builds the shared widget payload from the model's current state and
+    /// publishes it when the visible content changed (or `force` is set).
     @discardableResult
     func publishWidgetPayload(force: Bool = false) -> Bool {
-        let payload = makeWidgetPayload(at: currentDate())
-        if !force,
-           let lastPublishedWidgetPayload,
-           lastPublishedWidgetPayload.hasSameContent(as: payload) {
-            return false
-        }
-        WidgetPayloadStore.save(payload)
-        WidgetCenter.shared.reloadAllTimelines()
-        lastPublishedWidgetPayload = payload
-        AppLog.widget.debug(
-            "Widget payload published: places=\(payload.savedPlaces.count, privacy: .public) departures=\(payload.nextDepartures.count, privacy: .public) trip=\(payload.currentTrip != nil, privacy: .public)"
+        let payload = widgetPublishing.makePayload(
+            at: currentDate(),
+            userCoordinate: userCoordinate,
+            savedPlaces: savedPlacesModel.places,
+            store: store,
+            isRiding: isRiding,
+            journey: selectedJourney,
+            tripProgress: tripProgress,
+            navigation: navigationInstruction,
+            destinationName: selectedJourney.map { tripDestinationName(for: $0) } ?? "",
+            tripNavigator: tripNavigator
         )
-        return true
+        return widgetPublishing.publish(payload, force: force)
     }
 
     /// Builds the one payload both the Live Activity and the watch render from
