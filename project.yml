@@ -74,6 +74,7 @@ targets:
       - path: Sources/Data/AppGroupSupport.swift
       - path: Sources/Models/WidgetPayload.swift
       - path: Resources/Localizable.xcstrings
+      - path: Resources/PrivacyInfo.xcprivacy
     info:
       path: Support/HowToGoWidgets-Info.plist
       properties:

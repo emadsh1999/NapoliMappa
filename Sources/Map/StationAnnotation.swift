@@ -114,13 +114,24 @@ final class StopLabelAnnotation: NSObject, MKAnnotation {
     let id: String
     var text: String
     var isKey: Bool
+    /// Vertical distance from the marker centre to the label centre. Must
+    /// clear the badge (28/34/40 pt) so the label's collision rect never
+    /// overlaps and suppresses its own badge.
+    var offsetY: CGFloat
     var title: String? { text }
 
-    init(id: String, coordinate: CLLocationCoordinate2D, text: String, isKey: Bool) {
+    init(
+        id: String,
+        coordinate: CLLocationCoordinate2D,
+        text: String,
+        isKey: Bool,
+        offsetY: CGFloat = 19
+    ) {
         self.id = id
         self.coordinate = coordinate
         self.text = text
         self.isKey = isKey
+        self.offsetY = offsetY
         super.init()
     }
 }

@@ -51,26 +51,31 @@ struct MapScreen: View {
     }
 
     private var compactLayout: some View {
-        mapContent(trailingInset: 0)
-            .sheet(isPresented: $isCardPresented) {
-                MapCardView(
-                    model: model,
-                    selectedDetent: $selectedDetent,
-                    isSideSheet: false
-                )
-                .presentationDetents([.height(150), .medium, .large], selection: $selectedDetent)
-                .presentationBackgroundInteraction(.enabled(upThrough: .medium))
-                .presentationDragIndicator(.visible)
-                .presentationCornerRadius(24)
-                .interactiveDismissDisabled()
-            }
+        GeometryReader { proxy in
+            // The sheet covers the map from the selected detent down; keep
+            // the stop timing card clear of the sheet so it never opens
+            // underneath the medium detent's default position.
+            mapContent(trailingInset: 0, cardBottomInset: sheetInset(for: selectedDetent, height: proxy.size.height))
+                .sheet(isPresented: $isCardPresented) {
+                    MapCardView(
+                        model: model,
+                        selectedDetent: $selectedDetent,
+                        isSideSheet: false
+                    )
+                    .presentationDetents([.height(150), .medium, .large], selection: $selectedDetent)
+                    .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+                    .presentationDragIndicator(.visible)
+                    .presentationCornerRadius(24)
+                    .interactiveDismissDisabled()
+                }
+        }
     }
 
     private var sideSheetLayout: some View {
         GeometryReader { proxy in
             let panelWidth = min(400, max(320, proxy.size.width * 0.42))
             ZStack(alignment: .trailing) {
-                mapContent(trailingInset: panelWidth + 24)
+                mapContent(trailingInset: panelWidth + 24, cardBottomInset: 0)
 
                 MapCardView(
                     model: model,
@@ -88,12 +93,25 @@ struct MapScreen: View {
         }
     }
 
-    private func mapContent(trailingInset: CGFloat) -> some View {
+    /// Vertical space the compact bottom sheet covers at each detent, so the
+    /// map can keep the stop timing card inside the visible part of the map.
+    private func sheetInset(for detent: PresentationDetent, height: CGFloat) -> CGFloat {
+        if detent == .large {
+            return height * 0.86
+        }
+        if detent == .height(150) {
+            return 150
+        }
+        return height * 0.5
+    }
+
+    private func mapContent(trailingInset: CGFloat, cardBottomInset: CGFloat) -> some View {
         TransitMapView(
             model: model,
             is3D: mapControls.is3D,
             style: mapControls.style,
             isActive: scenePhase == .active,
+            cardBottomInset: cardBottomInset,
             onStatusChange: statusChangeHandler
         )
             .ignoresSafeArea()
@@ -254,6 +272,7 @@ private struct MapHeaderControls: View {
     let model: AppModel
     let namespace: Namespace.ID
     @Environment(MapControlsModel.self) private var mapControls
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 8) {
@@ -289,7 +308,7 @@ private struct MapHeaderControls: View {
             .accessibilityValue(mapControls.style.title)
 
             Button {
-                withAnimation(.snappy(duration: 0.25)) {
+                withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) {
                     mapControls.toggle3D()
                 }
             } label: {

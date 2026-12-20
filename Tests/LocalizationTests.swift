@@ -132,6 +132,32 @@ struct LocalizationTests {
         #expect(String(format: minutes, 5) == "5 min")
     }
 
+    @Test("Round 11 stop-timing strings are localised in Italian")
+    func stopTimingStringsLocalised() throws {
+        let italian = try italianBundle()
+        let expectations = [
+            "Bus approaching": "Bus in arrivo",
+            "No service left today": "Nessun servizio per oggi",
+            "No upcoming departures": "Nessuna partenza in programma",
+            "Board here": "Sali qui",
+            "Set as destination": "Imposta come destinazione",
+            "Close stop timing card": "Chiudi la scheda della fermata",
+            "Live": "Live",
+            "Scheduled": "Programmato",
+            "%lld stops to go": "Ancora %lld fermate"
+        ]
+        for (key, expected) in expectations {
+            #expect(
+                italian.localizedString(forKey: key, value: nil, table: nil) == expected,
+                "Italian translation missing for \(key)"
+            )
+        }
+        let row = italian.localizedString(forKey: "%@, in %lld minutes, %@", value: nil, table: nil)
+        #expect(String(format: row, "08:43", 5, "Live") == "08:43, tra 5 minuti, Live")
+        let stops = italian.localizedString(forKey: "%lld stops to go", value: nil, table: nil)
+        #expect(String(format: stops, 6) == "Ancora 6 fermate")
+    }
+
     @Test("Saved-place removal titles format correctly in Italian")
     func removalTitleFormatting() throws {
         let italian = try italianBundle()

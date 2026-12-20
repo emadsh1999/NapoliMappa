@@ -136,14 +136,16 @@ final class StopLabelView: MKAnnotationView {
         fatalError("init(coder:) is not used")
     }
 
-    func configure(text: String, isKey: Bool) {
+    func configure(text: String, isKey: Bool, offsetY: CGFloat = 19) {
         label.text = text
         let size = label.intrinsicContentSize
         let width = min(230, max(30, size.width + 10))
         let height = max(18, size.height + 2)
         frame.size = CGSize(width: width, height: height)
         label.frame = bounds
-        centerOffset = CGPoint(x: 0, y: 19 + (height - 18) / 2)
+        // `offsetY` is the distance from the marker centre to the top edge of
+        // the label area; add half the label height to centre the label there.
+        centerOffset = CGPoint(x: 0, y: offsetY + height / 2)
         displayPriority = isKey ? .required : .defaultHigh
         accessibilityLabel = text
     }

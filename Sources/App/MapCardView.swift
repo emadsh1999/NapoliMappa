@@ -381,7 +381,7 @@ struct MapCardView: View {
                         Text("Saved")
                         Spacer()
                         Button(savedEditMode == .active ? "Done" : "Edit") {
-                            withAnimation {
+                            withAnimation(reduceMotion ? nil : .default) {
                                 savedEditMode = savedEditMode == .active ? .inactive : .active
                             }
                         }

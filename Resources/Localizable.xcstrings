@@ -184,6 +184,16 @@
         }
       }
     },
+    "%@, in %lld minutes, %@" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@, tra %2$lld minuti, %3$@"
+          }
+        }
+      }
+    },
     "%@%@" : {
       "localizations" : {
         "it" : {
@@ -305,7 +315,14 @@
       }
     },
     "%lld stops to go" : {
-
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ancora %lld fermate"
+          }
+        }
+      }
     },
     "%lld trips" : {
       "extractionState" : "stale",
@@ -572,7 +589,14 @@
       }
     },
     "Board here" : {
-
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sali qui"
+          }
+        }
+      }
     },
     "Board line %@ at %@, %@ (%lld min)" : {
       "localizations" : {
@@ -595,7 +619,14 @@
       }
     },
     "Bus approaching" : {
-
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bus in arrivo"
+          }
+        }
+      }
     },
     "Bus passed" : {
       "localizations" : {
@@ -740,7 +771,14 @@
       }
     },
     "Close stop timing card" : {
-
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chiudi la scheda della fermata"
+          }
+        }
+      }
     },
     "Continue %@" : {
       "localizations" : {
@@ -1369,7 +1407,14 @@
       }
     },
     "Live" : {
-
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live"
+          }
+        }
+      }
     },
     "LIVE" : {
       "localizations" : {
@@ -1692,7 +1737,14 @@
       }
     },
     "No service left today" : {
-
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessun servizio per oggi"
+          }
+        }
+      }
     },
     "No trip running" : {
       "localizations" : {
@@ -1715,7 +1767,14 @@
       }
     },
     "No upcoming departures" : {
-
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessuna partenza in programma"
+          }
+        }
+      }
     },
     "Nothing sensible runs in the next hour. Try a car, a walk or a bike." : {
       "localizations" : {
@@ -2244,7 +2303,14 @@
       }
     },
     "Scheduled" : {
-
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Programmato"
+          }
+        }
+      }
     },
     "SCHEDULED" : {
       "localizations" : {
@@ -2369,7 +2435,14 @@
       }
     },
     "Set as destination" : {
-
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imposta come destinazione"
+          }
+        }
+      }
     },
     "Settings" : {
       "localizations" : {

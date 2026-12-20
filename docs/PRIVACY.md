@@ -83,6 +83,30 @@ Use these answers in App Store Connect > App Privacy for version 0.2.0 (build 2)
 
 Review note: if BusOne's own server logs IP addresses and the app is distributed publicly, confirm BusOne's terms/privacy policy and update this section if legal review determines that BusOne acts as more than a real-time service provider. The app itself sends no personal identifiers to BusOne.
 
+## Privacy manifest (`Resources/PrivacyInfo.xcprivacy`)
+
+The app bundle and the widget extension each ship Apple's `PrivacyInfo.xcprivacy`
+manifest:
+
+- **Tracking:** `NSPrivacyTracking = false`, no tracking domains. The app does
+  not track you across apps or websites.
+- **Collected data:** `NSPrivacyCollectedDataTypes` is empty. Nothing is sent
+  to the developer or any analytics/ads SDK.
+- **Required-reason APIs:** only `NSPrivacyAccessedAPICategoryUserDefaults`
+  with reason `CA92.1` (the app, its widget and the watch payload read and
+  write their own preferences, including the shared App Group defaults for
+  saved places). No other required-reason API (file timestamps, disk space,
+  system boot time, active keyboard) is declared because the code does not use
+  them for those purposes.
+- The watch app target needs no manifest: it has no App Group, no
+  `UserDefaults` required-reason use and no bundled manifest is required for it.
+
+`Tests/PrivacyManifestTests.swift` reads the manifest shipped in the built app
+and asserts that tracking/collection stay off and the UserDefaults reason stays
+`CA92.1`. Keep `Resources/PrivacyInfo.xcprivacy`, this document, the in-app
+Privacy screen and the App Store Connect answers in sync if the data flow
+changes.
+
 ## Changes
 
-The Round 10 coordinator split is an on-device refactor only; it does not change any data flow described here. If a future version changes any data flow (for example adding a server-side search, crash reporting or a BusOne query endpoint), update `docs/PRIVACY.md`, the in-app Privacy screen and the App Store Connect questionnaire in the same release.
+The Round 10 coordinator split is an on-device refactor only; it does not change any data flow described here. Round 12/13 add the privacy manifest above and make no data-flow change (no new network request, storage location or identifier). If a future version changes any data flow (for example adding a server-side search, crash reporting or a BusOne query endpoint), update `docs/PRIVACY.md`, the in-app Privacy screen, the privacy manifest and the App Store Connect questionnaire in the same release.

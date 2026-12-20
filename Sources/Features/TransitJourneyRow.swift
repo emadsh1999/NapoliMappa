@@ -261,6 +261,17 @@ struct TransitItinerary: View {
 
     @ViewBuilder
     private func legRow(_ leg: TransitJourneyLeg) -> some View {
+        if leg.kind == .ride {
+            legRowContent(leg)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHint(Text("Track this line"))
+                .accessibilityAction { model.focusLeg(leg) }
+        } else {
+            legRowContent(leg)
+        }
+    }
+
+    private func legRowContent(_ leg: TransitJourneyLeg) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Group {
                 if model.walkingLegState(leg) == .loading {

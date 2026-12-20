@@ -195,10 +195,11 @@ struct StopTimingCardView: View {
 
     private func stopTimingAccessibilityLabel(result: StopTimingResult, stop: Stop, direction: RouteDirection) -> String {
         var parts = [stop.name, lineHeading]
-        if result.isApproaching { parts.append("Bus approaching") }
-        if result.noServiceToday { parts.append("No service left today") }
+        if result.isApproaching { parts.append(String(localized: "Bus approaching")) }
+        if result.noServiceToday { parts.append(String(localized: "No service left today")) }
         for row in result.rows {
-            parts.append("\(row.clockTime), in \(row.minutes) minutes, \(row.tag == .live ? "live" : "scheduled")")
+            let tag = row.tag == .live ? String(localized: "Live") : String(localized: "Scheduled")
+            parts.append(String(localized: "\(row.clockTime), in \(row.minutes) minutes, \(tag)"))
         }
         return parts.joined(separator: ". ")
     }

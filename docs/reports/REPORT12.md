@@ -39,18 +39,35 @@ All UI tests pass, run twice in a row (see §3). Tapping a bus stop and a statio
 
 ## 2. Screenshots for steps 2, 3, 4
 
-Saved to `docs/reference/` as small JPEGs (all under 300 KB), light and dark:
+> **Erratum (`opencode-refined` branch).** The six JPEGs originally committed in
+> `ff9af53` did not show what this table claimed: `r12-step4-callout-light.jpg`
+> was the iPhone home screen, `r12-step3-stops-light.jpg` showed a
+> destination/journey card rather than numbered stops, and
+> `r12-step2-stations-light.jpg` was zoomed so far out that no station badge was
+> legible. They were replaced on the `opencode-refined` branch with honest
+> captures from the refined build (light and dark, 414 × 900, ~50–65 KB each).
+
+Saved to `docs/reference/` as small JPEGs (all under 70 KB), light and dark:
 
 | Screenshot | Size | Content |
 |---|---|---|
-| `docs/reference/r12-step2-stations-light.jpg` | ~160 KB | zoomed-in map, rail station badges (light) |
-| `docs/reference/r12-step2-stations-dark.jpg` | ~140 KB | zoomed-in map, rail station badges (dark) |
-| `docs/reference/r12-step3-stops-light.jpg` | ~214 KB | chosen bus line, numbered stops 1…N incl. first/last (light) |
-| `docs/reference/r12-step3-stops-dark.jpg` | ~213 KB | chosen bus line, numbered stops 1…N incl. first/last (dark) |
-| `docs/reference/r12-step4-callout-light.jpg` | ~166 KB | stop callout open with next departures (Live/Scheduled) (light) |
-| `docs/reference/r12-step4-callout-dark.jpg` | ~140 KB | stop callout open with next departures (Live/Scheduled) (dark) |
+| `docs/reference/r12-step2-stations-light.jpg` | ~55 KB | zoomed-in idle map (Museo / Piazza Cavour / Dante) with station badges and labels, light |
+| `docs/reference/r12-step2-stations-dark.jpg` | ~60 KB | same view in dark appearance |
+| `docs/reference/r12-step3-stops-light.jpg` | ~63 KB | line 151 selected and zoomed on the Depretis/Municipio cluster, numbered stop badge **10**, station badges/labels and the 151 vehicle, stop-timing card hidden, light |
+| `docs/reference/r12-step3-stops-dark.jpg` | ~63 KB | same view in dark appearance |
+| `docs/reference/r12-step4-callout-light.jpg` | ~52 KB | line 151 selected, glass stop-timing card open (DEPRETIS - LOGGIA DEI PISANI, next departures with Scheduled tags, **Board here** / **Set as destination** / **Close**) below the header and above the bottom sheet, light |
+| `docs/reference/r12-step4-callout-dark.jpg` | ~50 KB | same callout in dark appearance |
 
-All were captured on the iOS Simulator (iOS 27) with `SKIP_LOCATION=1` and `DEMO_UI_STATUS=1`; step 3/4 screenshots additionally used `DEMO_PREVIEW=1` which pre-selects a route and frames its stops. The callout screenshots were captured after tapping a stop marker on the map so the glass timing card is open.
+Capture details: all captured on the iPhone 18 Pro simulator (iOS 27) with
+`SKIP_LOCATION=1`, `DEMO_RESET_SAVED_PLACES=1`, `DEMO_RESET_RECENTS=1`; steps 2
+and 3 used `DEMO_MAP_CENTER`/`DEMO_MAP_SPAN` (DEBUG-only) to frame the required
+area; step 3 and 4 used `DEMO_ROUTE=151`; step 3 used
+`DEMO_HIDE_STOP_CARD=1` so the card does not cover the numbered badge. Step 4's
+callout opens automatically once the selected stop's marker exists — no tap was
+scripted. The numbered badges not visible in step 3 are hidden by MapKit
+collision decluttering under the dense station labels, and the bottom sheet
+covers the lower half of the map; the screenshot is honestly labelled as one
+visible numbered badge, not the whole 1…N sequence.
 
 ## 3. Visual verification against the spec
 
@@ -69,7 +86,7 @@ The spec values are enforced **programmatically** in the view code, so they hold
 | Last stop glyph | `flag.checkered` | `setNumber` isLast branch |
 | Boarding/alighting inverted fill | line colour fill + white digits | `Kind.emphasized` in applyKind |
 
-I did not perform pixel measurements from the screenshots (no image-analysis tooling available in this environment), so the sizes above are code-verified rather than measured from the images. The screenshots confirm the badges/card render visibly in both light and dark mode at the chosen zoom. Nothing observed in the screenshots misses the spec.
+I did not perform pixel measurements from the screenshots (no image-analysis tooling available in this environment), so the sizes above are code-verified rather than measured from the images. The replacement screenshots on `opencode-refined` show station badges and numbers, the numbered stop badge and the stop-timing card rendering visibly in both light and dark mode. The original Round 12 captures were invalid (see the erratum in §2).
 
 ## 4. Test counts
 
@@ -96,3 +113,7 @@ Identical: 191 XCTest, 124 Swift Testing, 16 XCUITests — all pass, 0 failures.
 ## Commits
 
 - `0990fac` Round 12: fix callout crash on clipped badge views
+- `529b611` Round 12: register crash-regression test in Xcode project
+- `ff9af53` Round 12: report and reference screenshots (screenshots superseded on `opencode-refined`)
+- `24928cc` Round 12: make stop-timing card dismissible and keep it on screen
+- `d35dab3` Round 12: sync extracted localizable strings

@@ -187,6 +187,29 @@ behaviour.
   white digits, outside stops lighter tint same size). `BusStopDeclutter` is a
   pure zoom policy (low = first/last/boarding/alighting/every fifth, medium =
   every second, high = all) using `displayPriority`, never shrinking badges.
+  Station/bus name labels are separate collision-managed annotations sitting
+  below their badge (`offsetY` clears the 28/34/40 pt circle) so a label can
+  never hide its own marker.
+- **Stop-timing card** — tapping a numbered stop opens `StopTimingCardView`
+  inside a `UIHostingController` added to the map with explicit Auto Layout
+  constraints (`safeAreaRegions = []`, so the map's ignored safe area does not
+  shift it). `syncStopCard(with:)` runs from `updateUIView` and again after the
+  visible-region annotation diff, because MapKit only reports a usable region
+  after the first SwiftUI update; the card shows once the selected stop's marker
+  exists and hides when **Close** or an empty-map tap clears
+  `selectedStopIndex`, when the stop leaves the active line/journey, or while
+  its marker is scrolled out of the viewport (it returns when the marker
+  re-enters). Positioning
+  clamps between the window's top safe area + floating header (60 pt) and the
+  compact bottom sheet's current detent (`cardBottomInset`), so the card and its
+  **Close** button stay tappable above the sheet. The card owns a 15-second
+  `TimelineView`; the map's one-second tick never rebuilds it.
+- **Motion and accessibility** — Reduce Motion is honoured by the map 2D/3D
+  toggle and the Saved-places Edit-mode animation (`withAnimation(nil)`),
+  the stop-timing card's VoiceOver label is localised (stop, line, approaching/
+  no-service state, clock times and Live/Scheduled tags), and itinerary ride
+  leg rows expose the button trait, the "Track this line" hint and a default
+  accessibility action matching the tap that focuses the leg.
 - **Liquid Glass** — `GlassBackground.swift` is the single entry point for
   custom floating surfaces. It wraps `glassEffect(_:in:)` in
   `#available(iOS 26.0, *)` and falls back to `.ultraThinMaterial` plus outline
@@ -252,6 +275,12 @@ The App Group is used only for data the widget or watch must read. Recent
 searches, the decision log and the learned model stay in the app container
 because no other target needs them. `StorageKey` and `StorageGroup` centralise
 the strings.
+
+`Resources/PrivacyInfo.xcprivacy` ships in the app bundle and in the widget
+extension (the watch target needs none). It declares no tracking and no
+collected data, and lists only the `UserDefaults` required-reason API with
+`CA92.1`. `PrivacyManifestTests` checks the bundled plist against these
+invariants; `docs/PRIVACY.md` records the same statement for App Store Connect.
 
 ## Live Activity, widgets and watch
 
@@ -325,20 +354,21 @@ UITests/      Launch-level UI tests
 
 ## Testing and CI
 
-- 190 XCTest cases cover the timetable, planners, policy, walking routes,
+- 191 XCTest cases cover the timetable, planners, policy, walking routes,
   personalisation, Live Activity wiring, watch payloads, optional saved-place
   names, confirmed deletion, recent searches (72-hour boundary, dedupe, cap,
   persistence, Delete my history), transit data quality and the six Round 10
   coordinator characterization suites (widgets, saved places, location,
   realtime, trip lifecycle/navigation, directions planning/offers).
-- 95 Swift Testing tests in 18 suites cover the realtime and trip coordinator
+- 127 Swift Testing tests in 25 suites cover the realtime and trip coordinator
   units, the six Round 10 characterizations, heat/refresh/overlay policy, map
   camera logic, station layout/importance, view models, recent-age formatting,
-  trip presentation, storage-key uniqueness, trip reminder scheduling and
-  localisation.
-- 14 XCUITests launch the app with `SKIP_LOCATION=1`: single search card,
-  save with **Skip** and confirm deletion, plus the Round 7 map/saved-list
-  interactions.
+  trip presentation, storage-key uniqueness, trip reminder scheduling,
+  localisation (including the stop-timing strings), annotation-view callout
+  safety and the bundled privacy manifest.
+- 16 XCUITests launch the app with `SKIP_LOCATION=1`: single search card,
+  save with **Skip** and confirm deletion, the Round 7 map/saved-list
+  interactions, and the Round 11 numbered-stop/stop-timing flows.
 - The Python transit-data checks (`scripts/validate_transit_data.py` and the 18
   `unittest` regressions in `scripts/test_validate_transit_data.py`) run
   independently of Xcode.
@@ -350,5 +380,8 @@ UITests/      Launch-level UI tests
 ## Reports
 
 Historical round reports live in `docs/reports/` (`REPORT.md` through
-`REPORT10.md`). `docs/reports/REPORT10.md` records the Round 10 coordinator
-extractions, verification output and repository tidy-up.
+`REPORT13.md`). `docs/reports/REPORT12.md` records the Round 12 callout-crash
+fix and stop-timing card work (with an erratum for its replaced reference
+screenshots); `docs/reports/REPORT13.md` records the `opencode-refined`
+final-build pass: privacy manifest, Italian/AX/localisation fixes, honest
+screenshots, reduce-motion gates and verification.

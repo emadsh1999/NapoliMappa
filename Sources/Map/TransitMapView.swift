@@ -9,6 +9,9 @@ struct TransitMapView: UIViewRepresentable {
     /// False while the app is inactive/backgrounded: realistic elevation is
     /// downgraded to flat to save GPU and battery, then restored on return.
     var isActive: Bool = true
+    /// Height of the bottom sheet currently covering the map, so the stop
+    /// timing card never opens underneath it. Zero for the side-sheet layout.
+    var cardBottomInset: CGFloat = 0
     /// Debug/UI-test viewport status (centre, pitch, heading, stop counts).
     var onStatusChange: ((String) -> Void)?
 
@@ -22,7 +25,13 @@ struct TransitMapView: UIViewRepresentable {
 
     func updateUIView(_ mapView: MKMapView, context: Context) {
         context.coordinator.onStatusChange = onStatusChange
-        context.coordinator.update(with: model, is3D: is3D, style: style, isActive: isActive)
+        context.coordinator.update(
+            with: model,
+            is3D: is3D,
+            style: style,
+            isActive: isActive,
+            cardBottomInset: cardBottomInset
+        )
     }
 
     final class Coordinator: NSObject, MKMapViewDelegate {
@@ -82,6 +91,11 @@ struct TransitMapView: UIViewRepresentable {
         /// and refreshed only while visible.
         private var stopCardHost: UIHostingController<StopTimingCardView>?
         private var stopCardStopIndex: Int?
+        private var stopCardLeading: NSLayoutConstraint?
+        private var stopCardTop: NSLayoutConstraint?
+        private var stopCardWidth: NSLayoutConstraint?
+        private var stopCardHeight: NSLayoutConstraint?
+        private var cardBottomInset: CGFloat = 0
         private var stationAnnotations: [Int: StationAnnotation] = [:]
         private var busStopAnnotations: [Int: BusStopAnnotation] = [:]
         private var stopLabelAnnotations: [String: StopLabelAnnotation] = [:]
@@ -102,6 +116,8 @@ struct TransitMapView: UIViewRepresentable {
         private var lastPublishedStatus: String?
         #if DEBUG
         private var pendingDemoHeading: Double?
+        private var pendingDemoRegion: MKCoordinateRegion?
+        private let hidesDemoStopCard = ProcessInfo.processInfo.environment["DEMO_HIDE_STOP_CARD"] == "1"
         #endif
 
         func makeMapView() -> MKMapView {
@@ -139,6 +155,18 @@ struct TransitMapView: UIViewRepresentable {
                let heading = Double(rawHeading) {
                 pendingDemoHeading = heading
             }
+            if let rawCenter = ProcessInfo.processInfo.environment["DEMO_MAP_CENTER"] {
+                let parts = rawCenter.split(separator: ",")
+                if parts.count == 2,
+                   let latitude = Double(parts[0]),
+                   let longitude = Double(parts[1]) {
+                    let span = ProcessInfo.processInfo.environment["DEMO_MAP_SPAN"].flatMap(Double.init) ?? 0.02
+                    pendingDemoRegion = MKCoordinateRegion(
+                        center: CLLocationCoordinate2D(latitude: latitude, longitude: longitude),
+                        span: MKCoordinateSpan(latitudeDelta: span, longitudeDelta: span)
+                    )
+                }
+            }
             #endif
 
             // Keep MapKit's native compass, but as our own adaptive button
@@ -160,8 +188,15 @@ struct TransitMapView: UIViewRepresentable {
 
         private weak var model: AppModel?
 
-        func update(with model: AppModel, is3D: Bool, style: MapLayerOption, isActive: Bool) {
+        func update(
+            with model: AppModel,
+            is3D: Bool,
+            style: MapLayerOption,
+            isActive: Bool,
+            cardBottomInset: CGFloat = 0
+        ) {
             self.model = model
+            self.cardBottomInset = cardBottomInset
             let effectiveIs3D = is3D && isActive
             syncMapConfiguration(is3D: effectiveIs3D, style: style)
             #if DEBUG
@@ -182,6 +217,14 @@ struct TransitMapView: UIViewRepresentable {
                         animated: false
                     )
                     self.publishStatus()
+                }
+            }
+            if let region = pendingDemoRegion {
+                pendingDemoRegion = nil
+                // Same reason as the heading: the first update runs before the
+                // map is attached to a window, so apply on the next run loop.
+                DispatchQueue.main.async { [weak self] in
+                    self?.mapView.setRegion(region, animated: false)
                 }
             }
             #endif
@@ -227,17 +270,7 @@ struct TransitMapView: UIViewRepresentable {
             // Keep the stop-timing card in sync with the model's selected stop:
             // the Close button and taps on empty map space set
             // selectedStopIndex = nil, which dismisses the card here.
-            if let stopIndex = model.selectedStopIndex,
-               model.selectedRouteIndex != nil,
-               let coordinate = busStopAnnotations[stopIndex]?.coordinate {
-                if stopCardStopIndex != stopIndex {
-                    showStopCard(stopIndex: stopIndex, coordinate: coordinate)
-                } else {
-                    repositionStopCard(at: coordinate)
-                }
-            } else {
-                hideStopCard()
-            }
+            syncStopCard(with: model)
 
             let recenterRequested = model.recenterToken != lastRecenterToken
             if recenterRequested {
@@ -607,6 +640,13 @@ struct TransitMapView: UIViewRepresentable {
             }
             reconcileStopLabels(visibleStations: visibleStations, visibleBusStops: visibleBusStops, span: span)
             publishStatus()
+            // Annotations are added lazily on the first region callback, after
+            // SwiftUI's initial `update(with:)`; reconcile the stop card here
+            // so an automatically selected stop opens its card once its marker
+            // actually exists.
+            if let model {
+                syncStopCard(with: model)
+            }
         }
 
         private func reconcileStopLabels(
@@ -619,7 +659,7 @@ struct TransitMapView: UIViewRepresentable {
             let showsBusLabels = span <= 0.03
 
             var candidates: [MapLabelCandidate] = []
-            var values: [String: (coordinate: CLLocationCoordinate2D, text: String, isKey: Bool)] = [:]
+            var values: [String: (coordinate: CLLocationCoordinate2D, text: String, isKey: Bool, labelTop: CGFloat)] = [:]
 
             if showsStationLabels {
                 for entry in visibleStations {
@@ -636,11 +676,21 @@ struct TransitMapView: UIViewRepresentable {
                     let id = "station-\(entry.stationIndex)"
                     let point = mapView.convert(station.coordinate, toPointTo: mapView)
                     let width = min(230, max(30, CGFloat(name.count) * 6.2 + 14))
-                    let rect = CGRect(x: point.x - width / 2, y: point.y + 14, width: width, height: 20)
+                    // Start the label below the badge circle itself so its
+                    // collision rect never overlaps (and hides) the badge.
+                    var badgeDiameter: CGFloat
+                    switch entry.importance.tier {
+                    case .central: badgeDiameter = 40
+                    case .interchange: badgeDiameter = 34
+                    case .hub, .local: badgeDiameter = 28
+                    }
+                    if emphasized { badgeDiameter = max(badgeDiameter, 34) }
+                    let labelTop = badgeDiameter / 2 + 4
+                    let rect = CGRect(x: point.x - width / 2, y: point.y + labelTop, width: width, height: 20)
                     let roleBonus = entry.role.priority * 10
                     let priority = entry.importance.score + roleBonus + (isKey ? 30 : 0)
                     candidates.append(MapLabelCandidate(id: id, text: name, priority: priority, rect: rect))
-                    values[id] = (station.coordinate, name, isKey)
+                    values[id] = (station.coordinate, name, isKey, labelTop)
                 }
             }
             if showsBusLabels {
@@ -652,10 +702,17 @@ struct TransitMapView: UIViewRepresentable {
                     let id = "bus-\(entry.stopIndex)"
                     let point = mapView.convert(stop.coordinate, toPointTo: mapView)
                     let width = min(230, max(30, CGFloat(stop.name.count) * 6.2 + 14))
-                    let rect = CGRect(x: point.x - width / 2, y: point.y + 12, width: width, height: 18)
+                    var badgeDiameter: CGFloat = entry.layer == .busLarge ? 34 : 28
+                    if let numbering = busNumbering[entry.stopIndex],
+                       numbering.isFirst || numbering.isLast {
+                        badgeDiameter = 34
+                    }
+                    if isTapped { badgeDiameter = max(badgeDiameter, 34) }
+                    let labelTop = badgeDiameter / 2 + 4
+                    let rect = CGRect(x: point.x - width / 2, y: point.y + labelTop, width: width, height: 18)
                     let priority = entry.layer.priority * 30 + entry.role.priority * 10 + (isTapped ? 100 : 0)
                     candidates.append(MapLabelCandidate(id: id, text: stop.name, priority: priority, rect: rect))
-                    values[id] = (stop.coordinate, stop.name, entry.layer == .busLarge || isTapped)
+                    values[id] = (stop.coordinate, stop.name, entry.layer == .busLarge || isTapped, labelTop)
                 }
             }
 
@@ -669,20 +726,24 @@ struct TransitMapView: UIViewRepresentable {
             }
             for (id, value) in desired {
                 if let existing = stopLabelAnnotations[id] {
-                    let changed = existing.text != value.text || existing.isKey != value.isKey
+                    let changed = existing.text != value.text
+                        || existing.isKey != value.isKey
+                        || existing.offsetY != value.labelTop
                     existing.coordinate = value.coordinate
                     existing.text = value.text
                     existing.isKey = value.isKey
+                    existing.offsetY = value.labelTop
                     if changed,
                        let view = mapView.view(for: existing) as? StopLabelView {
-                        view.configure(text: value.text, isKey: value.isKey)
+                        view.configure(text: value.text, isKey: value.isKey, offsetY: value.labelTop)
                     }
                 } else {
                     let annotation = StopLabelAnnotation(
                         id: id,
                         coordinate: value.coordinate,
                         text: value.text,
-                        isKey: value.isKey
+                        isKey: value.isKey,
+                        offsetY: value.labelTop
                     )
                     stopLabelAnnotations[id] = annotation
                     mapView.addAnnotation(annotation)
@@ -725,7 +786,7 @@ struct TransitMapView: UIViewRepresentable {
             view.canShowCallout = false
             view.displayPriority = (annotation.isTapped || emphasized)
                 ? .required
-                : (annotation.importance.tier >= .interchange ? .defaultHigh : .defaultLow)
+                : (annotation.importance.tier >= .interchange ? .required : .defaultHigh)
             view.zPriority = annotation.isTapped
                 ? .max
                 : (emphasized ? .defaultSelected : .defaultUnselected)
@@ -818,6 +879,36 @@ struct TransitMapView: UIViewRepresentable {
             }
         }
 
+        /// Shows, repositions or hides the stop-timing card so it always
+        /// matches the model's selection and the currently rendered markers.
+        /// While the marker layer has not been built yet (the first update
+        /// runs before MapKit reports a usable region) an existing selection
+        /// waits rather than being dismissed.
+        private func syncStopCard(with model: AppModel) {
+            var showsStopCard = true
+            #if DEBUG
+            if hidesDemoStopCard { showsStopCard = false }
+            #endif
+            guard showsStopCard,
+                  let stopIndex = model.selectedStopIndex,
+                  model.selectedRouteIndex != nil else {
+                hideStopCard()
+                return
+            }
+            if let coordinate = busStopAnnotations[stopIndex]?.coordinate {
+                if stopCardStopIndex != stopIndex {
+                    showStopCard(stopIndex: stopIndex, coordinate: coordinate)
+                } else {
+                    repositionStopCard(at: coordinate)
+                }
+            } else if stopCardStopIndex != nil
+                        || (hasBuiltStopPlan && !stopPlan.busStops.contains(where: { $0.stopIndex == stopIndex })) {
+                // Either the marker scrolled out of the viewport or the stop
+                // is no longer part of the active line/journey.
+                hideStopCard()
+            }
+        }
+
         /// Presents the stop timing callout above the given marker. The card
         /// refreshes only while visible via its own `TimelineView`; the map's
         /// one-second tick never touches it.
@@ -831,25 +922,45 @@ struct TransitMapView: UIViewRepresentable {
                 host.view.isHidden = false
             } else {
                 let host = UIHostingController(rootView: card)
+                // The card is positioned manually below the header and above
+                // the bottom sheet; it must not inherit the map's safe area.
+                host.safeAreaRegions = []
                 host.view.backgroundColor = .clear
                 host.view.translatesAutoresizingMaskIntoConstraints = false
                 mapView.addSubview(host.view)
+                let leading = host.view.leadingAnchor.constraint(equalTo: mapView.leadingAnchor)
+                let top = host.view.topAnchor.constraint(equalTo: mapView.topAnchor)
+                let width = host.view.widthAnchor.constraint(equalToConstant: 300)
+                let height = host.view.heightAnchor.constraint(equalToConstant: 120)
+                NSLayoutConstraint.activate([leading, top, width, height])
+                stopCardLeading = leading
+                stopCardTop = top
+                stopCardWidth = width
+                stopCardHeight = height
                 stopCardHost = host
             }
             repositionStopCard(at: coordinate)
         }
 
         private func hideStopCard() {
-            guard stopCardHost != nil else { return }
+            guard let host = stopCardHost else { return }
             stopCardStopIndex = nil
-            stopCardHost?.view.isHidden = true
-            stopCardHost?.removeFromParent()
+            NSLayoutConstraint.deactivate([
+                stopCardLeading, stopCardTop, stopCardWidth, stopCardHeight
+            ].compactMap { $0 })
+            stopCardLeading = nil
+            stopCardTop = nil
+            stopCardWidth = nil
+            stopCardHeight = nil
+            host.view.isHidden = true
+            host.removeFromParent()
+            host.view.removeFromSuperview()
             stopCardHost = nil
         }
 
-        /// Positions the stop-timing card above the marker, clamped to the
-        /// map bounds so it can never render off-screen (the pointer always
-        /// aims down at the marker from the card's bottom edge).
+        /// Positions the stop-timing card above the marker, clamped between
+        /// the floating header controls and the bottom sheet so it can never
+        /// render off-screen or underneath app chrome.
         private func repositionStopCard(at coordinate: CLLocationCoordinate2D) {
             guard let host = stopCardHost,
                   let view = host.view else { return }
@@ -857,18 +968,27 @@ struct TransitMapView: UIViewRepresentable {
             let bounds = mapView.bounds
             let targetSize = view.sizeThatFits(CGSize(width: 300, height: CGFloat.greatestFiniteMagnitude))
             let height = max(120, targetSize.height)
-            let width = min(300, targetSize.width)
+            let width = targetSize.width > 0 ? min(300, targetSize.width) : 300
             let padding: CGFloat = 10
-            var originY = point.y - height - 22   // card above the marker
-            if originY < padding {
-                // Not enough room above the marker; clamp to the top edge so
-                // the card stays on screen instead of floating off the top.
-                originY = padding
+            // The floating map controls sit below the window's top safe area
+            // (the map itself ignores safe areas, so its own insets are zero),
+            // and the bottom sheet covers `cardBottomInset`; keep the card
+            // inside the part of the map the rider can actually see and tap.
+            let safeTop = mapView.window?.safeAreaInsets.top ?? mapView.safeAreaInsets.top
+            let topLimit = safeTop + 60
+            let bottomLimit = max(topLimit + 140, bounds.height - cardBottomInset - padding)
+            let markerGap: CGFloat = 26
+            var originY = point.y - height - markerGap   // card above the marker
+            if originY < topLimit {
+                originY = topLimit
             }
             var originX = point.x - width / 2
             originX = max(padding, min(originX, bounds.width - width - padding))
-            originY = max(padding, min(originY, bounds.height - height - padding))
-            view.frame = CGRect(x: originX, y: originY, width: width, height: height)
+            originY = max(topLimit, min(originY, bottomLimit - height))
+            stopCardLeading?.constant = originX
+            stopCardTop?.constant = originY
+            stopCardWidth?.constant = width
+            stopCardHeight?.constant = height
             view.setNeedsLayout()
         }
 
@@ -1342,7 +1462,7 @@ struct TransitMapView: UIViewRepresentable {
                 let view = (mapView.dequeueReusableAnnotationView(withIdentifier: StopLabelView.reuseIdentifier) as? StopLabelView)
                     ?? StopLabelView(annotation: label, reuseIdentifier: StopLabelView.reuseIdentifier)
                 view.annotation = label
-                view.configure(text: label.text, isKey: label.isKey)
+                view.configure(text: label.text, isKey: label.isKey, offsetY: label.offsetY)
                 // Stop labels stay above the person marker and vehicle icons.
                 view.zPriority = .defaultSelected
                 return view

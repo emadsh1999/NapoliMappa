@@ -60,7 +60,11 @@ blue location dot, and the avatar gets tired while you wait.
   28 pt local / 34 pt interchange / 40 pt central, glyph >= 14 pt, never
   shrinking at any zoom. Boarding/alighting stops stay at least 34 pt and
   names render below in `.caption` semibold with a thin halo; collision
-  priority lets more important stations win. Picking a bus line draws every
+  priority lets more important stations win. Tapping a numbered bus stop opens
+  a glass stop-timing card with the next departures and Live/Scheduled tags;
+  the card stays below the floating header, above the bottom sheet, is
+  dismissible via **Close** or a tap on empty map, and is localised for
+  VoiceOver. Picking a bus line draws every
   stop of that line numbered 1..N from `direction.stopIndices`; a loop stop
   appearing twice shows both numbers ("3 · 17") on one marker. First/last
   stops are 34 pt with start/finish glyphs; boarding/alighting invert to
@@ -184,10 +188,14 @@ blue location dot, and the avatar gets tired while you wait.
   wiring, recent searches (72-hour boundary, dedupe, cap, persistence, Delete
   my history), optional saved-place names / confirmed deletion, map-camera
   logic, station/stop selection, view models, Italian localisation and the six
-  Round 10 coordinator characterizations. The full suite is 190 XCTest, 124
-  Swift Testing tests in 24 suites and 14 XCUITests; the UI tests launch the
+  Round 10 coordinator characterizations. The full suite is 191 XCTest, 127
+  Swift Testing tests in 25 suites and 16 XCUITests; the UI tests launch the
   app, check the single search card, save a place with Skip, confirm deletes
-  and cover the Round 7 map/saved-list interactions.
+  and cover the Round 7 map/saved-list and Round 11 stop interactions.
+- **App Store privacy manifest** — `Resources/PrivacyInfo.xcprivacy` ships in
+  the app and widget extension: no tracking, no collected data, only
+  `UserDefaults` required reason `CA92.1`. `PrivacyManifestTests` checks the
+  bundled manifest; see `docs/PRIVACY.md`.
 
 ## Localisation
 
@@ -285,6 +293,9 @@ xcrun simctl launch booted com.EmadShakerTamrin.HowToGo
 | `DEMO_ORIGIN=lat,lon` | Stand at an explicit coordinate |
 | `DEMO_ROUTE=185` | Track this route short name on launch |
 | `DEMO_STOP=Carlo` | Pick this waiting stop (substring match) |
+| `DEMO_MAP_CENTER=lat,lon` (DEBUG) | Frame the map at an explicit coordinate (screenshots) |
+| `DEMO_MAP_SPAN=0.02` (DEBUG) | Latitude delta for `DEMO_MAP_CENTER` |
+| `DEMO_HIDE_STOP_CARD=1` (DEBUG) | Keep the stop-timing card closed (screenshots) |
 | `DEMO_TIRED=1` | Start in the tired waiting state |
 | `DEMO_RIDING=1` | Board the nearest vehicle on launch |
 | `DEMO_BOARD=1` | Board as soon as a vehicle appears (works with async live data) |
