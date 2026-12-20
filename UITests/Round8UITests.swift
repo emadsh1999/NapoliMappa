@@ -192,46 +192,38 @@ final class Round8UITests: XCTestCase {
         attachScreenshot(of: app, named: "far-origin-walk-leg")
     }
 
-    // MARK: - Privacy screen
+    // MARK: - No settings or privacy entry
 
-    func testSettingsOpensPrivacyScreen() {
+    func testMapControlsHaveNoSettingsOrPrivacyEntry() {
         let app = XCUIApplication()
         app.launchEnvironment["SKIP_LOCATION"] = "1"
         app.launchEnvironment["DEMO_TIME"] = "12:00"
+        app.launchEnvironment["DEMO_RESET_MAP_CONTROLS"] = "1"
         app.launch()
-        let settings = app.buttons["Settings and personalisation"].firstMatch
-        XCTAssertTrue(settings.waitForExistence(timeout: 20))
-        settings.tap()
 
-        let privacyLink = app.descendants(matching: .any)["settings-privacy-link"].firstMatch
-        XCTAssertTrue(privacyLink.waitForExistence(timeout: 10), "Settings should link to the Privacy screen")
-        privacyLink.tap()
+        // The floating row keeps the four map controls in one line.
+        let saved = app.buttons["Saved places"].firstMatch
+        let style = app.buttons["Map style"].firstMatch
+        let mode = app.buttons["map-mode-toggle"].firstMatch
+        let recenter = app.buttons["map-recenter-user"].firstMatch
+        for control in [saved, style, mode, recenter] {
+            XCTAssertTrue(control.waitForExistence(timeout: 20), "all four map controls should exist")
+            XCTAssertGreaterThanOrEqual(control.frame.width, 44)
+            XCTAssertGreaterThanOrEqual(control.frame.height, 44)
+        }
+        let midYs = [saved, style, mode, recenter].map(\.frame.midY)
+        XCTAssertLessThan((midYs.max() ?? 0) - (midYs.min() ?? 0), 20, "controls should share one top row")
 
-        XCTAssertTrue(app.descendants(matching: .any)["privacy-screen"].firstMatch.waitForExistence(timeout: 10))
-        XCTAssertTrue(
+        // The gear button, Settings sheet and Privacy screen are gone.
+        XCTAssertFalse(app.buttons["Settings and personalisation"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["settings-privacy-link"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["privacy-screen"].exists)
+        XCTAssertFalse(
             app.staticTexts
                 .matching(NSPredicate(format: "label CONTAINS 'no account, no ads, no tracking'"))
                 .firstMatch.exists
         )
-        XCTAssertTrue(app.staticTexts["Location"].firstMatch.exists)
-
-        let scroll = app.scrollViews.firstMatch.exists ? app.scrollViews.firstMatch : app
-        let whatLeaves = app.staticTexts["What leaves your iPhone"].firstMatch
-        for _ in 0..<5 where !whatLeaves.exists {
-            scroll.swipeUp()
-            RunLoop.current.run(until: Date().addingTimeInterval(0.4))
-        }
-        XCTAssertTrue(whatLeaves.exists, "the Privacy screen should explain what leaves the iPhone")
-
-        let busOne = app.staticTexts
-            .matching(NSPredicate(format: "label CONTAINS 'proxy.busone.app'"))
-            .firstMatch
-        for _ in 0..<5 where !busOne.exists {
-            scroll.swipeUp()
-            RunLoop.current.run(until: Date().addingTimeInterval(0.4))
-        }
-        XCTAssertTrue(busOne.exists, "the Privacy screen should name the exact BusOne requests")
-        attachScreenshot(of: app, named: "privacy-screen")
+        attachScreenshot(of: app, named: "map-controls-no-settings")
     }
 
     // MARK: - Start trip / navigation card / End trip

@@ -20,7 +20,6 @@ struct StorageKeyTests {
         let keys = [
             StorageKey.travelHistory,
             StorageKey.decisionLogMigrated,
-            StorageKey.personalisationEnabled,
             StorageKey.personalisationResetAt,
             StorageKey.savedPlaces,
             StorageKey.recentSearches,

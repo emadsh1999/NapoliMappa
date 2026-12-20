@@ -115,8 +115,6 @@ final class RouteOptionOrderTests: XCTestCase {
             fileURL: directory.appendingPathComponent("decisions.json"),
             defaults: defaults
         )
-        log.isEnabled = true
-
         let options = journeys.map { option(for: $0, in: journeys, context: context) }
         for index in 0..<60 {
             let chosen = index % 2 == 0 ? "bus" : "metro"

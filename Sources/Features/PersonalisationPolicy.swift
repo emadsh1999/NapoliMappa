@@ -7,10 +7,8 @@ import Foundation
 /// rider would already consider. It never makes a much slower, longer-walking
 /// or transfer-heavy trip the first suggestion.
 struct PersonalisationPolicy {
-    // MARK: Learning/UI
+    // MARK: Warm-up
 
-    /// Show “Learning your preferences: N trips” until this many real decisions.
-    static let learningDisplayThreshold = 20
     /// Do not let personalisation move the fastest option off the top until the
     /// log has a few real choices. Cold start therefore matches the old
     /// sensible/fastest list.

@@ -448,45 +448,38 @@ struct TripCoordinatorTests {
         )
     }
 
-    private func makeDefaults() -> UserDefaults {
-        let suite = "TripCoordinatorTests-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defaults.removePersistentDomain(forName: suite)
-        return defaults
-    }
-
     private func makeCoordinator(
         center: TestReminderCenter = TestReminderCenter(),
-        sink: TestLiveActivitySink = TestLiveActivitySink(),
-        defaults: UserDefaults? = nil,
-        remindersEnabled: Bool? = nil
+        sink: TestLiveActivitySink = TestLiveActivitySink()
     ) -> (TripCoordinator, TestReminderCenter, TestLiveActivitySink) {
         let coordinator = TripCoordinator(
             reminders: TripReminderScheduler(center: center),
             liveActivity: sink,
-            watchSession: PhoneWatchSession(),
-            defaults: defaults ?? makeDefaults(),
-            remindersEnabled: remindersEnabled
+            watchSession: PhoneWatchSession()
         )
         return (coordinator, center, sink)
     }
 
-    @Test("Reminders default on, honour saved off, and the Settings toggle persists without prompting")
-    func remindersSetting() async {
-        let defaults = makeDefaults()
-        let (defaultCoordinator, center, _) = makeCoordinator(defaults: defaults)
-        #expect(defaultCoordinator.remindersEnabled)
+    @Test("Trip reminders are scheduled with no settings stored")
+    func remindersScheduleWithoutStoredSettings() async {
+        let suite = "TripCoordinatorTests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        #expect(defaults.object(forKey: "trip_reminders_enabled_v1") == nil)
+
+        let (coordinator, center, _) = makeCoordinator()
         #expect(center.authorizationRequests == 0)
+        let upcoming = plan(fireDate: base.addingTimeInterval(300))
 
-        defaults.set(false, forKey: StorageKey.tripRemindersEnabled)
-        let (savedCoordinator, savedCenter, _) = makeCoordinator(defaults: defaults)
-        #expect(!savedCoordinator.remindersEnabled)
-        #expect(await savedCoordinator.requestAuthorizationIfNeeded() == false)
-        #expect(savedCenter.authorizationRequests == 0)
+        // Nothing is scheduled before permission is granted.
+        coordinator.reconcileReminders(plans: [upcoming], now: base)
+        #expect(center.pendingIDs.isEmpty)
 
-        savedCoordinator.setRemindersEnabled(true)
-        #expect(savedCoordinator.remindersEnabled)
-        #expect(defaults.bool(forKey: StorageKey.tripRemindersEnabled))
+        #expect(await coordinator.requestAuthorizationIfNeeded() == true)
+        coordinator.reconcileReminders(plans: [upcoming], now: base)
+        #expect(center.pendingIDs == ["howtogo.leg.ride-1"])
+        #expect(defaults.object(forKey: "trip_reminders_enabled_v1") == nil)
+        defaults.removePersistentDomain(forName: suite)
     }
 
     @Test("Permission is requested only on demand; no reminders are kept until granted")
@@ -544,8 +537,8 @@ struct TripCoordinatorTests {
         #expect(center.deliveredIDs.isEmpty)
     }
 
-    @Test("Switching reminders off cancels scheduled reminders, arrival plans do not re-add reminders")
-    func disabledAndArrivalCancel() async {
+    @Test("An empty plan cancels scheduled reminders and later plans can schedule again")
+    func emptyPlanCancelsReminders() async {
         let (coordinator, center, _) = makeCoordinator()
         _ = await coordinator.requestAuthorizationIfNeeded()
         coordinator.reconcileReminders(
@@ -554,17 +547,14 @@ struct TripCoordinatorTests {
         )
         #expect(center.pendingIDs.count == 1)
 
-        coordinator.setRemindersEnabled(false)
+        coordinator.reconcileReminders(plans: [], now: base)
+        #expect(center.pendingIDs.isEmpty)
+
         coordinator.reconcileReminders(
             plans: [plan(fireDate: base.addingTimeInterval(300))],
             now: base
         )
-        #expect(center.pendingIDs.isEmpty)
-        #expect(center.added.count == 1)
-
-        coordinator.setRemindersEnabled(true)
-        coordinator.reconcileReminders(plans: [], now: base)
-        #expect(center.pendingIDs.isEmpty)
+        #expect(center.pendingIDs.count == 1)
     }
 
     @Test("Live Activity starts once, throttles unchanged updates to 15 seconds, updates meaningful changes immediately and ends on trip end")

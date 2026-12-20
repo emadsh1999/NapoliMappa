@@ -195,7 +195,6 @@ struct JourneyDecision: Codable, Identifiable, Hashable, Sendable {
 final class DecisionLog: @unchecked Sendable {
     static let legacyHistoryKey = StorageKey.travelHistory
     static let migrationKey = StorageKey.decisionLogMigrated
-    static let enabledKey = StorageKey.personalisationEnabled
     static let resetAtKey = StorageKey.personalisationResetAt
 
     private let lock = NSLock()
@@ -456,15 +455,12 @@ final class DecisionLog: @unchecked Sendable {
         defaults.removeObject(forKey: Self.resetAtKey)
     }
 
-    // MARK: Settings
+    // MARK: Personalisation
 
-    var isEnabled: Bool {
-        get {
-            if defaults.object(forKey: Self.enabledKey) == nil { return true }
-            return defaults.bool(forKey: Self.enabledKey)
-        }
-        set { defaults.set(newValue, forKey: Self.enabledKey) }
-    }
+    /// Personalisation is fixed on: there is no settings switch any more.
+    /// A legacy `personalisation_enabled_v1` value from an older install is
+    /// ignored rather than migrated, so existing data stays readable.
+    var isEnabled: Bool { true }
 
     // MARK: Persistence
 

@@ -6,14 +6,12 @@ import Foundation
 enum StorageKey {
     static let travelHistory = "travel_history_v1"
     static let decisionLogMigrated = "decision_log_v1_migrated"
-    static let personalisationEnabled = "personalisation_enabled_v1"
     static let personalisationResetAt = "personalisation_reset_at_v1"
     static let savedPlaces = "saved_places_v1"
     static let recentSearches = "recent_searches_v1"
     static let lastKnownLocation = "last_known_location_v1"
     static let mapIs3D = "map_is_3d_v1"
     static let mapStyle = "map_style_v1"
-    static let tripRemindersEnabled = "trip_reminders_enabled_v1"
     /// Timestamp (reference date) written by the Live Activity "End trip"
     /// intent and consumed by `AppModel` on its next refresh.
     static let tripEndRequestedAt = "trip_end_requested_at_v1"

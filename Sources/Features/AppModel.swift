@@ -65,10 +65,6 @@ final class AppModel {
     var scorer: PreferenceScorer { personalisation.scorer }
     var decisions: DecisionLog { personalisation.decisions }
     var savedPlaces: [SavedPlace] { savedPlacesModel.places }
-    /// Bumped by `PersonalisationService` whenever the decision log or
-    /// personalisation settings change. The other personalisation getters read
-    /// this value so Observation registers a dependency for SwiftUI.
-    var personalisationRevision: Int { personalisation.revision }
 
     var dataFreshness: TransitFreshness {
         TransitFreshness(generated: store.generated, serviceEnd: store.serviceEnd)
@@ -264,9 +260,9 @@ final class AppModel {
     private let savedPlacesCoordinator: SavedPlacesCoordinator
     private let directions: DirectionsCoordinator
     @ObservationIgnored private var lastLocationReplanAt: Date?
-    /// Settings > Notifications. Defaults to on, but permission is only
-    /// requested the first time the rider explicitly follows a trip.
-    var tripRemindersEnabled: Bool { trip.remindersEnabled }
+    /// Trip reminders are always on for a followed trip; notification
+    /// permission is requested only the first time the rider presses Start
+    /// trip or I'm waiting, never at launch.
 
     @ObservationIgnored private var demoBaseDate: Date?
     @ObservationIgnored private var demoBaseWall: Date?
@@ -943,41 +939,10 @@ final class AppModel {
         directions.selectJourney(journey)
     }
 
-    // MARK: - Personalisation settings
+    // MARK: - Personalisation history
 
-    var personalisationEnabled: Bool { observePersonalisation(); return personalisation.isEnabled }
-    var personalisationDecisionCount: Int { observePersonalisation(); return personalisation.decisionCount }
-    var personalisationTrainingCount: Int { observePersonalisation(); return personalisation.trainingCount }
-    var isLearningPreferences: Bool { observePersonalisation(); return personalisation.isLearning }
-
-    /// `DecisionLog` is a plain model, so a change to its contents is not
-    /// observable on its own. Reading the service revision inside each getter
-    /// makes Observation invalidate the views that show those counts.
-    private func observePersonalisation() {
-        _ = personalisation.revision
-    }
-
-    func setPersonalisationEnabled(_ enabled: Bool) {
-        personalisation.setEnabled(enabled)
-        rerankTransitJourneys()
-    }
-
-    func setTripRemindersEnabled(_ enabled: Bool) {
-        guard tripRemindersEnabled != enabled else { return }
-        trip.setRemindersEnabled(enabled)
-        if enabled, isRiding {
-            requestNotificationPermissionIfNeeded()
-            scheduleLeaveNotificationIfNeeded()
-        } else if !enabled {
-            cancelLeaveNotification()
-        }
-    }
-
-    func resetPersonalisationLearning() {
-        personalisation.resetLearning()
-        rerankTransitJourneys()
-    }
-
+    /// Clears the decision log, learned weights and recent searches. There is
+    /// no settings UI any more; kept because the storage/recents tests call it.
     func deletePersonalisationHistory() {
         personalisation.deleteHistory()
         searchModel.clearRecents()
@@ -1360,10 +1325,6 @@ final class AppModel {
     }
 
     // MARK: - Local notifications
-
-    private func requestNotificationPermissionIfNeeded() {
-        trip.requestNotificationPermissionIfNeeded()
-    }
 
     private func scheduleLeaveNotificationIfNeeded() {
         trip.scheduleLeaveNotificationIfNeeded()

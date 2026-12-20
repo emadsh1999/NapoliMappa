@@ -172,12 +172,11 @@ final class DecisionLogTests: XCTestCase {
         XCTAssertEqual(reloaded.count, 0)
     }
 
-    func testPersonalisationTogglePersists() throws {
+    func testPersonalisationIsOnByDefaultAndIgnoresLegacyStoredOff() throws {
+        // An older install may still have the removed off-switch key stored.
+        defaults.set(false, forKey: "personalisation_enabled_v1")
         let log = makeLog()
         XCTAssertTrue(log.isEnabled)
-        log.isEnabled = false
-        XCTAssertFalse(makeLog().isEnabled)
-        log.isEnabled = true
         XCTAssertTrue(makeLog().isEnabled)
     }
 

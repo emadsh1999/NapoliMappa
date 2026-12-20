@@ -408,7 +408,6 @@ struct TripCharacterizationTests {
             reminders: TripReminderScheduler(center: TripCharacterizationReminderCenter()),
             liveActivity: TripCharacterizationActivitySink(),
             watchSession: PhoneWatchSession(),
-            remindersEnabled: false,
             store: store
         )
         coordinator.isRiding = true

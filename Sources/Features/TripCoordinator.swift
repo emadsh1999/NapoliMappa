@@ -63,11 +63,9 @@ final class TripCoordinator {
     @ObservationIgnored private let reminders: TripReminderScheduler
     @ObservationIgnored private let liveActivity: TripLiveActivitySink
     @ObservationIgnored private let watchSession: PhoneWatchSession
-    @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let store: TransitStore
 
     private(set) var notificationsAuthorized = false
-    private(set) var remindersEnabled: Bool
     @ObservationIgnored private(set) var lastLiveActivityState: TripActivityAttributes.ContentState?
     @ObservationIgnored private var lastLiveActivityUpdate: Date?
 
@@ -116,22 +114,12 @@ final class TripCoordinator {
         reminders: TripReminderScheduler,
         liveActivity: TripLiveActivitySink,
         watchSession: PhoneWatchSession,
-        defaults: UserDefaults = .standard,
-        remindersEnabled: Bool? = nil,
         store: TransitStore = .shared
     ) {
         self.reminders = reminders
         self.liveActivity = liveActivity
         self.watchSession = watchSession
-        self.defaults = defaults
         self.store = store
-        if let remindersEnabled {
-            self.remindersEnabled = remindersEnabled
-        } else if let saved = defaults.object(forKey: StorageKey.tripRemindersEnabled) as? Bool {
-            self.remindersEnabled = saved
-        } else {
-            self.remindersEnabled = true
-        }
     }
 
     deinit {
@@ -139,25 +127,18 @@ final class TripCoordinator {
         walkingRerouteTask?.cancel()
     }
 
-    func setRemindersEnabled(_ enabled: Bool) {
-        guard remindersEnabled != enabled else { return }
-        remindersEnabled = enabled
-        defaults.set(enabled, forKey: StorageKey.tripRemindersEnabled)
-    }
-
-    /// Permission is requested only when the rider starts following a trip.
-    /// Returns false without prompting when reminders are switched off.
+    /// Permission is asked the first time the rider presses Start trip or
+    /// I'm waiting. Returns the current grant; a denial simply skips reminders.
     func requestAuthorizationIfNeeded() async -> Bool {
-        guard remindersEnabled else { return false }
         let granted = await reminders.requestAuthorization()
         notificationsAuthorized = granted
         return granted
     }
 
-    /// Replaces the upcoming per-leg reminders. Cancels everything when the
-    /// rider has not granted permission or switched reminders off.
+    /// Replaces the upcoming per-leg reminders. Cancels everything until the
+    /// rider has granted permission.
     func reconcileReminders(plans: [TripNotificationPlan], now: Date) {
-        guard remindersEnabled, notificationsAuthorized else {
+        guard notificationsAuthorized else {
             cancelReminders()
             return
         }
@@ -251,6 +232,10 @@ final class TripCoordinator {
         waitingTask?.cancel()
         waitingTask = nil
         if isWaiting {
+            // Pressing I'm waiting is an explicit request to follow a trip,
+            // so this is one of the two moments the system may ask for
+            // notification permission (the other is Start trip).
+            requestNotificationPermissionIfNeeded()
             let delay = tiredAfter
             waitingTask = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(delay))
@@ -477,7 +462,6 @@ final class TripCoordinator {
     // MARK: - Reminders
 
     func requestNotificationPermissionIfNeeded() {
-        guard remindersEnabled else { return }
         Task { @MainActor [weak self] in
             guard let self else { return }
             let granted = await self.requestAuthorizationIfNeeded()
@@ -489,13 +473,13 @@ final class TripCoordinator {
     }
 
     /// One reminder for every upcoming ride leg, only while the rider is
-    /// explicitly following a trip and reminders are enabled. The scheduler
-    /// keeps a fixed pending request per leg, ignores ETA drift under two
-    /// minutes and only replaces pending requests silently on bigger shifts
-    /// or a meaningful event change.
+    /// explicitly following a trip. The scheduler keeps a fixed pending
+    /// request per leg, ignores ETA drift under two minutes and only replaces
+    /// pending requests silently on bigger shifts or a meaningful event
+    /// change.
     func scheduleLeaveNotificationIfNeeded() {
         let current = currentDate()
-        guard isRiding, remindersEnabled, notificationsAuthorized,
+        guard isRiding, notificationsAuthorized,
               let journey = currentJourney() else {
             cancelLeaveNotification()
             return

@@ -27,8 +27,6 @@ struct LocalizationTests {
             "Satellite": "Satellite",
             "Walk %lld min": "%lld min a piedi",
             "%lld stations": "%lld stazioni",
-            "Trip reminders": "Promemoria viaggio",
-            "Notifications": "Notifiche",
             "Time to leave": "È ora di partire",
             "%@ arriving": "%@ in arrivo",
             "Next leg: %@": "Prossima tratta: %@"
@@ -58,18 +56,11 @@ struct LocalizationTests {
         }
     }
 
-    @Test("Round 8 privacy and route-option strings are localised in Italian")
-    func privacyAndRouteOptionStringsLocalised() throws {
+    @Test("Round 8 route-option strings are localised in Italian")
+    func routeOptionStringsLocalised() throws {
         let italian = try italianBundle()
         let expectations = [
-            "Privacy": "Privacy",
-            "Location": "Posizione",
-            "On this iPhone": "Su questo iPhone",
-            "What leaves your iPhone": "Cosa esce dal tuo iPhone",
-            "Your choices": "Le tue scelte",
-            "SUGGESTED": "CONSIGLIATO",
-            "HowToGo works on this iPhone. There is no account, no ads, no tracking and no third-party analytics.": "HowToGo funziona su questo iPhone. Non ci sono account, pubblicità, tracciamento né analisi di terze parti.",
-            "See what stays on this iPhone and exactly what leaves it.": "Vedi cosa resta su questo iPhone e cosa esce esattamente da esso."
+            "SUGGESTED": "CONSIGLIATO"
         ]
         for (key, expected) in expectations {
             #expect(

@@ -1372,16 +1372,6 @@
         }
       }
     },
-    "Location" : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Posizione"
-          }
-        }
-      }
-    },
     "Location is off — the map can't show where you are." : {
       "localizations" : {
         "it" : {
