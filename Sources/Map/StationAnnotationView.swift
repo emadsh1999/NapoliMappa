@@ -295,13 +295,16 @@ final class StopLabelView: MKAnnotationView {
 
         label.frame = bounds
         label.textAlignment = .center
-        label.font = UIFontMetrics(forTextStyle: .caption2).scaledFont(for: .systemFont(ofSize: 10.5, weight: .semibold))
+        label.font = UIFontMetrics(forTextStyle: .caption1).scaledFont(for: .systemFont(ofSize: 12, weight: .semibold))
         label.textColor = .label
         label.adjustsFontForContentSizeCategory = true
         label.numberOfLines = 1
         label.backgroundColor = UIColor.systemBackground.withAlphaComponent(0.82)
         label.layer.cornerRadius = 4
         label.layer.masksToBounds = true
+        // Thin halo around the name so it stays legible over any map colour.
+        label.layer.borderWidth = 0.5
+        label.layer.borderColor = UIColor.label.withAlphaComponent(0.35).cgColor
         addSubview(label)
     }
 

@@ -95,4 +95,30 @@ final class Round11UITests: XCTestCase {
             "choosing a line should draw its overlay on demand"
         )
     }
+
+    func testStationSymbolsAppearWhenZoomedIn() {
+        let app = launch([
+            "DEMO_UI_STATUS": "1",
+            "DEMO_RESET_SAVED_PLACES": "1",
+            "DEMO_RESET_RECENTS": "1"
+        ])
+        let status = statusElement(in: app)
+        XCTAssertTrue(status.waitForExistence(timeout: 20))
+
+        // At launch the map spans the whole city; rail stations are filtered by
+        // zoom importance. Zoom into the Garibaldi area so station badges and
+        // their symbols render.
+        let map = app.descendants(matching: .any)["map"].firstMatch
+        XCTAssertTrue(map.waitForExistence(timeout: 20))
+        map.pinch(withScale: 3, velocity: 1)
+
+        let zoomed = waitForStatus(status, timeout: 15) {
+            (Int(self.statusValue("stations", in: $0) ?? "0") ?? 0) > 0
+        }
+        XCTAssertGreaterThan(
+            Int(statusValue("stations", in: zoomed) ?? "0") ?? 0,
+            0,
+            "zooming in should reveal station badges"
+        )
+    }
 }
