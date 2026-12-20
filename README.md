@@ -73,7 +73,10 @@ blue location dot, and the avatar gets tired while you wait.
   the same size. `BusStopDeclutter` is a pure zoom policy (low =
   first/last/boarding/alighting/every fifth, medium = every second, high =
   all) via `displayPriority` — it hides whole markers instead of shrinking
-  badges.
+  badges. While a journey is picked, the map shows only that journey's own
+  lines, stations and vehicles: rail stations from other lines disappear and
+  the remaining badges use the picked line's colour and names, while the
+  idle/tracked-line base map keeps its zoom-filtered station layer.
 - **Transit lines on demand** — idle/launch draws zero transit line
   polylines. A chosen line or journey/trip draws the full line as a light
   tint plus the rider's leg in the strong colour; clearing the selection
@@ -192,8 +195,8 @@ blue location dot, and the avatar gets tired while you wait.
   wiring, recent searches (72-hour boundary, dedupe, cap, persistence, Delete
   a history reset), optional saved-place names / confirmed deletion, map-camera
   logic, station/stop selection, view models, Italian localisation and the six
-  Round 10 coordinator characterizations. The full suite is 190 XCTest, 127
-  Swift Testing tests in 25 suites and 16 XCUITests; the UI tests launch the
+  Round 10 coordinator characterizations. The full suite is 190 XCTest, 132
+  Swift Testing tests in 26 suites and 16 XCUITests; the UI tests launch the
   app, check the single search card, save a place with Skip, confirm deletes
   and cover the Round 7 map/saved-list, Round 11 stop interactions and the
   Round 14 absence of the Settings/Privacy entry.

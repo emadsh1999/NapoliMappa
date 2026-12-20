@@ -178,7 +178,12 @@ behaviour.
   boarding/alighting largest, in-segment medium and outside stops faded.
   `StopPlanBuilder`/`MapStopPlan` compute the visible-region plan from the
   store and focused journey legs without depending on live timetable shifts, so
-  the 15-second vehicle poll does not rebuild the plan. The plan is compared
+  the 15-second vehicle poll does not rebuild the plan. While a journey is
+  picked, `StopPlanBuilder` lists only rail stations on that journey's rail
+  legs (coloured, labelled and iconised by the picked line) and hides every
+  other line's stations; bus stops stay limited to the journey's bus legs.
+  `JourneyMapScope` applies the same rule to vehicles, keeping only those on
+  the journey's picked routes and directions. The plan is compared
   before touching annotations; `StationBadgeView` draws Apple Maps-style filled
   badges (line colour or neutral blue-grey at interchanges, white glyph,
   28/34/40 pt local/interchange/central min sizes, glyph >= 14 pt, never
@@ -361,9 +366,9 @@ UITests/      Launch-level UI tests
   persistence, history reset), transit data quality and the six Round 10
   coordinator characterization suites (widgets, saved places, location,
   realtime, trip lifecycle/navigation, directions planning/offers).
-- 127 Swift Testing tests in 25 suites cover the realtime and trip coordinator
+- 132 Swift Testing tests in 26 suites cover the realtime and trip coordinator
   units, the six Round 10 characterizations, heat/refresh/overlay policy, map
-  camera logic, station layout/importance, view models, recent-age formatting,
+  camera logic, station layout/importance, picked-journey map scope, view models, recent-age formatting,
   trip presentation, storage-key uniqueness, trip reminder scheduling,
   localisation (including the stop-timing strings), annotation-view callout
   safety and the bundled privacy manifest.
