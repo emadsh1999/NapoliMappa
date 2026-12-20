@@ -338,6 +338,7 @@ final class WalkingLegsTests: XCTestCase {
 
     // MARK: Headline copy
 
+    @MainActor
     func testWalkHeadlineListsMinutesAndTargetForStopsAndDestination() throws {
         let store = try fixtureStore()
         let access = TransitJourneyLeg.walk(
@@ -383,6 +384,7 @@ final class WalkingLegsTests: XCTestCase {
         XCTAssertNil(TransitItinerary.walkHeadlineText(for: nil))
     }
 
+    @MainActor
     func testWalkOnlyLegIsLabelledWithDestinationAndMinutes() throws {
         let store = try fixtureStore()
         let destination = RoutePlace.stop(store.stops[7], index: 7)

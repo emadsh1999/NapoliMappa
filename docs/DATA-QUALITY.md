@@ -27,6 +27,13 @@ python3 -m unittest scripts/test_validate_transit_data.py -v
 > validator was written to discover the classes of defect below from the data itself;
 > every fix below names the actual line, direction and evidence.
 
+**Current status (Round 10):** `Resources/napoli_transit.json` and
+`Resources/route_overrides.json` were not modified. `python3
+scripts/validate_transit_data.py` reports `PASS (0 errors, 38 warnings)` and the
+18 Python validator/fixer tests pass; the Swift `TransitDataQualityTests` run in
+the 190-case XCTest suite. The validator commands above remain the source of
+truth if the bundle is rebuilt.
+
 ## Validator rules
 
 Each finding prints severity, rule code, route (`shortName`, mode, agency) and direction

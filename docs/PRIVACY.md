@@ -1,6 +1,6 @@
 # HowToGo privacy
 
-_Last updated: 19 December 2026_
+_Last updated: 20 December 2026_
 
 HowToGo works on your iPhone. There is no account, no advertising, no tracking across apps or websites, and no third-party analytics SDK. This document describes every kind of data the app handles and what, if anything, leaves the device.
 
@@ -85,4 +85,4 @@ Review note: if BusOne's own server logs IP addresses and the app is distributed
 
 ## Changes
 
-If a future version changes any data flow (for example adding a server-side search, crash reporting or a BusOne query endpoint), update `docs/PRIVACY.md`, the in-app Privacy screen and the App Store Connect questionnaire in the same release.
+The Round 10 coordinator split is an on-device refactor only; it does not change any data flow described here. If a future version changes any data flow (for example adding a server-side search, crash reporting or a BusOne query endpoint), update `docs/PRIVACY.md`, the in-app Privacy screen and the App Store Connect questionnaire in the same release.

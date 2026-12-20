@@ -19,9 +19,10 @@ blue location dot, and the avatar gets tired while you wait.
 
 ## What works today
 
-- **Real ANM + EAV data** — 2,437 stops, 122 routes, 22,921 trips (weekday,
-  Saturday and Sunday profiles), preprocessed into an 8.2 MB bundle limited to
-  the comune di Napoli and the Phlegraean corridor.
+- **Real ANM + EAV data** — 2,437 stops, 122 routes, 23,042 trips (22,921
+  active weekday/Saturday/Sunday profile trips plus 121 display-only Line 2
+  geometry trips), preprocessed into an 8.3 MiB bundle limited to the comune di
+  Napoli and the Phlegraean corridor. See `docs/DATA-QUALITY.md`.
 - **One search card over the map** — a single bottom sheet (a side panel on
   iPad and in landscape) replaces the old separate search and destination
   sheets. At rest it shows saved-place chips, an **Add** chip and the Saved
@@ -155,18 +156,24 @@ blue location dot, and the avatar gets tired while you wait.
 - **Xcode previews** — the live map and directions sheet can be previewed in the
   canvas without launching the simulator; the preview uses a fixed midday
   timetable, bundled GTFS and simulated vehicles, with no network or location.
+- **Modular state ownership** — widget publishing, saved places/recents glue,
+  location policy, realtime vehicle matching, trip lifecycle/navigation and
+  directions planning live in focused `@MainActor` coordinators owned by
+  `AppModel` (1,757 lines). Each extraction was pinned first by characterization
+  tests and preserves every screen, route, notification and widget payload.
 - **Tests** — a small hand-written timetable exercises the route policy, the
   documented 59-minute three-vehicle journey, freshness rules and the holiday
   calendar. Additional suites cover MapKit walking resolution with stubbed
   providers, the five-phase multi-leg `TripProgress` state machine (GPS jitter,
   hysteresis and late buses), journey overlays, all-mode Live Activity payloads,
   per-leg notification plans, the watch payload and the Live Activity target
-  wiring. Round 6 adds XCTest for recent searches (72-hour boundary, dedupe,
-  cap, persistence, Delete my history) and optional saved-place names /
-  confirmed deletion, plus Swift Testing for map-camera logic, station/stop
-  selection, view models and Italian localisation. The UI
-  tests launch the app, check the single search card, save a place with Skip
-  and confirm a delete.
+  wiring, recent searches (72-hour boundary, dedupe, cap, persistence, Delete
+  my history), optional saved-place names / confirmed deletion, map-camera
+  logic, station/stop selection, view models, Italian localisation and the six
+  Round 10 coordinator characterizations. The full suite is 190 XCTest, 95
+  Swift Testing tests in 18 suites and 14 XCUITests; the UI tests launch the
+  app, check the single search card, save a place with Skip, confirm deletes
+  and cover the Round 7 map/saved-list interactions.
 
 ## Localisation
 
@@ -209,11 +216,25 @@ The unit tests use a small fixture timetable and a fixed clock; they do not need
 the network or the simulator's location.
 
 ```bash
+# regenerate after adding/removing source or test files
+xcodegen generate
+
+# opt-in SwiftLint rules (force casts/tries/unwraps, empty count/string)
+./scripts/lint.sh
+
 # pick any installed iOS 17+ simulator
 xcrun simctl list devices available
 
 xcodebuild -project HowToGo.xcodeproj -scheme HowToGo \
-  -destination 'platform=iOS Simulator,name=iPhone 18 Pro' test
+  -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
+  CODE_SIGNING_ALLOWED=NO test
+```
+
+Transit data checks are independent of Xcode:
+
+```bash
+python3 scripts/validate_transit_data.py
+python3 -m unittest scripts/test_validate_transit_data.py -v
 ```
 
 `DEBUG_PLAN=1` (below) prints the planner timing, access-stop counts, policy
@@ -301,9 +322,13 @@ simulator and usually on a device, but expect these limits:
   permission, not Always;
 - there is no APNs or backend. A Live Activity updates only while iOS lets the
   app run, and the watch syncs only when the phone app has run at least once;
-- BusOne Proxy is free for personal, non-commercial use. Distribution needs an
-  agreement, and the app must keep sending `X-BusOne-Client` and
-  `X-BusOne-Use: personal`.
+- **BusOne Proxy is for personal, non-commercial use.** This project is a
+  personal iOS app; BusOne Proxy is not a general public API. Commercial or
+  public distribution needs a BusOne agreement, and the app must keep sending
+  `X-BusOne-Client` and `X-BusOne-Use: personal` with no query parameters or
+  body. Do not add a BusOne destination/stop search endpoint without updating
+  `docs/PRIVACY.md`, the in-app Privacy screen and the App Store Connect
+  answers first.
 
 ## Data sources
 
@@ -408,7 +433,7 @@ grid of stops) are built once when the store loads. The remaining timetable
 walk runs on the concurrent executor through a `@concurrent` planner entry
 point, so opening the directions sheet stays responsive. On three fixed simulator journeys, planning fell
 from roughly 850–930 ms to 117–162 ms without changing the results; see
-`REPORT.md` for the measurements.
+`docs/reports/REPORT.md` for the measurements.
 
 `SensibleRoutePolicy` then filters and orders the survivors. Its limits and
 progressive relaxation are covered by XCTest with a small fixture timetable,
@@ -504,12 +529,15 @@ Sources/
   Data/       TransitStore (bundled GTFS), TransitFreshness, RecentSearchesStore
               (app container, 72 h), SavedPlacesStore (App Group), location,
               realtime
-  Features/   AppModel (orchestrator), PersonalisationService, RoutePlanner,
-              RaptorPlanner, SensibleRoutePolicy, WalkingRouter (+ MapKit
-              provider boundary), JourneyOverlayBuilder, DirectionsView,
-              OffersView, SavedPlacesView, SavedPlacesController,
-              SavedPlaceNaming, SettingsView, PlaceSearchModel, LinePickerView,
-              preference engine, Live Activity builder, trip notification planner
+  Features/   AppModel (orchestrator), WidgetPublishingCoordinator,
+              SavedPlacesCoordinator, LocationTrackingCoordinator,
+              RealtimeCoordinator, TripCoordinator, DirectionsCoordinator,
+              PersonalisationService, RoutePlanner, RaptorPlanner,
+              SensibleRoutePolicy, WalkingRouter (+ MapKit provider boundary),
+              JourneyOverlayBuilder, DirectionsView, OffersView,
+              SavedPlacesView, SavedPlacesController, SavedPlaceNaming,
+              SettingsView, PlaceSearchModel, LinePickerView, preference
+              engine, Live Activity builder, trip notification planner
   Watch/      shared watch payloads + phone WatchConnectivity bridge
 Resources/    Asset catalog, Localizable.xcstrings (EN + IT), napoli_transit.json,
               PreferenceModel.mlmodel
@@ -520,7 +548,8 @@ scripts/      fetch_feeds.sh, build_transit_data.py, build_preference_model.py,
               lint.sh
 .github/      CI and the weekly GTFS refresh workflow
 GTFS/         Downloaded feeds (git-ignored)
-docs/         Screenshots and ARCHITECTURE.md
+docs/         Screenshots, ARCHITECTURE.md, PRIVACY.md, DATA-QUALITY.md;
+              docs/reports/ holds the historical round reports (REPORT*.md)
 ```
 
 ## Roadmap
@@ -561,6 +590,7 @@ docs/         Screenshots and ARCHITECTURE.md
 - [x] Liquid Glass on custom floating controls with an iOS 17 material fallback
 - [x] Search, saved-place and map-control view models injected via environment
 - [x] Italian translations for Round 6 strings and localisation tests
+- [x] Split `AppModel` into six characterization-tested coordinators (1,757 lines) and moved reports into `docs/reports/`
 - [ ] Turn-by-turn guidance and voice prompts
 - [ ] Service alerts and vehicle occupancy from the live feed
 - [ ] EAV bus realtime (no public BusOne feed today)

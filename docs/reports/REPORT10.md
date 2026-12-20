@@ -226,17 +226,121 @@ lint, full unit + UI tests and app/widget/Watch builds.
     SUCCEEDED **`; compiler warnings 0.
   - App build: `** BUILD SUCCEEDED **`; widget build: `** BUILD SUCCEEDED **`;
     Watch build: `** BUILD SUCCEEDED **`; compiler warnings 0 in each.
-- **Commit:** `SEAM6_HASH` (Round 10: extract DirectionsCoordinator directions planning and offers with characterization tests).
+- **Commit:** `3fe4dfc` (Round 10: extract DirectionsCoordinator directions planning and offers with characterization tests).
 
 ## Repository tidy-up
 
-_(filled in after code extractions)_
+- **Reports moved:** `git mv` moved `REPORT.md`, `REPORT2.md` … `REPORT10.md`
+  into `docs/reports/` with the same file names; repository root no longer has
+  round reports. The only link to a report (`README.md` → `REPORT.md`) now points
+  to `docs/reports/REPORT.md`. Checked all markdown links: screenshot links in
+  `README.md` still resolve, and no report referenced another report by path.
+- **README:** updated the feature list (modular state ownership and the six
+  coordinators; 190 XCTest, 95 Swift Testing tests in 18 suites, 14 XCUITests;
+  bundle/trip counts 23,042 trips including 121 display-only Line 2 trips and
+  8.3 MiB bundle); added `xcodegen generate`, `./scripts/lint.sh`,
+  `CODE_SIGNING_ALLOWED=NO` and the Python validator/unittest commands to the
+  tests section; strengthened the BusOne personal-use/non-commercial note with
+  the no-query-parameters/body rule and privacy-update requirement; refreshed
+  the project layout (coordinators and `docs/reports/`); added the Round 10
+  roadmap line.
+- **`docs/ARCHITECTURE.md`:** refreshed targets table; dependency diagram now
+  shows the six coordinators owned by `AppModel` (1,757 lines); added a
+  coordinators ownership table and a data-flow section (location, realtime,
+  directions, trip, widget/watch); updated state ownership to remove the stale
+  Round 6 note and open `DirectionsCoordinator`/`VehicleTracker` TODO; added
+  the source layout; corrected concurrency facts (`@unchecked Sendable` is two
+  lock-guarded types, `DecisionLog` and `OnDevicePreferenceLearner`; only
+  `PhoneWatchSession` uses one `nonisolated(unsafe)` handler); replaced stale
+  test counts (134 XCTest / 26 Swift Testing / 2 XCUITests) with 190 XCTest /
+  95 Swift Testing in 18 suites / 14 XCUITests plus Python and CI notes; added
+  a Reports pointer.
+- **`docs/PRIVACY.md`:** updated the date to 20 December 2026 and recorded that
+  the Round 10 coordinator split is an on-device refactor with no data-flow
+  change. Cross-checked against `PrivacyView` (location, App Group sharing,
+  recent-search retention, local notifications/Live Activities/widgets, BusOne
+  request/headers and MapKit text) — no mismatch found.
+- **`docs/DATA-QUALITY.md`:** added current-status note: `napoli_transit.json`
+  and `route_overrides.json` unchanged, validator `PASS (0 errors, 38
+  warnings, 18 info)` and 18 Python tests passing; Swift data-quality tests are
+  part of the 190 XCTest suite.
+- **`.gitignore`:** added `build*/`, `.build/` and `*.xcresult/` alongside the
+  existing `build/`, `DerivedData/`, `*.xcuserstate` and `xcuserdata/`. The
+  untracked verification directories (`build`, `build-app`, `build-watch`,
+  `build-widget`) were deleted and no build output is committed.
+- **Warnings / TODOs:** searched `Sources`, `Tests`, `WatchApp`, `UITests` and
+  `scripts` for `TODO`, `FIXME`, `XXX`, `HACK`, "unused" and "never used";
+  no stale completed TODO/FIXME remained. Removed the unused `firstID` local in
+  `UITests/Round8UITests.swift`, moved its simulated-location setup/teardown
+  into async `MainActor` blocks, and marked the three `walkHeadlineText` test
+  methods `@MainActor` (`WalkingRouterTests` one, `WalkingLegsTests` two) so
+  the test target compiles without actor-isolation/no-usage warnings. No test
+  assertions were changed or removed. App, widget, Watch and test builds then
+  compile with 0 compiler warnings.
+- **Docs size / images:** `docs/` excluding `docs/reports/` is about 876 KB
+  (screenshots included; largest image `shot-journey.jpg` at 145 KB); total
+  `docs/` including `docs/reports/` is 1.2 MB, under the 2 MB budget. No new
+  images were added.
+- **Final verification (tidy-up tree):**
+  - `xcodegen generate`: regenerated project with no tracked project changes.
+  - `./scripts/lint.sh`: exit 0.
+  - Full tests: `Executed 190 tests, with 0 failures`; `Test run with 95 tests
+    in 18 suites passed`; `Executed 14 tests, with 0 failures`; `** TEST
+    SUCCEEDED **`; compiler warnings 0 (clean rebuild after the test-warning
+    fixes; the earlier clean run exposed the pre-existing test-target warnings
+    that were then fixed).
+  - App build: `** BUILD SUCCEEDED **`; widget build: `** BUILD SUCCEEDED **`;
+    Watch build: `** BUILD SUCCEEDED **`; compiler warnings 0 (each fresh build
+    logs only the pre-existing `appintentsmetadataprocessor` "Metadata
+    extraction skipped, no AppIntents.framework dependency found" note).
+  - Transit data: `python3 scripts/validate_transit_data.py` →
+    `RESULT: PASS (0 errors, 38 warnings)`; `python3 -m unittest
+    scripts/test_validate_transit_data.py -v` → `Ran 18 tests ... OK`.
+- **Commit:** repository tidy-up commit (this report was moved in it; the six
+  extraction commits are `6df4498`, `1130e76`, `2c19b51`, `f15247f`, `bd20cae`,
+  `3fe4dfc`).
+
+## Items left in place
+
+- `AppModel` still owns cross-coordinator wiring, scene/lifecycle handling,
+  watch sync, notification glue, saved-place view-model orchestration and public
+  forwarding; it is 1,757 lines, under the 1,800-line target, so no further
+  coordinator split was made.
+- `RoutePlanner` (older direct-line fallback) stays because the planner still
+  uses it; not dead code.
+- The existing lock-guarded `@unchecked Sendable` types (`DecisionLog`,
+  `OnDevicePreferenceLearner`) were left unchanged; they are not touched by this
+  refactor and remain audited in `docs/ARCHITECTURE.md`.
+- Historical reports were moved byte-for-byte (only their path changed); their
+  old Round-specific counts and wording were not rewritten.
+- `Resources/napoli_transit.json`, `Resources/route_overrides.json`,
+  `Resources/Localizable.xcstrings`, entitlements, `Info.plist` and the
+  screenshots were not changed.
+- No dependency, SDK or deployment-target changes.
 
 ## Needs a decision
 
-_(filled in at the end)_
+- Whether to stop at the under-1,800-line `AppModel` (1,757 lines, test target
+  met) or continue splitting the remaining cross-coordinator/notification/watch
+  glue in a future round. This round stops here because the required line target
+  is met and seams 1–6 preserve behaviour with characterization coverage.
+- Whether to keep the older `RoutePlanner` direct-line fallback or retire it in
+  a future planner round; removing it would change route results and needs a
+  separate characterization/acceptance decision.
+- Public-release settings (BusOne agreement, signing/notarization, real-device
+  QA) remain a product decision and were not attempted.
 
 ## Not verified
 
-- Physical device: no real Lock Screen/Dynamic Island, GPS, notification
-  delivery or field ground truth (simulator and unit/UI tests only).
+- Physical device: no real Lock Screen/Dynamic Island, GPS/background location,
+  local notification delivery, WatchConnectivity on paired hardware, widget on
+  a real Home/Lock Screen, or field ground truth for bus ETAs/route geometry
+  (simulator and unit/UI tests only; no device available in this environment).
+- The GitHub Actions workflow was not executed remotely; only local XcodeGen,
+  lint, unit/UI tests, app/widget/Watch simulator builds and Python data checks
+  were run.
+- Release archive, code signing, TestFlight/App Store submission and
+  privacy-questionnaire submission were not attempted.
+- `validate_transit_data.py --strict` is not green by design: 38 documented
+  advisory warnings (29 `sparse_shape_segment`, 9 `variant_stop_off_corridor`)
+  remain and are recorded in `docs/DATA-QUALITY.md`.

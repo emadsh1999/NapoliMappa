@@ -9,16 +9,20 @@ import CoreLocation
 final class Round8UITests: XCTestCase {
     private let dante = CLLocationCoordinate2D(latitude: 40.8437, longitude: 14.2527)
 
-    override func setUpWithError() throws {
+    override func setUp() async throws {
         continueAfterFailure = false
-        XCUIDevice.shared.location = XCUILocation(
-            location: CLLocation(latitude: dante.latitude, longitude: dante.longitude)
-        )
+        await MainActor.run {
+            XCUIDevice.shared.location = XCUILocation(
+                location: CLLocation(latitude: dante.latitude, longitude: dante.longitude)
+            )
+        }
     }
 
-    override func tearDown() {
-        XCUIDevice.shared.location = nil
-        super.tearDown()
+    override func tearDown() async throws {
+        await MainActor.run {
+            XCUIDevice.shared.location = nil
+        }
+        try await super.tearDown()
     }
 
     // MARK: - Helpers
@@ -125,7 +129,6 @@ final class Round8UITests: XCTestCase {
 
         // A second pick moves the selection without removing any option.
         let first = app.buttons[beforeIDs[0]]
-        let firstID = first.identifier
         first.tap()
         let firstDeadline = Date().addingTimeInterval(10)
         while !first.isSelected, Date() < firstDeadline {

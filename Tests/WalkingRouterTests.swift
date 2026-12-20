@@ -213,6 +213,7 @@ final class WalkingRouterTests: XCTestCase {
 
     /// Once MapKit knows the real walk, the itinerary total, the leg itself and
     /// the Live Activity's walking phase all use the same duration and steps.
+    @MainActor
     func testRealWalkDurationReplacesTheEstimateAndRebuildsTheTotal() throws {
         let walk = TransitJourneyLeg.walk(
             id: "walk-1",
