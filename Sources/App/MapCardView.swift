@@ -102,9 +102,6 @@ struct MapCardView: View {
         .sheet(isPresented: savedListBinding) {
             SavedPlacesView(model: model)
         }
-        .sheet(isPresented: $model.isShowingSettings) {
-            SettingsView(model: model)
-        }
         .sheet(item: placeNameBinding) { place in
             NameSavedPlaceSheet(
                 fallbackName: SavedPlaceName.fallback(

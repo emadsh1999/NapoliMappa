@@ -65,7 +65,6 @@ final class AppModel {
     var scorer: PreferenceScorer { personalisation.scorer }
     var decisions: DecisionLog { personalisation.decisions }
     var savedPlaces: [SavedPlace] { savedPlacesModel.places }
-    var isShowingSettings = false
     /// Bumped by `PersonalisationService` whenever the decision log or
     /// personalisation settings change. The other personalisation getters read
     /// this value so Observation registers a dependency for SwiftUI.
@@ -957,8 +956,6 @@ final class AppModel {
     private func observePersonalisation() {
         _ = personalisation.revision
     }
-
-    func openSettings() { isShowingSettings = true }
 
     func setPersonalisationEnabled(_ enabled: Bool) {
         personalisation.setEnabled(enabled)

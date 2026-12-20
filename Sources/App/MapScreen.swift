@@ -275,7 +275,9 @@ private struct MapHeaderControls: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(spacing: 8) {
+        // Four equal 44 pt glass controls, evenly spaced and trailing-aligned
+        // above the map. No settings entry: every preference is fixed.
+        HStack(spacing: 10) {
             Spacer(minLength: 0)
 
             Button {
@@ -337,14 +339,6 @@ private struct MapHeaderControls: View {
             .accessibilityLabel("Recenter on my location")
             .accessibilityIdentifier("map-recenter-user")
 
-            Button {
-                model.openSettings()
-            } label: {
-                mapControlIcon("gearshape.fill")
-                    .glassSurfaceID("map-settings", in: namespace)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Settings and personalisation")
         }
     }
 

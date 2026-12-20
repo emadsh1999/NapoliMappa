@@ -679,27 +679,6 @@
         }
       }
     },
-    "Choices are processed only on this iPhone, with the exact GPS fix rounded to about 150 m. Nothing is uploaded and there is no analytics." : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le scelte sono elaborate solo su questo iPhone, con la posizione GPS esatta arrotondata a circa 150 m. Nulla viene caricato e non ci sono analisi."
-          }
-        }
-      }
-    },
-    "Choices are stored only on this phone, with the exact GPS fix rounded to about 150 m. Nothing is uploaded and there is no analytics. Turning personalisation off stops learning and ignores the learned model." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le scelte sono salvate solo su questo telefono, con la posizione GPS esatta arrotondata a circa 150 m. Nulla viene caricato online e non c'è alcuna analisi. Disattivando la personalizzazione si interrompe l'apprendimento e si ignora il modello appreso."
-          }
-        }
-      }
-    },
     "Choose a destination" : {
       "localizations" : {
         "it" : {
@@ -816,36 +795,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Elimina"
-          }
-        }
-      }
-    },
-    "Delete all personalisation history?" : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eliminare tutta la cronologia di personalizzazione?"
-          }
-        }
-      }
-    },
-    "Delete history" : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elimina cronologia"
-          }
-        }
-      }
-    },
-    "Delete my history" : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elimina la mia cronologia"
           }
         }
       }
@@ -1223,16 +1172,6 @@
         }
       }
     },
-    "HowToGo works on this iPhone. There is no account, no ads, no tracking and no third-party analytics." : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "HowToGo funziona su questo iPhone. Non ci sono account, pubblicità, tracciamento né analisi di terze parti."
-          }
-        }
-      }
-    },
     "Hybrid" : {
       "localizations" : {
         "it" : {
@@ -1253,16 +1192,6 @@
         }
       }
     },
-    "In Settings you can turn route personalisation off, reset learned preferences and delete your route history and recent searches. Deleting saved places is done in Saved Places. You can revoke location or notification permission at any time in iOS Settings." : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "In Impostazioni puoi disattivare la personalizzazione dei percorsi, ripristinare le preferenze apprese ed eliminare lo storico dei percorsi e le ricerche recenti. I luoghi salvati si eliminano da Luoghi salvati. Puoi revocare in qualsiasi momento il permesso di posizione o notifiche nelle Impostazioni di iOS."
-          }
-        }
-      }
-    },
     "Interchange" : {
       "localizations" : {
         "it" : {
@@ -1279,49 +1208,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Continua"
-          }
-        }
-      }
-    },
-    "Learned route preferences stay on this iPhone and are never uploaded. The decision log keeps shown options, your choice, a rounded origin and destination area (about 150 m) and the time; no names, addresses or exact coordinates. You can switch personalisation off, reset learning or delete the history in Settings." : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le preferenze apprese sui percorsi restano su questo iPhone e non vengono mai caricate. Il registro delle decisioni conserva le opzioni mostrate, la tua scelta, un'area di partenza e arrivo arrotondata (circa 150 m) e l'ora; nessun nome, indirizzo o coordinata esatta. Puoi disattivare la personalizzazione, ripristinare l'apprendimento o eliminare lo storico in Impostazioni."
-          }
-        }
-      }
-    },
-    "Learning your preferences" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sto imparando le tue preferenze"
-          }
-        }
-      }
-    },
-    "Learning your preferences: %lld trips" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apprendimento delle tue preferenze: %lld viaggi"
-          }
-        }
-      }
-    },
-    "Learning your preferences: %lld trips. Until about %lld decisions, the sensible/fastest ranking leads." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apprendimento delle tue preferenze: %1$lld viaggi. Fino a circa %2$lld decisioni prevale l'ordine sensato/più veloce."
           }
         }
       }
@@ -1442,16 +1328,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "LIVE %1$@ · veicolo %2$@ tra %3$lld min a %4$@"
-          }
-        }
-      }
-    },
-    "Live bus data is requested from BusOne for personal use. The app sends GET requests to proxy.busone.app/anm/gtfs-rt/vehicle-positions.json and proxy.busone.app/anm/gtfs-rt/trip-updates.json with the headers Accept, X-BusOne-Use: personal, and X-BusOne-Client and User-Agent identifying HowToGo. No location, destination, stop, account or device ID is sent. The BusOne server can see your IP address and request time." : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "I dati live degli autobus sono richiesti a BusOne per uso personale. L'app invia richieste GET a proxy.busone.app/anm/gtfs-rt/vehicle-positions.json e proxy.busone.app/anm/gtfs-rt/trip-updates.json con le intestazioni Accept, X-BusOne-Use: personal e X-BusOne-Client e User-Agent che identificano HowToGo. Non vengono inviati posizione, destinazione, fermata, account o ID del dispositivo. Il server BusOne può vedere il tuo indirizzo IP e l'ora della richiesta."
           }
         }
       }
@@ -1786,26 +1662,6 @@
         }
       }
     },
-    "Notifications" : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Notifiche"
-          }
-        }
-      }
-    },
-    "Notifications and Live Activities" : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Notifiche e Live Activity"
-          }
-        }
-      }
-    },
     "Off route" : {
       "localizations" : {
         "it" : {
@@ -1867,16 +1723,6 @@
         }
       }
     },
-    "On this iPhone" : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Su questo iPhone"
-          }
-        }
-      }
-    },
     "Open HowToGo" : {
       "localizations" : {
         "it" : {
@@ -1917,36 +1763,6 @@
         }
       }
     },
-    "Personalisation" : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Personalizzazione"
-          }
-        }
-      }
-    },
-    "Personalise route suggestions" : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Personalizza i suggerimenti di percorso"
-          }
-        }
-      }
-    },
-    "Place search suggestions and walking, car and bike routes use Apple MapKit, which sends your search text, route endpoints and map viewport to Apple. Transit stop search, timetables, saved places, recent searches and route preferences are processed on this iPhone and are not sent to BusOne." : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "I suggerimenti di ricerca luoghi e i percorsi a piedi, in auto e in bici usano Apple MapKit, che invia il testo cercato, gli estremi del percorso e l'area della mappa ad Apple. La ricerca delle fermate del trasporto pubblico, gli orari, i luoghi salvati, le ricerche recenti e le preferenze sui percorsi sono elaborati su questo iPhone e non vengono inviati a BusOne."
-          }
-        }
-      }
-    },
     "PREFERRED" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -1954,16 +1770,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "PREFERITO"
-          }
-        }
-      }
-    },
-    "Privacy" : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Privacy"
           }
         }
       }
@@ -2010,17 +1816,6 @@
         }
       }
     },
-    "Recent searches are kept only on this iPhone, outside the widget and watch, for up to 72 hours (at most 30). They are removed by Delete my history." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le ricerche recenti restano solo su questo iPhone, fuori da widget e orologio, per un massimo di 72 ore (al massimo 30). Vengono rimosse con Elimina la mia cronologia."
-          }
-        }
-      }
-    },
     "Recent searches stay inside the app, separate from the widget and Watch. They are kept for 3 days and at most 30 entries." : {
       "localizations" : {
         "it" : {
@@ -2047,16 +1842,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Avvisami quando partire e quando arriva il mezzo, solo per i viaggi che sto seguendo."
-          }
-        }
-      }
-    },
-    "Reminders are local notifications scheduled on this iPhone; there is no push server. Trip Live Activities receive local updates from the app and widgets read on-device app group data. Neither uploads anything." : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "I promemoria sono notifiche locali pianificate su questo iPhone; non c'è un server push. Le Live Activity dei viaggi ricevono aggiornamenti locali dall'app e i widget leggono i dati dell'app group sul dispositivo. Nessuno dei due carica nulla."
           }
         }
       }
@@ -2137,57 +1922,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Rinomina luogo salvato"
-          }
-        }
-      }
-    },
-    "Reset clears the learned preferences but keeps the trip history for the list. Delete removes every stored decision, the old travel history and your recent searches from this iPhone." : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ripristina cancella le preferenze apprese ma conserva lo storico dei viaggi per l'elenco. Elimina rimuove da questo iPhone ogni decisione salvata, il vecchio storico viaggi e le ricerche recenti."
-          }
-        }
-      }
-    },
-    "Reset clears the learned preferences but keeps the trip history for the list. Delete removes every stored decision, the old travel history and your recent searches from this phone." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reimposta cancella le preferenze apprese ma conserva la cronologia dei viaggi per l'elenco. Elimina rimuove da questo telefono ogni decisione salvata, la vecchia cronologia di viaggio e le ricerche recenti."
-          }
-        }
-      }
-    },
-    "Reset learning" : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reimposta apprendimento"
-          }
-        }
-      }
-    },
-    "Reset what the app learned" : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reimposta ciò che l'app ha imparato"
-          }
-        }
-      }
-    },
-    "Reset what the app learned?" : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reimpostare ciò che l'app ha imparato?"
           }
         }
       }
@@ -2288,16 +2022,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Luoghi salvati"
-          }
-        }
-      }
-    },
-    "Saved places stay on this iPhone. They are shared with the HowToGo widget through the app group and sent to your paired Apple Watch over WatchConnectivity. Your last known map position is stored in the app group for the widget." : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "I luoghi salvati restano su questo iPhone. Sono condivisi con il widget HowToGo tramite l'app group e inviati all'Apple Watch abbinato tramite WatchConnectivity. L'ultima posizione nota sulla mappa è salvata nell'app group per il widget."
           }
         }
       }
@@ -2403,16 +2127,6 @@
         }
       }
     },
-    "See what stays on this iPhone and exactly what leaves it." : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vedi cosa resta su questo iPhone e cosa esce esattamente da esso."
-          }
-        }
-      }
-    },
     "Selected" : {
       "localizations" : {
         "it" : {
@@ -2450,16 +2164,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Impostazioni"
-          }
-        }
-      }
-    },
-    "Settings and personalisation" : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Impostazioni e personalizzazione"
           }
         }
       }
@@ -2757,16 +2461,6 @@
         }
       }
     },
-    "This removes every stored decision, old travel history and recent search from this iPhone. It cannot be undone." : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Questo rimuove da questo iPhone ogni decisione salvata, la vecchia cronologia di viaggio e la ricerca recente. Non può essere annullato."
-          }
-        }
-      }
-    },
     "This removes your recent searches from this iPhone." : {
       "localizations" : {
         "it" : {
@@ -2883,16 +2577,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Avanzamento viaggio"
-          }
-        }
-      }
-    },
-    "Trip reminders" : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Promemoria viaggio"
           }
         }
       }
@@ -3097,36 +2781,6 @@
         }
       }
     },
-    "What leaves your iPhone" : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cosa esce dal tuo iPhone"
-          }
-        }
-      }
-    },
-    "When on, choices you make between suggested routes on this iPhone can move one option to the top. Every option stays in the list. When off, the sensible/fastest order is used and nothing new is learned." : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Quando è attiva, le scelte tra i percorsi suggeriti su questo iPhone possono portare un'opzione in cima. Tutte le opzioni restano nell'elenco. Quando è disattivata, si usa l'ordine sensato/più veloce e non si impara nulla di nuovo."
-          }
-        }
-      }
-    },
-    "When you first follow a trip, iOS asks for notification permission. HowToGo uses it only for trip reminders you asked for: when to leave and when your vehicle is arriving. No marketing or other notifications are sent." : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La prima volta che segui un viaggio, iOS chiede il permesso per le notifiche. HowToGo lo usa solo per i promemoria dei viaggi che hai scelto: quando partire e quando arriva il mezzo. Non invia marketing né altre notifiche."
-          }
-        }
-      }
-    },
     "Where to?" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -3218,32 +2872,12 @@
         }
       }
     },
-    "Your choices" : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le tue scelte"
-          }
-        }
-      }
-    },
     "Your location" : {
       "localizations" : {
         "it" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "La tua posizione"
-          }
-        }
-      }
-    },
-    "Your location is used on this iPhone to show your dot on the map, find nearby stops and measure walking legs." : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La tua posizione è usata su questo iPhone per mostrare il tuo indicatore sulla mappa, trovare fermate vicine e misurare i tratti a piedi."
           }
         }
       }
@@ -3304,16 +2938,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "la tua fermata"
-          }
-        }
-      }
-    },
-    "Your trip history stays on this phone. New choices start teaching the model again." : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La cronologia dei viaggi resta su questo telefono. Le nuove scelte ricominciano a insegnare al modello."
           }
         }
       }
