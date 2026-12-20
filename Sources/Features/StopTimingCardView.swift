@@ -58,8 +58,9 @@ struct StopTimingCardView: View {
                             .lineLimit(1)
                     }
                     Spacer(minLength: 0)
-                    Button("Close") { model.selectedStopIndex = nil }
+                    Button("Close") { model.dismissStopCard() }
                         .font(.caption.weight(.semibold))
+                        .accessibilityLabel(String(localized: "Close stop timing card"))
                 }
 
                 if isRiding,

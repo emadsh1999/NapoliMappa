@@ -121,6 +121,12 @@ final class AppModel {
     var selectedDirectionID: String?
     var selectedStopIndex: Int?
     var trackedDestinationIndex: Int?
+
+    /// Dismisses the stop-timing card and clears the selected stop. Called from
+    /// the card's Close button and from tapping empty map space.
+    func dismissStopCard() {
+        selectedStopIndex = nil
+    }
     var vehicles: [LiveVehicle] {
         get { realtime.vehicles }
         set { realtime.vehicles = newValue }

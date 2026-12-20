@@ -117,6 +117,19 @@ struct TransitMapView: UIViewRepresentable {
             )
             longPress.minimumPressDuration = 0.45
             mapView.addGestureRecognizer(longPress)
+
+            // Tapping empty map space dismisses the stop-timing card. Taps that
+            // land on an annotation are handled by didSelect/didDeselect, so
+            // the gesture only fires for empty space (cancelsTouchesInView =
+            // false keeps annotation selection working).
+            let mapTap = UITapGestureRecognizer(
+                target: self,
+                action: #selector(handleMapTap(_:))
+            )
+            mapTap.cancelsTouchesInView = false
+            mapTap.delaysTouchesBegan = false
+            mapView.addGestureRecognizer(mapTap)
+            mapTap.require(toFail: longPress)
             mapView.setRegion(
                 MKCoordinateRegion(center: naplesCenter, latitudinalMeters: 5000, longitudinalMeters: 5000),
                 animated: false
@@ -209,6 +222,21 @@ struct TransitMapView: UIViewRepresentable {
                 guard let self,
                       let model = self.model else { return }
                 self.syncVehicles(model: model)
+            }
+
+            // Keep the stop-timing card in sync with the model's selected stop:
+            // the Close button and taps on empty map space set
+            // selectedStopIndex = nil, which dismisses the card here.
+            if let stopIndex = model.selectedStopIndex,
+               model.selectedRouteIndex != nil,
+               let coordinate = busStopAnnotations[stopIndex]?.coordinate {
+                if stopCardStopIndex != stopIndex {
+                    showStopCard(stopIndex: stopIndex, coordinate: coordinate)
+                } else {
+                    repositionStopCard(at: coordinate)
+                }
+            } else {
+                hideStopCard()
             }
 
             let recenterRequested = model.recenterToken != lastRecenterToken
@@ -773,14 +801,19 @@ struct TransitMapView: UIViewRepresentable {
                 setTapped(false, for: old)
             }
             selectedStopKey = key
-            if let key {
-                setTapped(true, for: key)
-                if case .bus(let stopIndex) = key,
-                   model?.selectedRouteIndex != nil,
-                   let coordinate = busStopAnnotations[stopIndex]?.coordinate {
-                    showStopCard(stopIndex: stopIndex, coordinate: coordinate)
+            switch key {
+            case .bus(let stopIndex):
+                guard let model,
+                      model.selectedRouteIndex != nil,
+                      let coordinate = busStopAnnotations[stopIndex]?.coordinate else {
+                    model?.selectedStopIndex = nil
+                    hideStopCard()
+                    return
                 }
-            } else {
+                model.selectedStopIndex = stopIndex
+                showStopCard(stopIndex: stopIndex, coordinate: coordinate)
+            case .station, .none:
+                model?.selectedStopIndex = nil
                 hideStopCard()
             }
         }
@@ -807,25 +840,35 @@ struct TransitMapView: UIViewRepresentable {
         }
 
         private func hideStopCard() {
+            guard stopCardHost != nil else { return }
             stopCardStopIndex = nil
             stopCardHost?.view.isHidden = true
             stopCardHost?.removeFromParent()
             stopCardHost = nil
         }
 
+        /// Positions the stop-timing card above the marker, clamped to the
+        /// map bounds so it can never render off-screen (the pointer always
+        /// aims down at the marker from the card's bottom edge).
         private func repositionStopCard(at coordinate: CLLocationCoordinate2D) {
             guard let host = stopCardHost,
                   let view = host.view else { return }
             let point = mapView.convert(coordinate, toPointTo: mapView)
+            let bounds = mapView.bounds
             let targetSize = view.sizeThatFits(CGSize(width: 300, height: CGFloat.greatestFiniteMagnitude))
             let height = max(120, targetSize.height)
             let width = min(300, targetSize.width)
-            view.frame = CGRect(
-                x: point.x - width / 2,
-                y: point.y - height - 22,
-                width: width,
-                height: height
-            )
+            let padding: CGFloat = 10
+            var originY = point.y - height - 22   // card above the marker
+            if originY < padding {
+                // Not enough room above the marker; clamp to the top edge so
+                // the card stays on screen instead of floating off the top.
+                originY = padding
+            }
+            var originX = point.x - width / 2
+            originX = max(padding, min(originX, bounds.width - width - padding))
+            originY = max(padding, min(originY, bounds.height - height - padding))
+            view.frame = CGRect(x: originX, y: originY, width: width, height: height)
             view.setNeedsLayout()
         }
 
@@ -1135,6 +1178,36 @@ struct TransitMapView: UIViewRepresentable {
             Task { @MainActor in
                 model?.dropPin(at: coordinate)
             }
+        }
+
+        /// Dismisses the stop-timing card when the rider taps empty map space.
+        /// Taps on an annotation are left to didSelect/didDeselect, so we only
+        /// clear the selection when the tap lands on nothing.
+        @objc private func handleMapTap(_ gesture: UITapGestureRecognizer) {
+            guard gesture.state == .ended,
+                  let model,
+                  stopCardStopIndex != nil else { return }
+            let point = gesture.location(in: mapView)
+            let hitAnnotation = allMapAnnotations.contains(where: { annotation in
+                let p = mapView.convert(annotation.coordinate, toPointTo: mapView)
+                return hypot(p.x - point.x, p.y - point.y) < 28
+            })
+            if !hitAnnotation {
+                model.selectedStopIndex = nil
+            }
+        }
+
+        /// Every annotation currently on the map, used to decide whether a map
+        // tap hit an annotation or empty space.
+        private var allMapAnnotations: [MKAnnotation] {
+            var result: [MKAnnotation] = []
+            result.append(contentsOf: stationAnnotations.values.map { $0 as MKAnnotation })
+            result.append(contentsOf: busStopAnnotations.values.map { $0 as MKAnnotation })
+            if let personAnnotation { result.append(personAnnotation) }
+            result.append(contentsOf: vehicleAnnotations.values.map { $0 as MKAnnotation })
+            result.append(contentsOf: stopLabelAnnotations.values.map { $0 as MKAnnotation })
+            result.append(contentsOf: transferAnnotations.values.map { $0 as MKAnnotation })
+            return result
         }
 
         // MARK: - Map interaction
