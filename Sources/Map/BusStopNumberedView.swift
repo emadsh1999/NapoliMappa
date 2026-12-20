@@ -36,7 +36,7 @@ final class BusStopNumberedView: MKAnnotationView {
         backgroundColor = .clear
         isOpaque = false
         contentMode = .redraw
-        canShowCallout = true
+        canShowCallout = false
         collisionMode = .circle
         clusteringIdentifier = nil
         displayPriority = .defaultHigh

@@ -694,7 +694,7 @@ struct TransitMapView: UIViewRepresentable {
             )
             view.clusteringIdentifier = nil
             view.collisionMode = .circle
-            view.canShowCallout = true
+            view.canShowCallout = false
             view.displayPriority = (annotation.isTapped || emphasized)
                 ? .required
                 : (annotation.importance.tier >= .interchange ? .defaultHigh : .defaultLow)
@@ -739,7 +739,7 @@ struct TransitMapView: UIViewRepresentable {
             )
             view.clusteringIdentifier = nil
             view.collisionMode = .circle
-            view.canShowCallout = true
+            view.canShowCallout = false
             view.displayPriority = (annotation.isTapped || emphasized || annotation.layer == .busLarge)
                 ? .required
                 : (annotation.layer == .busFaded ? .defaultLow : .defaultHigh)
