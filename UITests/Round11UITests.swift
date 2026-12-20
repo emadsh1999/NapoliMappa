@@ -94,6 +94,14 @@ final class Round11UITests: XCTestCase {
             0,
             "choosing a line should draw its overlay on demand"
         )
+        let withStops = waitForStatus(status, timeout: 15) {
+            (Int(self.statusValue("busStops", in: $0) ?? "0") ?? 0) > 0
+        }
+        XCTAssertGreaterThan(
+            Int(statusValue("busStops", in: withStops) ?? "0") ?? 0,
+            0,
+            "choosing a line should draw every stop on that line"
+        )
     }
 
     func testStationSymbolsAppearWhenZoomedIn() {

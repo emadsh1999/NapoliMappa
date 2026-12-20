@@ -74,6 +74,10 @@ struct TransitMapView: UIViewRepresentable {
         private var lastStopPlanInput: StopPlanInput?
         private var regionUpdateWorkItem: DispatchWorkItem?
         private var lastRegionSpan: Double?
+        /// Numbering for every stop of the currently selected direction, keyed
+        /// by stop index. Recomputed whenever the plan inputs change so a
+        /// refresh tick never renumbers.
+        private var busNumbering: [Int: BusStopNumbering] = [:]
         private var stationAnnotations: [Int: StationAnnotation] = [:]
         private var busStopAnnotations: [Int: BusStopAnnotation] = [:]
         private var stopLabelAnnotations: [String: StopLabelAnnotation] = [:]
@@ -394,6 +398,15 @@ struct TransitMapView: UIViewRepresentable {
         /// the plan changes, so a vehicle poll never rebuilds the station layer.
         private func updateVisibleStopAnnotations(forceUpdate: Bool = false) {
             guard hasBuiltStopPlan, let index = stationIndex else { return }
+            if let direction = model?.selectedDirection, direction.stopIndices.count >= 2 {
+                busNumbering = BusStopNumbering.numbering(
+                    for: direction.stopIndices,
+                    boardingStopIndex: model?.selectedStopIndex,
+                    alightingStopIndex: model?.trackedDestinationIndex
+                )
+            } else {
+                busNumbering = [:]
+            }
             let region = mapView.region
             let span = region.span.latitudeDelta
             lastRegionSpan = span
@@ -520,11 +533,21 @@ struct TransitMapView: UIViewRepresentable {
                     annotation.role = entry.role
                     annotation.color = entry.color
                     annotation.lineName = entry.lineName
+                    if let numbering = busNumbering[entry.stopIndex] {
+                        annotation.numberLabel = numbering.label
+                        annotation.isFirstStop = numbering.isFirst
+                        annotation.isLastStop = numbering.isLast
+                    } else {
+                        annotation.numberLabel = nil
+                        annotation.isFirstStop = false
+                        annotation.isLastStop = false
+                    }
                     if forceUpdate,
-                       let view = mapView.view(for: annotation) as? BusStopAnnotationView {
-                        configure(busAnnotation: annotation, view: view)
+                       let view = mapView.view(for: annotation) as? BusStopNumberedView {
+                        configure(busNumbered: annotation, view: view)
                     }
                 } else {
+                    let numbering = busNumbering[entry.stopIndex]
                     let annotation = BusStopAnnotation(
                         coordinate: stop.coordinate,
                         stopIndex: entry.stopIndex,
@@ -536,6 +559,9 @@ struct TransitMapView: UIViewRepresentable {
                         color: entry.color,
                         lineName: entry.lineName
                     )
+                    annotation.numberLabel = numbering?.label
+                    annotation.isFirstStop = numbering?.isFirst ?? false
+                    annotation.isLastStop = numbering?.isLast ?? false
                     busStopAnnotations[entry.stopIndex] = annotation
                     mapView.addAnnotation(annotation)
                 }
@@ -676,42 +702,45 @@ struct TransitMapView: UIViewRepresentable {
             view.isAccessibilityElement = true
         }
 
-        private func configure(busAnnotation annotation: BusStopAnnotation, view: BusStopAnnotationView) {
-            let baseDiameter: CGFloat
+        private func configure(busNumbered annotation: BusStopAnnotation, view: BusStopNumberedView) {
+            let lineColor = annotation.color.uiColor
+            let emphasized = annotation.role == .boarding || annotation.role == .alighting
+            let isOutside = annotation.role == .outside
+
+            // Numbered stops never shrink: first/last at 34 pt, everything else
+            // at a minimum of 28 pt. Decluttering hides whole markers instead.
+            var diameter: CGFloat
             switch annotation.layer {
-            case .busLarge: baseDiameter = 21
-            case .busMedium: baseDiameter = 14
-            case .busFaded: baseDiameter = 10
-            case .station: baseDiameter = 17
+            case .busLarge: diameter = 34
+            case .busMedium: diameter = 28
+            case .busFaded: diameter = 28
+            case .station: diameter = 28
             }
-            let diameter = annotation.isTapped ? max(24, baseDiameter + 4) : baseDiameter
-            let lineWidth: CGFloat
-            switch annotation.layer {
-            case .busLarge: lineWidth = 3.1
-            case .busMedium: lineWidth = 2.5
-            case .busFaded: lineWidth = 2
-            case .station: lineWidth = 2.8
-            }
-            let showsIcon = annotation.isTapped
-                || annotation.layer == .busLarge
-                || annotation.layer == .busMedium
-            let faded = annotation.layer == .busFaded && !annotation.isTapped
+            if annotation.isFirstStop || annotation.isLastStop { diameter = 34 }
+            if annotation.isTapped { diameter = max(diameter, 34) }
+
+            let kind: BusStopNumberedView.Kind
+            if emphasized { kind = .emphasized }
+            else if isOutside { kind = .outside }
+            else { kind = .normal }
+
             view.configure(
-                ringColors: [annotation.color.uiColor],
+                numberLabel: annotation.numberLabel,
+                lineColor: lineColor,
                 diameter: diameter,
-                lineWidth: lineWidth,
-                icon: showsIcon ? "bus.fill" : nil,
-                iconTint: annotation.color.uiColor,
-                faded: faded
+                kind: kind,
+                isFirst: annotation.isFirstStop,
+                isLast: annotation.isLastStop
             )
             view.clusteringIdentifier = nil
             view.collisionMode = .circle
             view.canShowCallout = true
-            view.displayPriority = (annotation.isTapped || annotation.layer == .busLarge)
+            view.displayPriority = (annotation.isTapped || emphasized || annotation.layer == .busLarge)
                 ? .required
                 : (annotation.layer == .busFaded ? .defaultLow : .defaultHigh)
             view.zPriority = annotation.isTapped ? .max : .defaultUnselected
-            view.accessibilityLabel = "\(annotation.title ?? "Stop"), \(annotation.subtitle ?? annotation.lineName)"
+            let numberText = annotation.numberLabel.map { "\($0) · " } ?? ""
+            view.accessibilityLabel = "\(numberText)\(annotation.title ?? "Stop"), \(annotation.subtitle ?? annotation.lineName)"
             view.accessibilityTraits = .button
             view.isAccessibilityElement = true
         }
@@ -727,8 +756,8 @@ struct TransitMapView: UIViewRepresentable {
             case .bus(let stopIndex):
                 guard let annotation = busStopAnnotations[stopIndex] else { return }
                 annotation.isTapped = tapped
-                if let view = mapView.view(for: annotation) as? BusStopAnnotationView {
-                    configure(busAnnotation: annotation, view: view)
+                if let view = mapView.view(for: annotation) as? BusStopNumberedView {
+                    configure(busNumbered: annotation, view: view)
                 }
             }
         }
@@ -1169,11 +1198,10 @@ struct TransitMapView: UIViewRepresentable {
             }
 
             if let busStop = annotation as? BusStopAnnotation {
-                let view = (mapView.dequeueReusableAnnotationView(withIdentifier: BusStopAnnotationView.reuseIdentifier) as? BusStopAnnotationView)
-                    ?? BusStopAnnotationView(annotation: busStop, reuseIdentifier: BusStopAnnotationView.reuseIdentifier)
+                let view = (mapView.dequeueReusableAnnotationView(withIdentifier: BusStopNumberedView.reuseIdentifier) as? BusStopNumberedView)
+                    ?? BusStopNumberedView(annotation: busStop, reuseIdentifier: BusStopNumberedView.reuseIdentifier)
                 view.annotation = busStop
-                view.clusteringIdentifier = nil
-                configure(busAnnotation: busStop, view: view)
+                configure(busNumbered: busStop, view: view)
                 return view
             }
 

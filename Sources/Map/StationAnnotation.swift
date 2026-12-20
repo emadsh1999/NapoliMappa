@@ -47,7 +47,8 @@ final class StationAnnotation: NSObject, MKAnnotation {
 
 /// An individual bus or trolleybus stop. These only exist while the rider has
 /// chosen a surface line; every stop on that line is shown, with the boarding
-/// and alighting stops emphasised.
+/// and alighting stops emphasised. `numberLabel` is the position number within
+/// the direction ("3", or "3 · 17" when a loop stop appears twice).
 final class BusStopAnnotation: NSObject, MKAnnotation {
     dynamic var coordinate: CLLocationCoordinate2D
     dynamic var title: String?
@@ -59,6 +60,12 @@ final class BusStopAnnotation: NSObject, MKAnnotation {
     var color: RouteColor
     var lineName: String
     var isTapped = false
+    /// The position number(s) shown on the badge, e.g. "3" or "3 · 17".
+    var numberLabel: String?
+    /// True when this is the first stop of the direction (start glyph).
+    var isFirstStop = false
+    /// True when this is the last stop of the direction (finish glyph).
+    var isLastStop = false
 
     init(
         coordinate: CLLocationCoordinate2D,
