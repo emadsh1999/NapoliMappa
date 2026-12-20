@@ -78,6 +78,10 @@ struct TransitMapView: UIViewRepresentable {
         /// by stop index. Recomputed whenever the plan inputs change so a
         /// refresh tick never renumbers.
         private var busNumbering: [Int: BusStopNumbering] = [:]
+        /// The stop timing callout, presented above the tapped bus-stop marker
+        /// and refreshed only while visible.
+        private var stopCardHost: UIHostingController<StopTimingCardView>?
+        private var stopCardStopIndex: Int?
         private var stationAnnotations: [Int: StationAnnotation] = [:]
         private var busStopAnnotations: [Int: BusStopAnnotation] = [:]
         private var stopLabelAnnotations: [String: StopLabelAnnotation] = [:]
@@ -175,7 +179,7 @@ struct TransitMapView: UIViewRepresentable {
 
             updateStop(model.selectedStop)
             updateDestination(place: model.pinnedPlace, trackedStop: model.trackedDestination)
-            updateStationAnnotationsIfNeeded(model: model)
+
             // Lines are drawn on demand only: idle has no transit polylines.
             let displayedOverlay = MapLineOverlayPlanner.overlay(
                 selectedRouteIndex: model.selectedRouteIndex,
@@ -184,26 +188,27 @@ struct TransitMapView: UIViewRepresentable {
                 directionsOverlay: model.directionsOverlay
             )
             let previousOverlayID = drawnOverlayID
-            updateDirectionsOverlay(displayedOverlay)
             let overlayDidChange = previousOverlayID != displayedOverlay?.id
-            syncVehicles(model: model)
+
+            // Overlays are added synchronously during updateUIView (matching
+            // Round 10's updateRoute), then station/bus annotations.
+            updateDirectionsOverlay(displayedOverlay)
 
             if model.mapFocusToken != lastFocusToken {
                 lastFocusToken = model.mapFocusToken
                 fitFocus(model)
-            } else if overlayDidChange, !model.isRiding {
-                // Initial overlay, or late walking geometry: frame the current
-                // leg (or the whole overlay when there is no focused leg).
-                if let overlay = model.directionsOverlay {
-                    if model.selectedJourney != nil, model.focusedLeg != nil {
-                        fitFocus(model)
-                    } else {
-                        fit(overlay.allCoordinates)
-                    }
-                } else if let displayedOverlay {
-                    // A freshly chosen line frames its own shape.
-                    fitLine(displayedOverlay.allCoordinates)
-                }
+            } else if overlayDidChange, !model.isRiding, let displayedOverlay {
+                fitLine(displayedOverlay.allCoordinates)
+            }
+
+            // Station/bus annotations are added synchronously after overlays
+            // and camera fit. Vehicle markers are deferred to avoid MapKit's
+            // internal timer conflicting with addAnnotation during the fit.
+            updateStationAnnotationsIfNeeded(model: model)
+            DispatchQueue.main.async { [weak self] in
+                guard let self,
+                      let model = self.model else { return }
+                self.syncVehicles(model: model)
             }
 
             let recenterRequested = model.recenterToken != lastRecenterToken
@@ -770,7 +775,58 @@ struct TransitMapView: UIViewRepresentable {
             selectedStopKey = key
             if let key {
                 setTapped(true, for: key)
+                if case .bus(let stopIndex) = key,
+                   model?.selectedRouteIndex != nil,
+                   let coordinate = busStopAnnotations[stopIndex]?.coordinate {
+                    showStopCard(stopIndex: stopIndex, coordinate: coordinate)
+                }
+            } else {
+                hideStopCard()
             }
+        }
+
+        /// Presents the stop timing callout above the given marker. The card
+        /// refreshes only while visible via its own `TimelineView`; the map's
+        /// one-second tick never touches it.
+        private func showStopCard(stopIndex: Int, coordinate: CLLocationCoordinate2D) {
+            guard let model,
+                  stopCardStopIndex != stopIndex else { return }
+            stopCardStopIndex = stopIndex
+            let card = StopTimingCardView(model: model, stopIndex: stopIndex)
+            if let host = stopCardHost {
+                host.rootView = card
+                host.view.isHidden = false
+            } else {
+                let host = UIHostingController(rootView: card)
+                host.view.backgroundColor = .clear
+                host.view.translatesAutoresizingMaskIntoConstraints = false
+                mapView.addSubview(host.view)
+                stopCardHost = host
+            }
+            repositionStopCard(at: coordinate)
+        }
+
+        private func hideStopCard() {
+            stopCardStopIndex = nil
+            stopCardHost?.view.isHidden = true
+            stopCardHost?.removeFromParent()
+            stopCardHost = nil
+        }
+
+        private func repositionStopCard(at coordinate: CLLocationCoordinate2D) {
+            guard let host = stopCardHost,
+                  let view = host.view else { return }
+            let point = mapView.convert(coordinate, toPointTo: mapView)
+            let targetSize = view.sizeThatFits(CGSize(width: 300, height: CGFloat.greatestFiniteMagnitude))
+            let height = max(120, targetSize.height)
+            let width = min(300, targetSize.width)
+            view.frame = CGRect(
+                x: point.x - width / 2,
+                y: point.y - height - 22,
+                width: width,
+                height: height
+            )
+            view.setNeedsLayout()
         }
 
         // MARK: - Content
@@ -980,7 +1036,7 @@ struct TransitMapView: UIViewRepresentable {
             mapView.setVisibleMapRect(
                 rect,
                 edgePadding: UIEdgeInsets(top: 110, left: 36, bottom: 300, right: 36),
-                animated: true
+                animated: false
             )
         }
 
@@ -990,7 +1046,7 @@ struct TransitMapView: UIViewRepresentable {
             if coordinates.count == 1, let only = coordinates.first {
                 mapView.setRegion(
                     MKCoordinateRegion(center: only, latitudinalMeters: 1_600, longitudinalMeters: 1_600),
-                    animated: true
+                    animated: false
                 )
                 return
             }
@@ -1008,7 +1064,7 @@ struct TransitMapView: UIViewRepresentable {
             mapView.setVisibleMapRect(
                 rect,
                 edgePadding: UIEdgeInsets(top: 130, left: 40, bottom: 330, right: 40),
-                animated: true
+                animated: false
             )
         }
 
@@ -1102,9 +1158,13 @@ struct TransitMapView: UIViewRepresentable {
                 guard let self else { return }
                 self.regionUpdateWorkItem = nil
                 self.updateVisibleStopAnnotations()
+                if let stopIndex = self.stopCardStopIndex,
+                   let coordinate = self.busStopAnnotations[stopIndex]?.coordinate {
+                    self.repositionStopCard(at: coordinate)
+                }
             }
             regionUpdateWorkItem = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
         }
 
         /// A fitted region resets the camera pitch on MapKit. Re-apply the

@@ -11,11 +11,11 @@ import UIKit
 final class BusStopNumberedView: MKAnnotationView {
     static let reuseIdentifier = "BusStopNumberedView"
 
-    private let numberLabel = UILabel()
-    private let glyphView = UIImageView()
-    private var lineColor: UIColor = .systemBlue
-    private var diameter: CGFloat = 28
-    private var kind: Kind = .normal
+    let numberLabel = UILabel()
+    let glyphView = UIImageView()
+    var lineColor: UIColor = .systemBlue
+    var diameter: CGFloat = 28
+    var kind: Kind = .normal
 
     /// How the badge should be styled.
     enum Kind: Equatable {
@@ -72,16 +72,21 @@ final class BusStopNumberedView: MKAnnotationView {
     ) {
         self.lineColor = lineColor
         self.kind = kind
-        let target = max(diameter, kind == .normal || kind == .outside ? 28 : 34)
-        guard self.diameter != target || self.numberLabel.text != numberLabel else {
-            setNumber(numberLabel, kind: kind, isFirst: isFirst, isLast: isLast)
-            return
+        var target = diameter
+        // First/last stops are 34 pt; everything else a minimum of 28 pt.
+        if isFirst || isLast {
+            target = max(target, 34)
+        } else if kind == .normal || kind == .outside {
+            target = max(target, 28)
         }
         self.diameter = target
+        // Always size the badge: bounds starts at zero, so even an unchanged
+        // target must be applied at least once.
         bounds = CGRect(origin: .zero, size: CGSize(width: target, height: target))
         frame = bounds
         setNeedsDisplay()
         setNeedsLayout()
+        setNumber(numberLabel, kind: kind, isFirst: isFirst, isLast: isLast)
     }
 
     private func setNumber(_ text: String?, kind: Kind, isFirst: Bool, isLast: Bool) {

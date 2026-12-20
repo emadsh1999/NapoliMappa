@@ -129,6 +129,9 @@ final class AppModel {
         get { realtime.feedStatus }
         set { realtime.feedStatus = newValue }
     }
+    /// The latest ANM realtime snapshot, exposed so the stop timing card can
+    /// show live departures without reaching into the coordinator.
+    var realtimeSnapshot: ANMRealtimeSnapshot? { realtime.snapshot }
     var lastFeedUpdate: Date?
     var nextArrivalDate: Date? {
         get { realtime.nextArrivalDate }

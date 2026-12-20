@@ -18,6 +18,7 @@ struct BusStopNumberedViewTests {
             isFirst: false,
             isLast: false
         )
+        normal.layoutIfNeeded()
         #expect(normal.bounds.size.width == 28, "normal stop minimum 28 pt")
         #expect(normal.bounds.size.height == 28)
 
@@ -30,6 +31,7 @@ struct BusStopNumberedViewTests {
             isFirst: true,
             isLast: false
         )
+        first.layoutIfNeeded()
         #expect(first.bounds.size.width == 34, "first stop 34 pt")
 
         let last = BusStopNumberedView(annotation: nil, reuseIdentifier: BusStopNumberedView.reuseIdentifier)
@@ -41,6 +43,7 @@ struct BusStopNumberedViewTests {
             isFirst: false,
             isLast: true
         )
+        last.layoutIfNeeded()
         #expect(last.bounds.size.width == 34, "last stop 34 pt")
     }
 
@@ -56,6 +59,7 @@ struct BusStopNumberedViewTests {
             isFirst: false,
             isLast: false
         )
+        view.layoutIfNeeded()
         #expect(view.kind == .normal)
         #expect(view.layer.backgroundColor == UIColor.white.cgColor)
         #expect(view.layer.borderColor == blue.cgColor)
@@ -75,6 +79,7 @@ struct BusStopNumberedViewTests {
             isFirst: false,
             isLast: false
         )
+        view.layoutIfNeeded()
         #expect(view.kind == .emphasized)
         #expect(view.layer.backgroundColor == red.cgColor)
         #expect(view.numberLabel.textColor == UIColor.white)
@@ -93,6 +98,7 @@ struct BusStopNumberedViewTests {
             isFirst: false,
             isLast: false
         )
+        view.layoutIfNeeded()
         #expect(view.kind == .outside)
         #expect(view.bounds.size.width == 28, "outside stop not smaller")
         #expect(view.layer.borderWidth == 3)
@@ -110,6 +116,7 @@ struct BusStopNumberedViewTests {
             isFirst: true,
             isLast: false
         )
+        first.layoutIfNeeded()
         #expect(first.glyphView.isHidden == false)
         #expect(first.glyphView.image != nil)
 
@@ -122,6 +129,7 @@ struct BusStopNumberedViewTests {
             isFirst: false,
             isLast: true
         )
+        last.layoutIfNeeded()
         #expect(last.glyphView.isHidden == false)
         #expect(last.glyphView.image != nil)
 
@@ -134,6 +142,7 @@ struct BusStopNumberedViewTests {
             isFirst: false,
             isLast: false
         )
+        mid.layoutIfNeeded()
         #expect(mid.glyphView.isHidden == true, "mid stops have no glyph")
     }
 
