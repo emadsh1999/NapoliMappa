@@ -9,11 +9,16 @@ struct MapStopPlan: Equatable {
         let role: StopRole
         let isSelected: Bool
         let ringColors: [RouteColor]
-        let lineNames: [String]
+        /// The lines shown for this station: every serving line on the base
+        /// map, or only the picked journey's line(s) while a journey is active.
+        let lines: [StationLine]
         let mode: TransitMode?
         let modeSymbol: String
         let modeName: String
         let importance: StationImportance
+        /// True for every station on the picked journey's rail leg(s), so it
+        /// stays visible regardless of the base-map importance threshold.
+        let isOnPickedRoute: Bool
     }
 
     struct BusEntry: Equatable {
@@ -42,8 +47,9 @@ struct MapStopPlan: Equatable {
 
 enum StopPlanBuilder {
     /// Builds the map's stop plan from the model's current selection. Rail
-    /// stations are always present; bus stops appear only when a bus or
-    /// trolleybus line is selected or part of the chosen journey.
+    /// stations are present on the base map, or limited to the picked
+    /// journey's rail legs while a journey is active; bus stops appear only
+    /// when a bus or trolleybus line is selected or part of the journey.
     static func makePlan(
         index: StationIndex,
         store: TransitStore,
@@ -97,44 +103,91 @@ enum StopPlanBuilder {
             selectedStopIndices = Set([selectedStopIndex, trackedDestinationIndex].compactMap { $0 })
         }
 
-        let stationEntries = index.stations.enumerated().map { position, station in
-            let role = StopSelectionPolicy.stationRole(for: station, plans: ridePlans)
-            let isSelected = station.stopIndices.contains { selectedStopIndices.contains($0) }
-
-            let journeyLineIndices = unique(ridePlans.compactMap { plan -> Int? in
-                guard let route = store.route(at: plan.routeIndex),
-                      StationLayout.isRailLikeMode(route.mode),
-                      station.stopIndices.contains(where: { plan.lineStopIndices.contains($0) }) else {
-                    return nil
+        let stationEntries: [MapStopPlan.StationEntry]
+        if let journey {
+            // While a journey is picked, only the rail stations belonging to
+            // its own ride legs are drawn, with the picked line(s) as rings
+            // and labels. Other lines' stations stay off the map.
+            let pickedRouteIndices = JourneyMapScope.railRouteIndices(for: journey, store: store)
+            stationEntries = index.stations.enumerated().compactMap { position, station in
+                let pickedLines = station.lines.filter {
+                    pickedRouteIndices.contains($0.routeIndex)
                 }
-                return plan.routeIndex
-            })
-            let ringRouteIndices = journeyLineIndices.isEmpty
-                ? station.lines.map(\.routeIndex)
-                : journeyLineIndices
-            let ringColors = ringRouteIndices.compactMap { routeIndex -> RouteColor? in
-                guard let route = store.route(at: routeIndex) else { return nil }
-                return RouteColor.forRoute(route)
+                guard !pickedLines.isEmpty else { return nil }
+                return stationEntry(
+                    position: position,
+                    station: station,
+                    lines: pickedLines,
+                    role: StopSelectionPolicy.stationRole(for: station, plans: ridePlans),
+                    isSelected: station.stopIndices.contains { selectedStopIndices.contains($0) },
+                    importance: index.importance(forStation: position),
+                    isOnPickedRoute: true
+                )
             }
+        } else {
+            stationEntries = index.stations.enumerated().map { position, station in
+                let role = StopSelectionPolicy.stationRole(for: station, plans: ridePlans)
+                let isSelected = station.stopIndices.contains { selectedStopIndices.contains($0) }
 
-            let presentation = modePresentation(for: station.primaryMode, isInterchange: station.lines.count > 1)
-            return MapStopPlan.StationEntry(
-                stationIndex: position,
-                role: role,
-                isSelected: isSelected,
-                ringColors: ringColors,
-                lineNames: station.lineIDs,
-                mode: station.primaryMode,
-                modeSymbol: presentation.symbol,
-                modeName: presentation.name,
-                importance: index.importance(forStation: position)
-            )
+                let journeyLineIndices = unique(ridePlans.compactMap { plan -> Int? in
+                    guard let route = store.route(at: plan.routeIndex),
+                          StationLayout.isRailLikeMode(route.mode),
+                          station.stopIndices.contains(where: { plan.lineStopIndices.contains($0) }) else {
+                        return nil
+                    }
+                    return plan.routeIndex
+                })
+                let ringRouteIndices = journeyLineIndices.isEmpty
+                    ? station.lines.map(\.routeIndex)
+                    : journeyLineIndices
+                let ringColors = ringRouteIndices.compactMap { routeIndex -> RouteColor? in
+                    guard let route = store.route(at: routeIndex) else { return nil }
+                    return RouteColor.forRoute(route)
+                }
+                return stationEntry(
+                    position: position,
+                    station: station,
+                    lines: station.lines,
+                    ringColors: ringColors,
+                    role: role,
+                    isSelected: isSelected,
+                    importance: index.importance(forStation: position),
+                    isOnPickedRoute: false
+                )
+            }
         }
 
         return MapStopPlan(
             stations: stationEntries,
             busStops: busEntries,
             transfers: transferEntries(for: journey)
+        )
+    }
+
+    private static func stationEntry(
+        position: Int,
+        station: Station,
+        lines: [StationLine],
+        ringColors: [RouteColor]? = nil,
+        role: StopRole,
+        isSelected: Bool,
+        importance: StationImportance,
+        isOnPickedRoute: Bool
+    ) -> MapStopPlan.StationEntry {
+        let modes = Set(lines.map(\.mode))
+        let mode = modes.count == 1 ? modes.first : nil
+        let presentation = modePresentation(for: mode, isInterchange: lines.count > 1)
+        return MapStopPlan.StationEntry(
+            stationIndex: position,
+            role: role,
+            isSelected: isSelected,
+            ringColors: ringColors ?? lines.map(\.color),
+            lines: lines,
+            mode: mode,
+            modeSymbol: presentation.symbol,
+            modeName: presentation.name,
+            importance: importance,
+            isOnPickedRoute: isOnPickedRoute
         )
     }
 

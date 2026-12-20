@@ -8,7 +8,7 @@ final class StationAnnotation: NSObject, MKAnnotation {
     dynamic var title: String?
     dynamic var subtitle: String?
     let stationIndex: Int
-    let lines: [StationLine]
+    var lines: [StationLine]
     var ringColors: [RouteColor]
     var role: StopRole
     var isSelected: Bool

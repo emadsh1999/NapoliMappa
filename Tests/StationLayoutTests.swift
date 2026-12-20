@@ -383,4 +383,206 @@ struct StationLayoutTests {
         #expect(plan.busStops.contains { $0.layer == .busMedium })
         #expect(plan.busStops.allSatisfy { $0.routeIndex == routeIndex })
     }
+
+    // MARK: Picked journey scope
+
+    @Test("A picked rail journey shows only stations on its own line, coloured and labelled by that line")
+    func journeyRailStationsOnly() throws {
+        let store = Self.bundledStore
+        let index = StationIndex(store: store)
+        let routeIndex = try #require(store.routes.firstIndex { $0.shortName == "L1" && $0.mode == .metro })
+        let route = try #require(store.route(at: routeIndex))
+        let direction = try #require(
+            store.directions(for: routeIndex).max { $0.stopIndices.count < $1.stopIndices.count }
+        )
+        let boarding = try #require(direction.stopIndices.first)
+        let alighting = try #require(direction.stopIndices.last)
+        let start = Date(timeIntervalSince1970: 1_797_240_000)
+        let ride = TransitJourneyLeg.ride(
+            id: "ride-l1",
+            routeIndex: routeIndex,
+            direction: direction.direction,
+            boardingStopIndex: boarding,
+            alightingStopIndex: alighting,
+            departure: start,
+            arrival: start.addingTimeInterval(10 * 60),
+            minutes: 10,
+            stopCount: direction.stopIndices.count,
+            routeShortName: route.shortName,
+            headsign: "Piscinola",
+            mode: route.mode,
+            coordinates: [store.stops[boarding].coordinate, store.stops[alighting].coordinate]
+        )
+        let journey = TransitJourney(
+            id: "picked-l1",
+            legs: [ride],
+            departure: start,
+            arrival: start.addingTimeInterval(10 * 60),
+            totalMinutes: 10,
+            walkMinutes: 0,
+            waitMinutes: 0,
+            transferCount: 0,
+            transfers: []
+        )
+        let expected = index.stations.enumerated().filter { _, station in
+            station.lines.contains { $0.routeIndex == routeIndex }
+        }.map(\.offset)
+
+        let plan = StopPlanBuilder.makePlan(
+            index: index,
+            store: store,
+            selectedRouteIndex: routeIndex,
+            selectedDirection: direction,
+            journey: journey,
+            focusedLegID: ride.id,
+            selectedStopIndex: boarding,
+            trackedDestinationIndex: alighting
+        )
+
+        #expect(!expected.isEmpty)
+        #expect(expected.count < index.stations.count, "the fixture must have other lines' stations to hide")
+        #expect(plan.stations.map(\.stationIndex) == expected)
+        #expect(plan.stations.allSatisfy { entry in
+            entry.lines.map(\.routeIndex) == [routeIndex]
+                && entry.lines.map(\.shortName) == [route.shortName]
+                && entry.ringColors == [RouteColor.forRoute(route)]
+                && entry.isOnPickedRoute
+        })
+        let boardingStation = try #require(index.stationIndex(for: boarding))
+        #expect(plan.stations.first { $0.stationIndex == boardingStation }?.role == .boarding)
+        #expect(plan.busStops.isEmpty)
+    }
+
+    @Test("A picked bus journey hides every rail station and keeps only that bus line's stops")
+    func journeyBusStopsOnly() throws {
+        let store = Self.bundledStore
+        let index = StationIndex(store: store)
+        let routeIndex = try #require(store.routes.firstIndex { $0.mode == .bus })
+        let route = try #require(store.route(at: routeIndex))
+        let direction = try #require(
+            store.directions(for: routeIndex).max { $0.stopIndices.count < $1.stopIndices.count }
+        )
+        let boarding = try #require(direction.stopIndices.first)
+        let alighting = try #require(direction.stopIndices.last)
+        let start = Date(timeIntervalSince1970: 1_797_240_000)
+        let ride = TransitJourneyLeg.ride(
+            id: "ride-bus",
+            routeIndex: routeIndex,
+            direction: direction.direction,
+            boardingStopIndex: boarding,
+            alightingStopIndex: alighting,
+            departure: start,
+            arrival: start.addingTimeInterval(10 * 60),
+            minutes: 10,
+            stopCount: direction.stopIndices.count,
+            routeShortName: route.shortName,
+            headsign: "Terminus",
+            mode: route.mode,
+            coordinates: [store.stops[boarding].coordinate, store.stops[alighting].coordinate]
+        )
+        let journey = TransitJourney(
+            id: "picked-bus",
+            legs: [ride],
+            departure: start,
+            arrival: start.addingTimeInterval(10 * 60),
+            totalMinutes: 10,
+            walkMinutes: 0,
+            waitMinutes: 0,
+            transferCount: 0,
+            transfers: []
+        )
+
+        let plan = StopPlanBuilder.makePlan(
+            index: index,
+            store: store,
+            selectedRouteIndex: routeIndex,
+            selectedDirection: direction,
+            journey: journey,
+            focusedLegID: ride.id,
+            selectedStopIndex: boarding,
+            trackedDestinationIndex: alighting
+        )
+
+        #expect(plan.stations.isEmpty, "a bus journey must not draw every rail station in the city")
+        #expect(!plan.busStops.isEmpty)
+        #expect(plan.busStops.allSatisfy {
+            $0.routeIndex == routeIndex && $0.lineName == route.shortName
+        })
+    }
+
+    @Test("A mixed bus and rail journey keeps only the stations and stops of its picked legs")
+    func journeyMixedLegsScope() throws {
+        let store = Self.bundledStore
+        let index = StationIndex(store: store)
+        let railIndex = try #require(store.routes.firstIndex { $0.shortName == "L1" && $0.mode == .metro })
+        let busIndex = try #require(store.routes.firstIndex { $0.mode == .bus })
+        let railRoute = try #require(store.route(at: railIndex))
+        let busRoute = try #require(store.route(at: busIndex))
+        let railDirection = try #require(store.directions(for: railIndex).first)
+        let busDirection = try #require(store.directions(for: busIndex).first)
+        let railBoarding = try #require(railDirection.stopIndices.first)
+        let railAlighting = try #require(railDirection.stopIndices.last)
+        let busBoarding = try #require(busDirection.stopIndices.first)
+        let busAlighting = try #require(busDirection.stopIndices.last)
+        let start = Date(timeIntervalSince1970: 1_797_240_000)
+        let railLeg = TransitJourneyLeg.ride(
+            id: "ride-rail",
+            routeIndex: railIndex,
+            direction: railDirection.direction,
+            boardingStopIndex: railBoarding,
+            alightingStopIndex: railAlighting,
+            departure: start,
+            arrival: start.addingTimeInterval(8 * 60),
+            minutes: 8,
+            stopCount: railDirection.stopIndices.count,
+            routeShortName: railRoute.shortName,
+            headsign: "Piscinola",
+            mode: railRoute.mode,
+            coordinates: [store.stops[railBoarding].coordinate, store.stops[railAlighting].coordinate]
+        )
+        let busLeg = TransitJourneyLeg.ride(
+            id: "ride-bus",
+            routeIndex: busIndex,
+            direction: busDirection.direction,
+            boardingStopIndex: busBoarding,
+            alightingStopIndex: busAlighting,
+            departure: start.addingTimeInterval(10 * 60),
+            arrival: start.addingTimeInterval(20 * 60),
+            minutes: 10,
+            stopCount: busDirection.stopIndices.count,
+            routeShortName: busRoute.shortName,
+            headsign: "Terminus",
+            mode: busRoute.mode,
+            coordinates: [store.stops[busBoarding].coordinate, store.stops[busAlighting].coordinate]
+        )
+        let journey = TransitJourney(
+            id: "picked-mixed",
+            legs: [railLeg, busLeg],
+            departure: start,
+            arrival: start.addingTimeInterval(20 * 60),
+            totalMinutes: 20,
+            walkMinutes: 0,
+            waitMinutes: 0,
+            transferCount: 0,
+            transfers: []
+        )
+
+        let plan = StopPlanBuilder.makePlan(
+            index: index,
+            store: store,
+            selectedRouteIndex: railIndex,
+            selectedDirection: railDirection,
+            journey: journey,
+            focusedLegID: railLeg.id,
+            selectedStopIndex: railBoarding,
+            trackedDestinationIndex: railAlighting
+        )
+
+        #expect(plan.stations.allSatisfy { entry in
+            entry.lines.allSatisfy { $0.routeIndex == railIndex }
+        })
+        #expect(plan.busStops.allSatisfy { $0.routeIndex == busIndex })
+        #expect(!plan.stations.isEmpty)
+        #expect(!plan.busStops.isEmpty)
+    }
 }

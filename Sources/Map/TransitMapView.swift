@@ -494,7 +494,10 @@ struct TransitMapView: UIViewRepresentable {
                 maxLongitude: maxLon
             ).compactMap { stationIndex in
                 guard let entry = entriesByStation[stationIndex] else { return nil }
-                let forced = entry.role == .boarding || entry.role == .alighting || entry.isSelected
+                let forced = entry.role == .boarding
+                    || entry.role == .alighting
+                    || entry.isSelected
+                    || entry.isOnPickedRoute
                 guard forced || entry.importance.score >= minimumScore else { return nil }
                 return entry
             }
@@ -548,12 +551,14 @@ struct TransitMapView: UIViewRepresentable {
                 let name = station.stopIndices
                     .compactMap { index.data.stops.indices.contains($0) ? index.data.stops[$0].name : nil }
                     .first ?? "Station"
-                let subtitle = "\(entry.modeName) · \(entry.lineNames.joined(separator: ", "))"
+                let lineNames = entry.lines.map(\.shortName)
+                let subtitle = "\(entry.modeName) · \(lineNames.joined(separator: ", "))"
 
                 if let annotation = stationAnnotations[entry.stationIndex] {
                     annotation.coordinate = station.coordinate
                     annotation.title = name
                     annotation.subtitle = subtitle
+                    annotation.lines = entry.lines
                     annotation.ringColors = entry.ringColors
                     annotation.role = entry.role
                     annotation.isSelected = entry.isSelected
@@ -570,7 +575,7 @@ struct TransitMapView: UIViewRepresentable {
                         stationIndex: entry.stationIndex,
                         title: name,
                         subtitle: subtitle,
-                        lines: station.lines,
+                        lines: entry.lines,
                         ringColors: entry.ringColors,
                         role: entry.role,
                         isSelected: entry.isSelected,
@@ -1232,7 +1237,8 @@ struct TransitMapView: UIViewRepresentable {
         }
 
         private func syncVehicles(model: AppModel) {
-            let liveIDs = Set(model.vehicles.map(\.id))
+            let displayed = JourneyMapScope.vehicles(model.vehicles, for: model.selectedJourney)
+            let liveIDs = Set(displayed.map(\.id))
 
             let staleIDs = vehicleAnnotations.keys.filter { !liveIDs.contains($0) }
             for id in staleIDs {
@@ -1241,7 +1247,7 @@ struct TransitMapView: UIViewRepresentable {
                 }
             }
 
-            for vehicle in model.vehicles {
+            for vehicle in displayed {
                 if let annotation = vehicleAnnotations[vehicle.id] {
                     annotation.coordinate = vehicle.coordinate
                 } else if let route = model.store.route(at: vehicle.routeIndex) {
