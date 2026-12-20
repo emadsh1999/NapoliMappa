@@ -178,13 +178,15 @@ behaviour.
   `StopPlanBuilder`/`MapStopPlan` compute the visible-region plan from the
   store and focused journey legs without depending on live timetable shifts, so
   the 15-second vehicle poll does not rebuild the plan. The plan is compared
-  before touching annotations; `StationAnnotationView` adds clustering,
-  `displayPriority`, `clusteringIdentifier`, zoom-based labels and transfer
-  walk labels. Transit lines are drawn on demand only: idle/launch shows zero
-  line polylines (the old always-on base rail layer is gone), a chosen line or
-  journey/trip draws the full line as a light tint with the rider's leg in the
-  strong colour, and clearing the selection removes every overlay. The overlay
-  id is stable, so a 1-second refresh tick never rebuilds polylines.
+  before touching annotations; `StationBadgeView` draws Apple Maps-style filled
+  badges (line colour or neutral blue-grey at interchanges, white glyph,
+  28/34/40 pt local/interchange/central min sizes, glyph >= 14 pt, never
+  shrinking at any zoom) and `BusStopNumberedView` draws numbered stop badges
+  (1..N from `direction.stopIndices`, loop stop shows both numbers as "3 · 17",
+  first/last 34 pt, others 28 pt min, boarding/alighting inverted fill colour +
+  white digits, outside stops lighter tint same size). `BusStopDeclutter` is a
+  pure zoom policy (low = first/last/boarding/alighting/every fifth, medium =
+  every second, high = all) using `displayPriority`, never shrinking badges.
 - **Liquid Glass** — `GlassBackground.swift` is the single entry point for
   custom floating surfaces. It wraps `glassEffect(_:in:)` in
   `#available(iOS 26.0, *)` and falls back to `.ultraThinMaterial` plus outline

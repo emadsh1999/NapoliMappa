@@ -54,15 +54,29 @@ blue location dot, and the avatar gets tired while you wait.
   Rotate and tilt gestures are enabled; a custom compass resets north and the
   built-in one is hidden. Journey fitting and trip-following keep working in
   both modes.
-- **Station circles and line stops** — rail-like stations are drawn as white
-  circles with a coloured ring (segmented for multi-line interchanges, neutral
-  if no usable colour), with a mode icon for key stations, clustering and zoom
-  thresholds for labels. All rail-like stations and faint rail lines stay
-  visible. Picking a bus line shows all of its stops: boarding and alighting
-  stops large, stops in the current segment medium, the rest faded. Journey
-  legs colour their stops like the leg and label transfer walks. The map diffs
-  stops by visible region and does not rebuild annotations on the 15-second
-  vehicle poll.
+- **Station badges and numbered stops** — rail-like stations are drawn as
+  Apple Maps-style filled badges in the line colour (neutral blue-grey at
+  interchanges) with a white SF Symbol glyph, thin outline and soft shadow:
+  28 pt local / 34 pt interchange / 40 pt central, glyph >= 14 pt, never
+  shrinking at any zoom. Boarding/alighting stops stay at least 34 pt and
+  names render below in `.caption` semibold with a thin halo; collision
+  priority lets more important stations win. Picking a bus line draws every
+  stop of that line numbered 1..N from `direction.stopIndices`; a loop stop
+  appearing twice shows both numbers ("3 · 17") on one marker. First/last
+  stops are 34 pt with start/finish glyphs; boarding/alighting invert to
+  filled line colour + white digits; outside-leg stops use a lighter tint at
+  the same size. `BusStopDeclutter` is a pure zoom policy (low =
+  first/last/boarding/alighting/every fifth, medium = every second, high =
+  all) via `displayPriority` — it hides whole markers instead of shrinking
+  badges.
+- **Transit lines on demand** — idle/launch draws zero transit line
+  polylines. A chosen line or journey/trip draws the full line as a light
+  tint plus the rider's leg in the strong colour; clearing the selection
+  removes every overlay. The overlay id is stable so a 1-second refresh tick
+  never rebuilds polylines. MapKit overlay/annotation mutations happen during
+  `updateUIView` (overlays → camera fit → station/bus annotations → vehicle
+  markers) to avoid MapKit's internal timer conflicting with annotation
+  changes.
 - **Liquid Glass with a material fallback (iOS 17+)** — on iOS 26 the custom
   floating map controls, banners, place-card buttons and iPad side panel use
   Liquid Glass (`glassEffect`, `GlassEffectContainer`, `.buttonStyle(.glass)`
@@ -170,8 +184,8 @@ blue location dot, and the avatar gets tired while you wait.
   wiring, recent searches (72-hour boundary, dedupe, cap, persistence, Delete
   my history), optional saved-place names / confirmed deletion, map-camera
   logic, station/stop selection, view models, Italian localisation and the six
-  Round 10 coordinator characterizations. The full suite is 190 XCTest, 95
-  Swift Testing tests in 18 suites and 14 XCUITests; the UI tests launch the
+  Round 10 coordinator characterizations. The full suite is 190 XCTest, 124
+  Swift Testing tests in 24 suites and 14 XCUITests; the UI tests launch the
   app, check the single search card, save a place with Skip, confirm deletes
   and cover the Round 7 map/saved-list interactions.
 
@@ -586,7 +600,7 @@ docs/         Screenshots, ARCHITECTURE.md, PRIVACY.md, DATA-QUALITY.md;
 - [x] 72-hour recent searches (max 30, dedupe, swipe delete, Clear)
 - [x] Single map search card with detents, saved chips and iPad side panel
 - [x] 2D/3D toggle, map layers, custom compass and remembered camera mode
-- [x] Station circles, clustered rail stations and bus-line stop highlighting
+- [x] Station badges and numbered bus stops (decluttered), transit lines on demand
 - [x] Liquid Glass on custom floating controls with an iOS 17 material fallback
 - [x] Search, saved-place and map-control view models injected via environment
 - [x] Italian translations for Round 6 strings and localisation tests
