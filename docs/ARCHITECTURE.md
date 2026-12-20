@@ -180,7 +180,11 @@ behaviour.
   the 15-second vehicle poll does not rebuild the plan. The plan is compared
   before touching annotations; `StationAnnotationView` adds clustering,
   `displayPriority`, `clusteringIdentifier`, zoom-based labels and transfer
-  walk labels. Faint rail lines are always drawn as base overlays.
+  walk labels. Transit lines are drawn on demand only: idle/launch shows zero
+  line polylines (the old always-on base rail layer is gone), a chosen line or
+  journey/trip draws the full line as a light tint with the rider's leg in the
+  strong colour, and clearing the selection removes every overlay. The overlay
+  id is stable, so a 1-second refresh tick never rebuilds polylines.
 - **Liquid Glass** — `GlassBackground.swift` is the single entry point for
   custom floating surfaces. It wraps `glassEffect(_:in:)` in
   `#available(iOS 26.0, *)` and falls back to `.ultraThinMaterial` plus outline

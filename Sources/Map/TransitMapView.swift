@@ -44,8 +44,6 @@ struct TransitMapView: UIViewRepresentable {
         private var focusVehicleID: String?
         private var isRiding = false
 
-        private var routePolyline: MKPolyline?
-        private var drawnDirectionID: String?
         private var didCenterOnUser = false
         private var lastRecenterToken = 0
 
@@ -54,7 +52,7 @@ struct TransitMapView: UIViewRepresentable {
         private var overlayStyles: [ObjectIdentifier: OverlayStyle] = [:]
         private var lastFocusToken = 0
 
-        // Station circles, bus stops, transfer labels and the faint rail base.
+        // Station circles, bus stops, transfer labels and labels.
         private enum StopKey: Equatable {
             case station(Int)
             case bus(Int)
@@ -81,10 +79,6 @@ struct TransitMapView: UIViewRepresentable {
         private var stopLabelAnnotations: [String: StopLabelAnnotation] = [:]
         private var transferAnnotations: [String: TransferWalkAnnotation] = [:]
         private var selectedStopKey: StopKey?
-        private var baseRailLines: [MKPolyline] = []
-        private var baseRailColors: [ObjectIdentifier: UIColor] = [:]
-        private var didBuildBaseRailLines = false
-        private var baseRailLinesVisible = false
         private var lastFollowCoordinate: CLLocationCoordinate2D?
         private var lastFollowAt: Date?
         /// Follow mode during a followed trip: on when the trip starts, off
@@ -175,14 +169,19 @@ struct TransitMapView: UIViewRepresentable {
             focusVehicleID = model.focusVehicleID
             isRiding = model.isRiding
 
-            updateBaseRailLines(model: model)
             updateStop(model.selectedStop)
             updateDestination(place: model.pinnedPlace, trackedStop: model.trackedDestination)
-            updateRoute(direction: model.selectedDirection, autoFit: model.directionsOverlay == nil)
             updateStationAnnotationsIfNeeded(model: model)
+            // Lines are drawn on demand only: idle has no transit polylines.
+            let displayedOverlay = MapLineOverlayPlanner.overlay(
+                selectedRouteIndex: model.selectedRouteIndex,
+                selectedDirection: model.selectedDirection,
+                store: model.store,
+                directionsOverlay: model.directionsOverlay
+            )
             let previousOverlayID = drawnOverlayID
-            updateDirectionsOverlay(model.directionsOverlay)
-            let overlayDidChange = previousOverlayID != model.directionsOverlay?.id
+            updateDirectionsOverlay(displayedOverlay)
+            let overlayDidChange = previousOverlayID != displayedOverlay?.id
             syncVehicles(model: model)
 
             if model.mapFocusToken != lastFocusToken {
@@ -191,10 +190,15 @@ struct TransitMapView: UIViewRepresentable {
             } else if overlayDidChange, !model.isRiding {
                 // Initial overlay, or late walking geometry: frame the current
                 // leg (or the whole overlay when there is no focused leg).
-                if model.selectedJourney != nil, model.focusedLeg != nil {
-                    fitFocus(model)
-                } else if let overlay = model.directionsOverlay {
-                    fit(overlay.allCoordinates)
+                if let overlay = model.directionsOverlay {
+                    if model.selectedJourney != nil, model.focusedLeg != nil {
+                        fitFocus(model)
+                    } else {
+                        fit(overlay.allCoordinates)
+                    }
+                } else if let displayedOverlay {
+                    // A freshly chosen line frames its own shape.
+                    fitLine(displayedOverlay.allCoordinates)
                 }
             }
 
@@ -251,7 +255,7 @@ struct TransitMapView: UIViewRepresentable {
             let camera = mapView.camera
             let user = self.model?.displayedUserCoordinate
             let base = String(
-                format: "center=%.5f,%.5f heading=%.1f pitch=%.1f span=%.4f stations=%d busStops=%d labels=%d user=%.5f,%.5f walk=%d",
+                format: "center=%.5f,%.5f heading=%.1f pitch=%.1f span=%.4f stations=%d busStops=%d overlays=%d labels=%d user=%.5f,%.5f walk=%d",
                 camera.centerCoordinate.latitude,
                 camera.centerCoordinate.longitude,
                 camera.heading,
@@ -259,6 +263,7 @@ struct TransitMapView: UIViewRepresentable {
                 mapView.region.span.latitudeDelta,
                 stationAnnotations.count,
                 busStopAnnotations.count,
+                directionsPolylines.count,
                 stopLabelAnnotations.count,
                 user?.latitude ?? 0,
                 user?.longitude ?? 0,
@@ -303,51 +308,7 @@ struct TransitMapView: UIViewRepresentable {
         }
 
 
-        // MARK: - Station annotations and base rail lines
-
-        private func updateBaseRailLines(model: AppModel) {
-            if !didBuildBaseRailLines {
-                didBuildBaseRailLines = true
-                let interval = AppLog.mapSignposter.beginInterval("Build rail base lines")
-                defer { AppLog.mapSignposter.endInterval("Build rail base lines", interval) }
-
-                let directions = model.store.routes.indices.map { model.store.directions(for: $0) }
-                let shapes = BaseRailLineBuilder.shapes(
-                    routes: model.store.routes,
-                    directions: directions
-                )
-                for shape in shapes {
-                    guard let route = model.store.route(at: shape.routeIndex) else { continue }
-                    var coordinates = shape.coordinates
-                    let polyline = MKPolyline(coordinates: &coordinates, count: coordinates.count)
-                    baseRailLines.append(polyline)
-                    baseRailColors[ObjectIdentifier(polyline)] = RouteColor.forRoute(route)
-                        .uiColor
-                        .withAlphaComponent(0.32)
-                }
-                AppLog.map.debug(
-                    "Built \(self.baseRailLines.count, privacy: .public) simplified rail base lines"
-                )
-            }
-            syncBaseRailVisibility(span: mapView.region.span.latitudeDelta)
-        }
-
-        /// Base rail geometry is only drawn at street/medium zoom. At a wide
-        /// regional view it is both illegible and expensive to rasterise.
-        private func syncBaseRailVisibility(span: Double) {
-            let shouldShow = span <= 0.12
-            guard shouldShow != baseRailLinesVisible else { return }
-            baseRailLinesVisible = shouldShow
-            if shouldShow {
-                for line in baseRailLines {
-                    mapView.addOverlay(line, level: .aboveRoads)
-                }
-            } else {
-                for line in baseRailLines {
-                    mapView.removeOverlay(line)
-                }
-            }
-        }
+        // MARK: - Station annotations
 
         private func updateStationAnnotationsIfNeeded(model: AppModel) {
             let input = StopPlanInput(
@@ -521,8 +482,8 @@ struct TransitMapView: UIViewRepresentable {
                     annotation.modeName = entry.modeName
                     annotation.importance = entry.importance
                     if forceUpdate,
-                       let view = mapView.view(for: annotation) as? StationAnnotationView {
-                        configure(stationAnnotation: annotation, view: view)
+                       let view = mapView.view(for: annotation) as? StationBadgeView {
+                        configure(stationBadge: annotation, view: view)
                     }
                 } else {
                     let annotation = StationAnnotation(
@@ -672,39 +633,37 @@ struct TransitMapView: UIViewRepresentable {
 
         // MARK: - Stop view styling
 
-        private func configure(stationAnnotation annotation: StationAnnotation, view: StationAnnotationView) {
+        private func configure(stationBadge annotation: StationAnnotation, view: StationBadgeView) {
             let emphasized = annotation.role == .boarding
                 || annotation.role == .alighting
                 || annotation.isSelected
-            let diameter: CGFloat
-            if annotation.isTapped {
-                diameter = 26
-            } else if emphasized {
-                diameter = 22
-            } else if annotation.importance.tier == .local {
-                diameter = 16
-            } else {
-                diameter = 18
+            var diameter: CGFloat
+            switch annotation.importance.tier {
+            case .central: diameter = 40
+            case .interchange: diameter = 34
+            case .hub, .local: diameter = 28
             }
-            let lineWidth: CGFloat = annotation.isTapped ? 3.6 : (emphasized ? 3.2 : 2.8)
-            let primaryColor = annotation.ringColors.first?.uiColor ?? .secondaryLabel
+            // Emphasised boarding/alighting/selected stops never fall below the
+            // interchange size so they remain readable at any zoom.
+            if emphasized { diameter = max(diameter, 34) }
+
+            let fillColor: UIColor
+            if let first = annotation.ringColors.first,
+               annotation.ringColors.allSatisfy({ $0 == first }) {
+                fillColor = first.uiColor
+            } else {
+                // Interchange: neutral blue-grey so no single line dominates.
+                fillColor = StationBadgeView.interchangeFill
+            }
             view.configure(
-                ringColors: annotation.ringColors.map(\.uiColor),
+                fillColor: fillColor,
                 diameter: diameter,
-                lineWidth: lineWidth,
-                icon: annotation.modeSymbol,
-                iconTint: primaryColor,
-                faded: false
+                symbol: annotation.modeSymbol,
+                emphasized: emphasized
             )
             view.clusteringIdentifier = nil
             view.collisionMode = .circle
             view.canShowCallout = true
-            view.detailCalloutAccessoryView = StationCalloutView(
-                lines: annotation.lines,
-                modeName: annotation.modeName
-            )
-            // Main stations win collisions with local stops and bus labels;
-            // only the selected/boarding station is forced visible.
             view.displayPriority = (annotation.isTapped || emphasized)
                 ? .required
                 : (annotation.importance.tier >= .interchange ? .defaultHigh : .defaultLow)
@@ -762,8 +721,8 @@ struct TransitMapView: UIViewRepresentable {
             case .station(let position):
                 guard let annotation = stationAnnotations[position] else { return }
                 annotation.isTapped = tapped
-                if let view = mapView.view(for: annotation) as? StationAnnotationView {
-                    configure(stationAnnotation: annotation, view: view)
+                if let view = mapView.view(for: annotation) as? StationBadgeView {
+                    configure(stationBadge: annotation, view: view)
                 }
             case .bus(let stopIndex):
                 guard let annotation = busStopAnnotations[stopIndex] else { return }
@@ -928,41 +887,13 @@ struct TransitMapView: UIViewRepresentable {
             }
         }
 
-        private func updateRoute(direction: RouteDirection?, autoFit: Bool) {
-            guard let direction else {
-                if let routePolyline {
-                    mapView.removeOverlay(routePolyline)
-                }
-                routePolyline = nil
-                drawnDirectionID = nil
-                return
-            }
-
-            guard direction.id != drawnDirectionID else { return }
-            if let routePolyline {
-                mapView.removeOverlay(routePolyline)
-            }
-            drawnDirectionID = direction.id
-
-            guard direction.shape.count > 1 else { return }
-            var coordinates = direction.shape
-            let polyline = MKPolyline(coordinates: &coordinates, count: coordinates.count)
-            routePolyline = polyline
-            mapView.addOverlay(polyline)
-
-            guard autoFit else { return }
-            mapView.setVisibleMapRect(
-                polyline.boundingMapRect,
-                edgePadding: UIEdgeInsets(top: 110, left: 36, bottom: 300, right: 36),
-                animated: true
-            )
-        }
-
         private func updateDirectionsOverlay(_ overlay: DirectionsOverlay?) {
             guard let overlay else {
                 clearDirectionsOverlay()
                 return
             }
+            // Stable ids make repeated ticks a no-op: overlays are only rebuilt
+            // when the chosen line, journey or plan actually changes.
             guard overlay.id != drawnOverlayID else { return }
 
             clearDirectionsOverlay()
@@ -1005,6 +936,23 @@ struct TransitMapView: UIViewRepresentable {
             }
             directionsPolylines.removeAll()
             drawnOverlayID = nil
+        }
+
+        /// Frames a freshly chosen line's shape with room for the top header
+        /// and the bottom card, matching the previous single-line fit.
+        private func fitLine(_ coordinates: [CLLocationCoordinate2D]) {
+            guard !coordinates.isEmpty else { return }
+            var rect = MKMapRect.null
+            for coordinate in coordinates {
+                let point = MKMapPoint(coordinate)
+                rect = rect.union(MKMapRect(x: point.x, y: point.y, width: 0, height: 0))
+            }
+            guard !rect.isNull else { return }
+            mapView.setVisibleMapRect(
+                rect,
+                edgePadding: UIEdgeInsets(top: 110, left: 36, bottom: 300, right: 36),
+                animated: true
+            )
         }
 
         private func fit(_ coordinates: [CLLocationCoordinate2D]) {
@@ -1124,7 +1072,6 @@ struct TransitMapView: UIViewRepresentable {
             let work = DispatchWorkItem { [weak self] in
                 guard let self else { return }
                 self.regionUpdateWorkItem = nil
-                self.syncBaseRailVisibility(span: self.mapView.region.span.latitudeDelta)
                 self.updateVisibleStopAnnotations()
             }
             regionUpdateWorkItem = work
@@ -1214,11 +1161,10 @@ struct TransitMapView: UIViewRepresentable {
             }
 
             if let station = annotation as? StationAnnotation {
-                let view = (mapView.dequeueReusableAnnotationView(withIdentifier: StationAnnotationView.reuseIdentifier) as? StationAnnotationView)
-                    ?? StationAnnotationView(annotation: station, reuseIdentifier: StationAnnotationView.reuseIdentifier)
+                let view = (mapView.dequeueReusableAnnotationView(withIdentifier: StationBadgeView.reuseIdentifier) as? StationBadgeView)
+                    ?? StationBadgeView(annotation: station, reuseIdentifier: StationBadgeView.reuseIdentifier)
                 view.annotation = station
-                view.clusteringIdentifier = nil
-                configure(stationAnnotation: station, view: view)
+                configure(stationBadge: station, view: view)
                 return view
             }
 
@@ -1285,15 +1231,6 @@ struct TransitMapView: UIViewRepresentable {
                 return renderer
             }
             if let polyline = overlay as? MKPolyline {
-                if let baseColor = baseRailColors[ObjectIdentifier(polyline)] {
-                    // Faint rail-like base lines, drawn under journey overlays.
-                    let renderer = MKPolylineRenderer(polyline: polyline)
-                    renderer.strokeColor = baseColor
-                    renderer.lineWidth = 2.5
-                    renderer.lineCap = .round
-                    renderer.lineJoin = .round
-                    return renderer
-                }
                 let renderer = MKPolylineRenderer(polyline: polyline)
 
                 if let style = overlayStyles[ObjectIdentifier(polyline)] {

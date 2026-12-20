@@ -139,44 +139,6 @@ struct HeatPolicyTests {
         ) == .idle)
     }
 
-    @Test("Base rail shapes are simplified, de-duplicated across directions and skip buses")
-    func baseRailSimplification() {
-        var dense: [CLLocationCoordinate2D] = []
-        for step in 0...200 {
-            dense.append(CLLocationCoordinate2D(
-                latitude: 40.84 + Double(step) * 0.00001,
-                longitude: 14.25 + Double(step) * 0.00001
-            ))
-        }
-        let simplified = BaseRailLineBuilder.simplified(dense, minimumDistance: 25)
-        #expect(simplified.count < dense.count / 3)
-        #expect(simplified.first?.latitude == dense.first?.latitude)
-        #expect(simplified.last?.latitude == dense.last?.latitude)
-
-        let a = CLLocationCoordinate2D(latitude: 40.84, longitude: 14.25)
-        let b = CLLocationCoordinate2D(latitude: 40.85, longitude: 14.26)
-        let c = CLLocationCoordinate2D(latitude: 40.86, longitude: 14.27)
-        let routes = [
-            TransitRoute(id: "L1", shortName: "L1", longName: "Metro", mode: .metro, colorHex: "F8E414"),
-            TransitRoute(id: "B1", shortName: "B1", longName: "Bus", mode: .bus, colorHex: nil)
-        ]
-        let metroDirections = [
-            RouteDirection(id: "0-0", routeIndex: 0, direction: 0, headsign: "A", stopIndices: [0, 1], shape: [a, b, c]),
-            RouteDirection(id: "0-1", routeIndex: 0, direction: 1, headsign: "B", stopIndices: [1, 0], shape: [c, b, a])
-        ]
-        let busDirections = [
-            RouteDirection(id: "1-0", routeIndex: 1, direction: 0, headsign: "Bus", stopIndices: [0, 1], shape: [a, b, c])
-        ]
-        let shapes = BaseRailLineBuilder.shapes(
-            routes: routes,
-            directions: [metroDirections, busDirections],
-            minimumDistance: 1
-        )
-        #expect(shapes.count == 1, "reverse directions and bus shapes must not double the overlay")
-        #expect(shapes.first?.routeIndex == 0)
-        #expect(shapes.first?.coordinates.count == 3)
-    }
-
     @Test("Follow camera copy keeps the chosen 3D pitch, zoom and heading")
     func followPreservesCamera() {
         let oldCenter = CLLocationCoordinate2D(latitude: 40.84, longitude: 14.25)

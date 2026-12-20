@@ -373,6 +373,7 @@ final class DirectionsCoordinator {
 
     func clearSelection() {
         setRouteSelection(nil, nil, nil, nil)
+        directionsOverlay = nil
         focusedLegID = nil
         resetRealtimeSelection()
         cancelWalkingRefinement(clearCache: true)
