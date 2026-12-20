@@ -124,7 +124,36 @@ lint, full unit + UI tests and app/widget/Watch builds.
     TEST SUCCEEDED **`; compiler warnings 0.
   - App build: `** BUILD SUCCEEDED **`; widget build: `** BUILD SUCCEEDED **`;
     Watch build: `** BUILD SUCCEEDED **`.
-- **Commit:** filled in the final report commit list.
+- **Commit:** `2c19b51` (Round 10: extract LocationTrackingCoordinator with characterization tests).
+
+### 4. Realtime polling/vehicle matching → `RealtimeCoordinator`
+
+- **Characterization tests first:** `Tests/RealtimeCharacterizationTests.swift`
+  (5 tests): reranking keeps existing row order and the selected journey id;
+  without a snapshot no live arrival is claimed; a move-to-top rerank keeps
+  every option; the preview model exposes its simulated vehicles, live feed
+  status and next arrival; clearing the selection drops vehicles, next arrival
+  and live feed status. Ran green before the move (`Test run with 5 tests in 1
+  suite passed`).
+- **Moved:** vehicle rebuild from live/timetable data, per-journey live vehicle
+  append, next-arrival resolution with realtime delays, ANM shape matching, the
+  rerank signature, the connection status update and the refresh-loop timer
+  into `Sources/Features/RealtimeCoordinator.swift`. The coordinator is now
+  `@Observable` only for `vehicles`, `feedStatus` and `nextArrivalDate`; the
+  snapshot and poll/refresh tasks stay `@ObservationIgnored`. `AppModel`
+  forwards those public properties and keeps its polling completion glue.
+- **New line count:** `AppModel.swift` 2,814 → 2,591; `RealtimeCoordinator.swift`
+  321 → 631 lines.
+- **Verification after move/commit:**
+  - Focused: `RealtimeCharacterizationTests` (5), `RealtimeCoordinatorTests`
+    (6) and `HeatPolicyTests` (8) green.
+  - `./scripts/lint.sh`: exit 0.
+  - Full tests: `Executed 190 tests, with 0 failures`; `Test run with 82
+    tests in 16 suites passed`; `Executed 14 tests, with 0 failures`; `**
+    TEST SUCCEEDED **`; compiler warnings 0.
+  - App build: `** BUILD SUCCEEDED **`; widget build: `** BUILD SUCCEEDED **`;
+    Watch build: `** BUILD SUCCEEDED **`.
+- **Commit:** `930a4b4` (Round 10: extend RealtimeCoordinator with vehicle matching and refresh loop).
 
 ## Repository tidy-up
 

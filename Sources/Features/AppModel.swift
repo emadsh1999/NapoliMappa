@@ -121,10 +121,19 @@ final class AppModel {
     var selectedDirectionID: String?
     var selectedStopIndex: Int?
     var trackedDestinationIndex: Int?
-    var vehicles: [LiveVehicle] = []
-    var feedStatus: FeedStatus = .none
+    var vehicles: [LiveVehicle] {
+        get { realtime.vehicles }
+        set { realtime.vehicles = newValue }
+    }
+    var feedStatus: FeedStatus {
+        get { realtime.feedStatus }
+        set { realtime.feedStatus = newValue }
+    }
     var lastFeedUpdate: Date?
-    var nextArrivalDate: Date?
+    var nextArrivalDate: Date? {
+        get { realtime.nextArrivalDate }
+        set { realtime.nextArrivalDate = newValue }
+    }
     var isWaiting = false
     var avatarTired = false
     var isRiding = false
@@ -200,8 +209,6 @@ final class AppModel {
     @ObservationIgnored private var lastFocusVehicle: LiveVehicle?
     @ObservationIgnored private var focusMissingSince: Date?
 
-    @ObservationIgnored private var refreshTask: Task<Void, Never>?
-    @ObservationIgnored private var refreshCadence: RefreshCadence = .idle
     @ObservationIgnored private var waitingTask: Task<Void, Never>?
     @ObservationIgnored private var directionsTask: Task<Void, Never>?
     @ObservationIgnored private var lastDirectionsPlanOrigin: CLLocationCoordinate2D?
@@ -2200,10 +2207,30 @@ final class AppModel {
             requestRealtimeIfNeeded()
         }
 
-        rebuildVehicles(route: route, routeIndex: routeIndex, direction: direction, current: current)
-        appendJourneyVehicles()
+        realtime.rebuildVehicles(
+            store: store,
+            route: route,
+            routeIndex: routeIndex,
+            direction: direction,
+            current: current
+        )
+        realtime.appendJourneyVehicles(
+            store: store,
+            journey: selectedJourney,
+            isRiding: isRiding,
+            focusedLeg: selectedJourney.flatMap(resolvedFocusedLeg(in:))
+        )
         syncFocusVehicleWithCurrentLeg()
-        updateNextArrival(routeIndex: routeIndex, direction: direction, current: current)
+        realtime.updateNextArrival(
+            store: store,
+            selectedStopIndex: selectedStopIndex,
+            routeIndex: routeIndex,
+            direction: direction,
+            current: current
+        )
+        if avatarTired, let nextArrivalDate, nextArrivalDate.timeIntervalSince(current) < 60 {
+            avatarTired = false
+        }
 
         if ProcessInfo.processInfo.environment["DEMO_BOARD"] == "1",
            !didAutoBoard,
@@ -2243,204 +2270,6 @@ final class AppModel {
         }
     }
 
-    private func rebuildVehicles(
-        route: TransitRoute,
-        routeIndex: Int,
-        direction: RouteDirection,
-        current: Date
-    ) {
-        let mask = TransitClock.dayMask(for: current)
-        let seconds = TransitClock.secondsSinceMidnight(current)
-
-        var result: [LiveVehicle] = []
-
-        if LiveCapability.supports(route), let snapshot = realtime.snapshot {
-            let externalRouteID = route.id.hasPrefix("ANM:") ? String(route.id.dropFirst(4)) : route.id
-            let onRoute = snapshot.vehicles.filter { $0.routeID == externalRouteID }
-            for vehicle in onRoute where vehicle.direction == nil || vehicle.direction == direction.direction {
-                let trip = matchedLiveTrip(for: vehicle, routeIndex: routeIndex, direction: direction.direction)
-                result.append(LiveVehicle(
-                    id: "live-\(vehicle.id)",
-                    coordinate: vehicle.coordinate,
-                    bearing: vehicle.bearing,
-                    routeIndex: routeIndex,
-                    direction: vehicle.direction ?? direction.direction,
-                    trip: trip,
-                    label: vehicle.label,
-                    isRealtime: true,
-                    currentStopSequence: vehicle.currentStopSequence
-                ))
-            }
-
-            if snapshot.fetchedAt.timeIntervalSinceNow > -120 {
-                // A successful poll is authoritative even when the line has
-                // no bus reporting right now (e.g. outside service hours).
-                vehicles = result
-                feedStatus = .live(snapshot.fetchedAt)
-                return
-            }
-        }
-
-        // Timetable estimates for lines without a live feed (or outside service).
-        let active = store.activeTrips(
-            routeIndex: routeIndex,
-            direction: direction.direction,
-            at: seconds,
-            mask: mask
-        )
-
-        for trip in active.prefix(12) {
-            guard let coordinate = store.position(of: trip, at: seconds) else { continue }
-            result.append(LiveVehicle(
-                id: "sched-\(trip.id)",
-                coordinate: coordinate,
-                bearing: nil,
-                routeIndex: routeIndex,
-                direction: direction.direction,
-                trip: trip,
-                label: nil,
-                isRealtime: false,
-                currentStopSequence: nil
-            ))
-        }
-
-        vehicles = result
-
-        if !LiveCapability.supports(route) {
-            feedStatus = .timetable
-        } else if realtime.isFetching && realtime.snapshot == nil {
-            feedStatus = .connecting
-        } else if realtime.lastError {
-            feedStatus = .error
-        } else {
-            feedStatus = .timetable
-        }
-    }
-
-    /// Adds live vehicles for every ANM road leg of the selected journey, not
-    /// just the line currently highlighted. Each vehicle keeps its own
-    /// `routeIndex`, so the map tints it with that leg's colour and label.
-    ///
-    /// A bus that has already passed the rider's boarding stop is skipped: the
-    /// rider cannot catch it, so drawing it as "their" bus would be misleading.
-    private func appendJourneyVehicles() {
-        guard let journey = selectedJourney,
-              let snapshot = realtime.snapshot else { return }
-
-        var seen = Set(vehicles.map(\.id))
-        let now = Date()
-
-        // While following a trip, live vehicles follow the focused/current leg;
-        // other legs' buses stay off the map until the trip advances.
-        let legs: [TransitJourneyLeg]
-        if isRiding, let focused = resolvedFocusedLeg(in: journey) {
-            legs = [focused]
-        } else {
-            legs = journey.rideLegs
-        }
-
-        for leg in legs where LiveCapability.supports(leg, store: store) {
-            guard let routeIndex = leg.routeIndex,
-                  let direction = leg.direction,
-                  let route = store.route(at: routeIndex),
-                  LiveCapability.supports(route) else { continue }
-
-            let externalRouteID = route.id.hasPrefix("ANM:")
-                ? String(route.id.dropFirst(4))
-                : route.id
-
-            for vehicle in snapshot.vehicles where vehicle.routeID == externalRouteID {
-                if let vehicleDirection = vehicle.direction, vehicleDirection != direction {
-                    continue
-                }
-                if let timestamp = vehicle.timestamp,
-                   now.timeIntervalSince(timestamp) > 120 {
-                    continue
-                }
-
-                let trip = matchedLiveTrip(for: vehicle, routeIndex: routeIndex, direction: direction)
-                if let trip,
-                   let boardingPosition = trip.stops.firstIndex(where: {
-                       $0.stopIndex == leg.boardingStopIndex
-                   }) {
-                    // The feed's current_stop_sequence is 1-based.
-                    if let sequence = vehicle.currentStopSequence,
-                       sequence - 1 > boardingPosition {
-                        continue
-                    }
-                }
-
-                let id = "live-\(vehicle.id)"
-                guard !seen.contains(id) else { continue }
-                seen.insert(id)
-                vehicles.append(LiveVehicle(
-                    id: id,
-                    coordinate: vehicle.coordinate,
-                    bearing: vehicle.bearing,
-                    routeIndex: routeIndex,
-                    direction: vehicle.direction ?? direction,
-                    trip: trip,
-                    label: vehicle.label,
-                    isRealtime: true,
-                    currentStopSequence: vehicle.currentStopSequence
-                ))
-            }
-        }
-    }
-
-    private func updateNextArrival(
-        routeIndex: Int,
-        direction: RouteDirection,
-        current: Date
-    ) {
-        guard let stopIndex = selectedStopIndex else {
-            nextArrivalDate = nil
-            return
-        }
-
-        let mask = TransitClock.dayMask(for: current)
-        let seconds = TransitClock.secondsSinceMidnight(current)
-
-        guard let next = store.nextArrival(
-            routeIndex: routeIndex,
-            direction: direction.direction,
-            stopIndex: stopIndex,
-            after: seconds,
-            mask: mask
-        ) else {
-            nextArrivalDate = nil
-            return
-        }
-
-        nextArrivalDate = arrivalDate(
-            for: next.trip,
-            scheduledSeconds: next.arrival,
-            stopIndex: stopIndex,
-            current: current
-        )
-
-        if avatarTired, let nextArrivalDate, nextArrivalDate.timeIntervalSince(current) < 60 {
-            avatarTired = false
-        }
-    }
-
-    /// Applies ANM realtime delays when the feed covers this trip and stop.
-    private func arrivalDate(
-        for trip: TripSchedule,
-        scheduledSeconds: Int,
-        stopIndex: Int,
-        current: Date
-    ) -> Date {
-        LiveArrivalCalculator.arrivalDate(
-            for: trip,
-            scheduledSeconds: scheduledSeconds,
-            stopIndex: stopIndex,
-            current: current,
-            snapshot: realtime.snapshot,
-            store: store
-        )
-    }
-
     // MARK: - Realtime polling
 
     private func requestRealtimeIfNeeded() {
@@ -2451,7 +2280,21 @@ final class AppModel {
             isSceneActive: locationTracking.isSceneActive,
             isRiding: isRiding,
             rerankKey: { [weak self] snapshot in
-                self?.realtimeRerankKey(for: snapshot) ?? 0
+                guard let self else { return 0 }
+                return self.realtime.rerankSignature(
+                    for: snapshot,
+                    scheduledJourneys: self.scheduledTransitJourneys,
+                    store: self.store,
+                    now: self.now
+                ) { [self] leg, notBefore, walkMinutes in
+                    liveArrival(
+                        for: leg,
+                        notBefore: notBefore,
+                        walkMinutesBefore: walkMinutes,
+                        from: snapshot,
+                        reference: now
+                    )
+                }
             },
             onFinish: { [weak self] outcome in
                 guard let self else { return }
@@ -2484,25 +2327,6 @@ final class AppModel {
         }
     }
 
-    /// Cheap signature of the live ETAs that actually affect re-ranking
-    /// (single-ride bus journeys). Expected times are bucketed to 30 seconds.
-    private func realtimeRerankKey(for snapshot: ANMRealtimeSnapshot?) -> Int {
-        RealtimeRerankSignature.make(
-            journeys: scheduledTransitJourneys,
-            store: store,
-            now: now,
-            snapshot: snapshot
-        ) { [self] leg, notBefore, walkMinutes in
-            liveArrival(
-                for: leg,
-                notBefore: notBefore,
-                walkMinutesBefore: walkMinutes,
-                from: snapshot,
-                reference: now
-            )
-        }
-    }
-
     /// Starts, slows or stops the model clock. There is no timer at all when
     /// the map is idle, which is the primary idle-battery guarantee.
     private func updateRefreshLoop() {
@@ -2513,37 +2337,12 @@ final class AppModel {
             hasRouteActivity: hasRouteContext,
             isSceneActive: locationTracking.isSceneActive
         )
-        guard cadence != refreshCadence || (cadence != .idle && refreshTask == nil) else { return }
-        refreshTask?.cancel()
-        refreshTask = nil
-        refreshCadence = cadence
-        guard let interval = cadence.interval else {
-            #if DEBUG
-            AppLog.refreshSignposter.emitEvent("Refresh loop idle")
-            #endif
-            return
-        }
-        #if DEBUG
-        AppLog.refreshSignposter.emitEvent("Refresh loop active")
-        #endif
-        refreshTask = Task { [weak self] in
-            while !Task.isCancelled {
-                do {
-                    try await Task.sleep(for: .seconds(interval))
-                } catch {
-                    return
-                }
-                guard let self else { return }
-                guard self.refreshCadence == cadence else { return }
-                let tick = AppLog.refreshSignposter.beginInterval("Refresh tick")
-                self.refresh()
-                AppLog.refreshSignposter.endInterval("Refresh tick", tick)
-            }
+        realtime.updateRefreshLoop(cadence: cadence) { [weak self] in
+            self?.refresh()
         }
     }
 
     deinit {
-        refreshTask?.cancel()
         waitingTask?.cancel()
         directionsTask?.cancel()
     }
@@ -2774,28 +2573,6 @@ final class AppModel {
                 "Offers for \(destination.name, privacy: .private): \(offers.count, privacy: .public) total (Core ML: \(self.scorer.isUsingCoreML, privacy: .public)) in \(elapsed, privacy: .public) ms; top: \(summary, privacy: .private)"
             )
         }
-    }
-
-    /// Attaches a live vehicle to its scheduled trip only when the scheduled
-    /// geometry still describes where the vehicle is. A mismatch means the run
-    /// was reassigned or diverted; showing its countdown against an unrelated
-    /// shape would be worse than showing the vehicle without an ETA.
-    private func matchedLiveTrip(
-        for vehicle: RealtimeVehicle,
-        routeIndex: Int,
-        direction: Int
-    ) -> TripSchedule? {
-        guard let trip = vehicle.tripID.flatMap({ store.trip(externalID: $0) }) else { return nil }
-        guard trip.routeIndex == routeIndex, trip.direction == direction else { return nil }
-        guard store.tripShapeMatches(trip, coordinate: vehicle.coordinate) else {
-            #if DEBUG
-            AppLog.realtime.debug(
-                "Shape mismatch: vehicle \(vehicle.id, privacy: .private) is off trip \(trip.externalID, privacy: .private)"
-            )
-            #endif
-            return nil
-        }
-        return trip
     }
 
     private func demoStopIndex(named name: String?, in direction: RouteDirection) -> Int {
