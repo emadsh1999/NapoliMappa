@@ -153,7 +153,49 @@ lint, full unit + UI tests and app/widget/Watch builds.
     TEST SUCCEEDED **`; compiler warnings 0.
   - App build: `** BUILD SUCCEEDED **`; widget build: `** BUILD SUCCEEDED **`;
     Watch build: `** BUILD SUCCEEDED **`.
-- **Commit:** `930a4b4` (Round 10: extend RealtimeCoordinator with vehicle matching and refresh loop).
+- **Commit:** `f15247f` (Round 10: extend RealtimeCoordinator with vehicle matching and refresh loop).
+
+### 5. Trip lifecycle/navigation → `TripCoordinator`
+
+- **Characterization tests first:** `Tests/TripCharacterizationTests.swift`
+  (7 tests): preview starts idle with no trip progress; waiting toggles
+  `isWaiting`/avatar tired state; idle stop/end/next-departure calls are
+  no-ops; a trip starts, boards, arrives and ends with the expected focus,
+  ride and Live Activity/reminder state; a two-ride journey advances focus to
+  the second leg; a missed bus raises the offer and `useNextDeparture()`
+  resumes tracking; an off-route walker asks the coordinator for one walking
+  reroute to the leg destination and throttles repeats for 15 s. Ran green
+  before the move and again after the off-route extraction.
+- **Moved:** trip start/end, waiting toggle, ride tracking, next-departure
+  handling, Live Activity payload/refresh/end, reminder permission/scheduling/
+  cancellation, focus-vehicle sync, nearest-vehicle/distance/navigation
+  vehicle snapshot, leg-change reconciliation and off-route walking reroute
+  scheduling into `Sources/Features/TripCoordinator.swift` (`@MainActor
+  @Observable`). Observable trip state moved with it and `AppModel` forwards
+  `isWaiting`, `avatarTired`, `isRiding`, `focusVehicleID`, `tripProgress`,
+  `tripNavigator`, `navigationInstruction`. The coordinator holds no
+  `AppModel` reference: explicit closures wired once in `AppModel.init` cover
+  model actions, and an injected optional `walkingRoute` closure keeps
+  off-route routing testable (defaulting to `WalkingRouter.shared.route`).
+  `AppModel` keeps `applyWalkingReroute` and `walkingRouteCache`, and the
+  coordinator invokes the callback so route/overlay/rerank/refresh behavior is
+  unchanged. `CoordinatorTests` callers remain valid via the default
+  `store: TransitStore = .shared` initializer argument.
+- **New line count:** `AppModel.swift` 2,591 → 2,225; `TripCoordinator.swift`
+  249 → 782; new characterization test file 452 lines (7 tests).
+- **Verification after move/commit:**
+  - Focused: `TripCharacterizationTests` (7) green; preliminary full run
+    `Executed 190 tests, with 0 failures`; `Test run with 88 tests in 17 suites
+    passed`; `Executed 14 tests, with 0 failures`; `** TEST SUCCEEDED **`.
+  - `./scripts/lint.sh`: exit 0.
+  - Final full tests: `Executed 190 tests, with 0 failures`; `Test run with 89
+    tests in 17 suites passed`; `Executed 14 tests, with 0 failures`; `**
+    TEST SUCCEEDED **`; compiler warnings 0.
+  - App build: `** BUILD SUCCEEDED **`; widget build: `** BUILD SUCCEEDED **`;
+    Watch build: `** BUILD SUCCEEDED **`.
+- **Commit:** seam 5 commit (see git log for the exact hash; recorded there as
+  "Round 10: extract TripCoordinator trip lifecycle and navigation with
+  characterization tests").
 
 ## Repository tidy-up
 
