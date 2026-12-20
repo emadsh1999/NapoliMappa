@@ -156,9 +156,10 @@ behaviour.
   Repeated searches of the same stop/coordinate update the date and move the
   entry to the front. Entries strictly older than 72 hours are purged at launch,
   on read and when the scene becomes active; an entry exactly 72 hours old is
-  kept. The search card swipes to delete, clears with confirmation, and
-  Settings documents the retention. `deletePersonalisationHistory()` clears the
-  recents as well as the decision log and travel history.
+  kept. The search card swipes to delete and clears with confirmation. There is
+  no in-app Settings or Privacy screen; `deletePersonalisationHistory()` remains
+  a maintenance/test entry point that clears the recents as well as the decision
+  log and travel history.
 
 ## Map controls, stations and Liquid Glass
 
@@ -269,7 +270,7 @@ and records the upgrade in the report.
 | Map 2D/3D and layer | App-container `UserDefaults` | Bool / raw string |
 | Decision log | Application Support | JSON file (newest 2000) |
 | Learned weights | Documents | JSON file |
-| Personalisation switches | `UserDefaults` | Bool/Date |
+| Personalisation reset marker | `UserDefaults` | Date |
 
 The App Group is used only for data the widget or watch must read. Recent
 searches, the decision log and the learned model stay in the app container
@@ -279,7 +280,7 @@ the strings.
 `Resources/PrivacyInfo.xcprivacy` ships in the app bundle and in the widget
 extension (the watch target needs none). It declares no tracking and no
 collected data, and lists only the `UserDefaults` required-reason API with
-`CA92.1`. `PrivacyManifestTests` checks the bundled plist against these
+`CA92.1` and `1C8F.1`. `PrivacyManifestTests` checks the bundled plist against these
 invariants; `docs/PRIVACY.md` records the same statement for App Store Connect.
 
 ## Live Activity, widgets and watch
@@ -306,8 +307,8 @@ request and renders the trip snapshot the phone publishes.
 translations. `SWIFT_EMIT_LOC_STRINGS` extracts SwiftUI literals and
 `String(localized:)` keys; formatted strings use positional arguments in
 Italian. Round 6 added translations for the search card, naming/deletion,
-recents, map controls, station labels, glass accessibility labels and Settings
-notes, and `LocalizationTests` checks the compiled Italian `.lproj` bundle in
+recents, map controls, station labels and glass accessibility labels, and
+`LocalizationTests` checks the compiled Italian `.lproj` bundle in
 the test host.
 
 ## Source layout
@@ -326,8 +327,8 @@ Sources/
               recent-search stores, location provider, shared App Group storage
   Features/   AppModel and the six coordinators, personalisation, planners and
               policies, walking router, journey overlay builder, SwiftUI
-              directions/offers/saved/settings/privacy views, Live Activity,
-              notifications and widget publishing helpers
+              directions/offers/saved views, Live Activity, notifications and
+              widget publishing helpers
   Watch/      Shared watch payloads + PhoneWatchSession bridge
 WatchApp/     watchOS companion app
 WidgetExtension/  Saved-place widget + trip Live Activity presentations
@@ -354,10 +355,10 @@ UITests/      Launch-level UI tests
 
 ## Testing and CI
 
-- 191 XCTest cases cover the timetable, planners, policy, walking routes,
+- 190 XCTest cases cover the timetable, planners, policy, walking routes,
   personalisation, Live Activity wiring, watch payloads, optional saved-place
   names, confirmed deletion, recent searches (72-hour boundary, dedupe, cap,
-  persistence, Delete my history), transit data quality and the six Round 10
+  persistence, history reset), transit data quality and the six Round 10
   coordinator characterization suites (widgets, saved places, location,
   realtime, trip lifecycle/navigation, directions planning/offers).
 - 127 Swift Testing tests in 25 suites cover the realtime and trip coordinator

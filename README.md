@@ -47,10 +47,11 @@ blue location dot, and the avatar gets tired while you wait.
   duplicating it; entries older than 72 hours are purged at launch, on read and
   when the app returns to the foreground. The search card shows a **Recent**
   section with relative age, swipe-to-delete and **Clear** with confirmation.
-  Settings explains the retention and **Delete my history** removes them too.
 - **2D/3D map controls and layers** — the top-right controls toggle between a
   flat 2D map and a pitched (~60°) 3D map, pick Standard / Hybrid / Satellite,
-  recenter and open Saved/Settings. The choice is remembered across launches.
+  recenter and open Saved. The map-control row has four equal glass controls
+  and no Settings or Privacy entry. The style/3D choice is remembered across
+  launches.
   Rotate and tilt gestures are enabled; a custom compass resets north and the
   built-in one is hidden. Journey fitting and trip-following keep working in
   both modes.
@@ -90,7 +91,7 @@ blue location dot, and the avatar gets tired while you wait.
   switches to an opaque fill while Increase Contrast strengthens outlines.
 - **English and Italian** — user-facing strings live in
   `Resources/Localizable.xcstrings`; Round 6 additions (search card, naming,
-  deletion, recents, map controls, station labels, Settings notes) are
+  deletion, recents, map controls, station labels) are
   translated to Italian, with formatted strings using positional arguments.
 - **Home-screen widgets** — the small widget shows a MapKit snapshot with the
   nearest saved place; the medium widget adds up to three saved-place buttons
@@ -151,6 +152,9 @@ blue location dot, and the avatar gets tired while you wait.
   shows “Get off in N stops” with the next stop. Following a trip schedules one
   local reminder per upcoming ride leg: a live ANM leg uses its measured ETA,
   while a scheduled metro/rail/tram/funicular/EAV leg says “scheduled”.
+  Reminders are always on for a started or followed trip; iOS asks for
+  notification permission the first time you press Start trip or I'm waiting,
+  and a denial silently skips reminders without asking again.
 - **Live ANM bus GPS**: measured vehicle positions (not timetable
   interpolation) published as GTFS-Realtime by BusOne Proxy, refreshed every
   15 s.
@@ -186,16 +190,17 @@ blue location dot, and the avatar gets tired while you wait.
   hysteresis and late buses), journey overlays, all-mode Live Activity payloads,
   per-leg notification plans, the watch payload and the Live Activity target
   wiring, recent searches (72-hour boundary, dedupe, cap, persistence, Delete
-  my history), optional saved-place names / confirmed deletion, map-camera
+  a history reset), optional saved-place names / confirmed deletion, map-camera
   logic, station/stop selection, view models, Italian localisation and the six
-  Round 10 coordinator characterizations. The full suite is 191 XCTest, 127
+  Round 10 coordinator characterizations. The full suite is 190 XCTest, 127
   Swift Testing tests in 25 suites and 16 XCUITests; the UI tests launch the
   app, check the single search card, save a place with Skip, confirm deletes
-  and cover the Round 7 map/saved-list and Round 11 stop interactions.
+  and cover the Round 7 map/saved-list, Round 11 stop interactions and the
+  Round 14 absence of the Settings/Privacy entry.
 - **App Store privacy manifest** — `Resources/PrivacyInfo.xcprivacy` ships in
   the app and widget extension: no tracking, no collected data, only
-  `UserDefaults` required reason `CA92.1`. `PrivacyManifestTests` checks the
-  bundled manifest; see `docs/PRIVACY.md`.
+  `UserDefaults` required reasons `CA92.1` and `1C8F.1`. `PrivacyManifestTests`
+  checks the bundled manifest; see `docs/PRIVACY.md`.
 
 ## Localisation
 
@@ -352,8 +357,7 @@ simulator and usually on a device, but expect these limits:
   public distribution needs a BusOne agreement, and the app must keep sending
   `X-BusOne-Client` and `X-BusOne-Use: personal` with no query parameters or
   body. Do not add a BusOne destination/stop search endpoint without updating
-  `docs/PRIVACY.md`, the in-app Privacy screen and the App Store Connect
-  answers first.
+  `docs/PRIVACY.md` and the App Store Connect answers first.
 
 ## Data sources
 
@@ -495,17 +499,19 @@ The primary Directions list uses a decision log and an on-device learner:
   Its weights are saved in the app's Documents directory. The final score is
   `(1 - w) * prior + w * learned` with `w = min(0.7, decisions / 60)`. The last
   20% of decisions is held out; the learned part is only enabled if it beats
-  the prior there. Reset deletes the learned file and returns to the prior.
+  the prior there. A history reset deletes the learned file and returns to the
+  prior.
 - **Create ML is not used in the app.** Create ML is macOS-only. `MLUpdateTask`
   could update a Core ML model on device, but this project's bundled
   `PreferenceModel` is a fixed hand-weighted sigmoid, not an updatable model
   with training inputs, and validating an update loop in the simulator was not
   practical for this round. The round explicitly allows the Swift online
   learner fallback, so it is used behind the same `PreferenceScorer` interface.
-- **Privacy.** Learning data never leaves the phone. There is no server,
-  analytics or upload; the coarse cell and zone are the only persisted location
-  and Settings > Personalisation can turn learning off, reset learned weights or
-  delete all history.
+- **Privacy.** Personalisation runs silently on-device and is always on.
+  Learning data never leaves the phone. There is no server, analytics or upload;
+  the coarse cell and zone are the only persisted location. HowToGo has no
+  in-app Settings or Privacy screen, so there is no on/off switch; learning can
+  only reorder the sensible set and never removes or hides an option.
 - **Replay.** `PersonalisationReplay` re-runs a decision log offline and reports
   top-1 agreement and average extra minutes of the first suggestion versus the
   fastest. The replay test asserts the first suggestion stays within three
@@ -561,8 +567,8 @@ Sources/
               SensibleRoutePolicy, WalkingRouter (+ MapKit provider boundary),
               JourneyOverlayBuilder, DirectionsView, OffersView,
               SavedPlacesView, SavedPlacesController, SavedPlaceNaming,
-              SettingsView, PlaceSearchModel, LinePickerView, preference
-              engine, Live Activity builder, trip notification planner
+              PlaceSearchModel, LinePickerView, preference engine, Live Activity
+              builder, trip notification planner
   Watch/      shared watch payloads + phone WatchConnectivity bridge
 Resources/    Asset catalog, Localizable.xcstrings (EN + IT), napoli_transit.json,
               PreferenceModel.mlmodel

@@ -19,23 +19,17 @@ HowToGo works on your iPhone. There is no account, no advertising, no tracking a
 |---|---|---|
 | Saved places | On this iPhone; shared with the HowToGo widget through App Group `group.com.emad.howtogo` and sent to a paired Apple Watch over WatchConnectivity | Deleted in Saved Places at any time |
 | Last known map position | App Group `group.com.emad.howtogo`, for the widget | Overwritten by newer fixes |
-| Recent searches | App's private `UserDefaults`, **not** in the App Group, so widgets and the Watch never read them | Kept **3 days (72 hours)** and at most **30 entries**; cleared by Delete my history or Clear recent searches |
-| Route-preference decision log | App's private Application Support (`HowToGo/decisions.json`), rolled to the newest 2,000 decisions | Kept on-device only; deleted by Delete my history |
-| Learned preference weights | App's private Documents (`PreferenceLearnedWeights.json`) | Cleared by Reset what the app learned or Delete my history |
+| Recent searches | App's private `UserDefaults`, **not** in the App Group, so widgets and the Watch never read them | Kept **3 days (72 hours)** and at most **30 entries**; cleared with Clear recent searches in the search card |
+| Route-preference decision log | App's private Application Support (`HowToGo/decisions.json`), rolled to the newest 2,000 decisions | Kept on-device only; never uploaded |
+| Learned preference weights | App's private Documents (`PreferenceLearnedWeights.json`) | Kept on-device only; replaced when retrained |
 
 The decision log stores the options that were shown, which option you chose, the time, the modes/lines used, and the origin and destination rounded to a coarse cell of about 150 m. It does **not** store place names, addresses or exact coordinates. The feature vectors used for ranking are derived from those fields and stay in the same file.
 
-Personalisation is switchable in **Settings > Personalisation**:
-
-- **Personalise route suggestions** off: no new decisions are learned and the learned model is ignored.
-- **Reset what the app learned**: clears learned preferences and stops earlier decisions from training the learner; trip history remains for the list.
-- **Delete my history**: removes the decision file, the old travel-history key, the reset marker, learned weights and recent searches from this iPhone.
-
-Learning can only move at most one option (the top suggestion) to the top of the list. It never filters options out, and the app still shows every option offered by the timetable plan.
+Personalisation runs silently on-device and is always on. **HowToGo has no in-app Settings or Privacy screen**, so there is no switch to turn learning off or to reset or delete the decision log. Learning can only move at most one option (the top suggestion) to the top of the list. It never removes, hides or filters options out, and the app still shows every option offered by the timetable plan.
 
 ### Notifications, Live Activities and widgets
 
-- Trip reminders are **local notifications** scheduled on the iPhone. There is no push notification server.
+- Trip reminders are **local notifications** scheduled on the iPhone and are always on for a trip you start or follow. There is no push notification server. iOS asks for notification permission the first time you press **Start trip** or **I'm waiting**; if you decline, reminders are skipped silently and the app does not ask again.
 - Lock Screen/Dynamic Island Live Activities are started and updated locally by the app with ActivityKit (`pushType: nil`, local `Activity.update`). There is no push server and no Live Activity push token.
 - Home Screen/Lock Screen widgets read saved places and the last known map position from the app's on-device App Group. The saved-places widget uses `MKMapSnapshotter` to render a static map image; this requests map tiles from Apple as a system service, subject to Apple's privacy policy. Widgets do not perform their own network requests and do not read live location.
 - Reminders, Live Activities and widgets only contain trip/place information (line, stop names, times, saved place names) and stay on the device.
@@ -58,7 +52,7 @@ Headers on both requests:
 
 The requests have no query parameters and no body. **No location, destination, stop, route query, account identifier, advertising identifier or device identifier is sent.** As with any HTTPS request, BusOne's server can see the IP address and request time, and its own privacy practices apply. The session is ephemeral (no persistent cookies or shared cache).
 
-Destination/stop queries are **not** sent to BusOne: transit-stop matching and timetable planning run on-device against the bundled transit dataset. (If the app later adds a BusOne destination/stop query, this document and the in-app Privacy screen must be updated before release.)
+Destination/stop queries are **not** sent to BusOne: transit-stop matching and timetable planning run on-device against the bundled transit dataset. (If the app later adds a BusOne destination/stop query, this document must be updated before release.)
 
 ### Apple MapKit
 
@@ -93,20 +87,19 @@ manifest:
 - **Collected data:** `NSPrivacyCollectedDataTypes` is empty. Nothing is sent
   to the developer or any analytics/ads SDK.
 - **Required-reason APIs:** only `NSPrivacyAccessedAPICategoryUserDefaults`
-  with reason `CA92.1` (the app, its widget and the watch payload read and
-  write their own preferences, including the shared App Group defaults for
-  saved places). No other required-reason API (file timestamps, disk space,
-  system boot time, active keyboard) is declared because the code does not use
-  them for those purposes.
+  with reasons `CA92.1` and `1C8F.1` (the app, its widget and the watch payload
+  read and write their own preferences, including the shared App Group
+  defaults for saved places). No other required-reason API (file timestamps,
+  disk space, system boot time, active keyboard) is declared because the code
+  does not use them for those purposes.
 - The watch app target needs no manifest: it has no App Group, no
   `UserDefaults` required-reason use and no bundled manifest is required for it.
 
 `Tests/PrivacyManifestTests.swift` reads the manifest shipped in the built app
-and asserts that tracking/collection stay off and the UserDefaults reason stays
-`CA92.1`. Keep `Resources/PrivacyInfo.xcprivacy`, this document, the in-app
-Privacy screen and the App Store Connect answers in sync if the data flow
-changes.
+and asserts that tracking/collection stay off and the UserDefaults reasons stay
+`CA92.1` and `1C8F.1`. Keep `Resources/PrivacyInfo.xcprivacy`, this document
+and the App Store Connect answers in sync if the data flow changes.
 
 ## Changes
 
-The Round 10 coordinator split is an on-device refactor only; it does not change any data flow described here. Round 12/13 add the privacy manifest above and make no data-flow change (no new network request, storage location or identifier). If a future version changes any data flow (for example adding a server-side search, crash reporting or a BusOne query endpoint), update `docs/PRIVACY.md`, the in-app Privacy screen, the privacy manifest and the App Store Connect questionnaire in the same release.
+The Round 10 coordinator split is an on-device refactor only; it does not change any data flow described here. Round 12/13 add the privacy manifest above and make no data-flow change (no new network request, storage location or identifier). Round 14 removes the in-app Settings and Privacy screens; no data flow changes, and the previous stored preference keys are ignored. If a future version changes any data flow (for example adding a server-side search, crash reporting or a BusOne query endpoint), update `docs/PRIVACY.md`, the privacy manifest and the App Store Connect questionnaire in the same release.
