@@ -144,7 +144,7 @@ warning.
   change and the deleted source files).
 - `./scripts/lint.sh`: exit 0 (SwiftLint is installed and ran with `--strict`).
 - **First full test run after the changes:** all unit and UI tests passed
-  except nine Swift Testing assertions in `LocalizationTests` that still
+  except seven Swift Testing assertions (2 + 5) in `LocalizationTests` that still
   expected strings deleted with the Settings/Privacy screens. Those
   expectations were removed (see §5); this was a test-cleanup failure, not a
   product failure.
