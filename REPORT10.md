@@ -193,9 +193,40 @@ lint, full unit + UI tests and app/widget/Watch builds.
     TEST SUCCEEDED **`; compiler warnings 0.
   - App build: `** BUILD SUCCEEDED **`; widget build: `** BUILD SUCCEEDED **`;
     Watch build: `** BUILD SUCCEEDED **`.
-- **Commit:** seam 5 commit (see git log for the exact hash; recorded there as
-  "Round 10: extract TripCoordinator trip lifecycle and navigation with
-  characterization tests").
+- **Commit:** `bd20cae` (Round 10: extract TripCoordinator trip lifecycle and navigation with characterization tests).
+
+### 6. Directions/journey planning glue → `DirectionsCoordinator`
+
+- **Characterization tests first:** `Tests/DirectionsCharacterizationTests.swift`
+  (6 tests): preview exposes a selected journey and its overlay; selecting a
+  route plan installs its overlay and clears the transit selection; previewing a
+  journey focuses its first ride and rebuilds the overlay; focusing the second
+  ride updates focus fields and the overlay; planning transit directions fills
+  the list and previews a journey; applying and clearing a route selection resets
+  directions and selection fields. Ran green before the move (`Test run with 6
+  tests in 1 suite passed`) and again after the move.
+- **Moved:** request gating and planning, walk/bike/car route plans, preview
+  journey, walking-leg resolution/refinement, overlay building, walking reroute,
+  journey decision context, `selectRoutePlan`, `applySelection`/`clearSelection`,
+  and destination-offer ranking/trip recording into
+  `Sources/Features/DirectionsCoordinator.swift` (`@MainActor @Observable`).
+  Observable directions state is owned by the coordinator and forwarded by
+  `AppModel`; explicit closures wired in `AppModel.init` cover search close,
+  selection fields, realtime reset, ride state and picker state, so the
+  coordinator keeps no back-reference to `AppModel`. `AppModel` retains the same
+  public property and method names and forwards them.
+- **New line count:** `AppModel.swift` 2,225 → 1,757 (first move 2,225 → 1,865,
+  then selection/preview and destination-offer moves); new coordinator 716
+  lines; new characterization test file 289 lines (6 tests).
+- **Verification after move/commit:**
+  - Focused: `DirectionsCharacterizationTests` (6 tests) green after each move
+    step; `./scripts/lint.sh`: exit 0.
+  - Full tests: `Executed 190 tests, with 0 failures`; `Test run with 95 tests
+    in 18 suites passed`; `Executed 14 tests, with 0 failures`; `** TEST
+    SUCCEEDED **`; compiler warnings 0.
+  - App build: `** BUILD SUCCEEDED **`; widget build: `** BUILD SUCCEEDED **`;
+    Watch build: `** BUILD SUCCEEDED **`; compiler warnings 0 in each.
+- **Commit:** `SEAM6_HASH` (Round 10: extract DirectionsCoordinator directions planning and offers with characterization tests).
 
 ## Repository tidy-up
 

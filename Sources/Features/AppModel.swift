@@ -53,7 +53,7 @@ final class AppModel {
     private static var didApplyLaunchReset = false
 
     let store: TransitStore
-    let history = TravelHistory()
+    let history: TravelHistory
     let personalisation = PersonalisationService()
     /// View models that own the search, recent-search, saved-place and map
     /// control state. `MapScreen` injects them into the environment; the
@@ -154,22 +154,49 @@ final class AppModel {
     var debugDestinationIndex: Int?
     var now = Date()
 
-    // MARK: Directions
+    // MARK: Directions (owned by DirectionsCoordinator)
     /// A place the user picked from search. It is pinned on the map and shown
     /// as a place card until they ask for directions.
-    var searchedPlace: RoutePlace?
+    var searchedPlace: RoutePlace? {
+        get { directions.searchedPlace }
+        set { directions.searchedPlace = newValue }
+    }
     /// The place directions are currently computed for.
-    var destinationPlace: RoutePlace?
-    var directionsMode: TravelMode = .transit
-    var isShowingDirections = false
-    var transitJourneys: [TransitJourney] = []
-    var routePlans: [RoutePlan] = []
-    var selectedJourney: TransitJourney?
-    var selectedRoutePlan: RoutePlan?
+    var destinationPlace: RoutePlace? {
+        get { directions.destinationPlace }
+        set { directions.destinationPlace = newValue }
+    }
+    var directionsMode: TravelMode {
+        get { directions.directionsMode }
+        set { directions.directionsMode = newValue }
+    }
+    var isShowingDirections: Bool {
+        get { directions.isShowingDirections }
+        set { directions.isShowingDirections = newValue }
+    }
+    var transitJourneys: [TransitJourney] {
+        get { directions.transitJourneys }
+        set { directions.transitJourneys = newValue }
+    }
+    var routePlans: [RoutePlan] {
+        get { directions.routePlans }
+        set { directions.routePlans = newValue }
+    }
+    var selectedJourney: TransitJourney? {
+        get { directions.selectedJourney }
+        set { directions.selectedJourney = newValue }
+    }
+    var selectedRoutePlan: RoutePlan? {
+        get { directions.selectedRoutePlan }
+        set { directions.selectedRoutePlan = newValue }
+    }
     /// The ride leg currently in focus: driven automatically by `tripProgress`
     /// while a trip is followed, or by a manual tap until the next automatic
     /// phase/leg change wins again.
-    var focusedLegID: String?
+    var focusedLegID: String? {
+        get { directions.focusedLegID }
+        set { directions.focusedLegID = newValue }
+    }
     /// Current-leg progress for the followed journey, mirrored from
     /// `tripNavigator` for the Live Activity, watch and reminder planner.
     private(set) var tripProgress: TripProgress? {
@@ -189,35 +216,37 @@ final class AppModel {
         get { trip.navigationInstruction }
         set { trip.navigationInstruction = newValue }
     }
-    var directionsOverlay: DirectionsOverlay?
-    var isPlanningDirections = false
-    var directionsError: String?
+    var directionsOverlay: DirectionsOverlay? {
+        get { directions.directionsOverlay }
+        set { directions.directionsOverlay = newValue }
+    }
+    var isPlanningDirections: Bool {
+        get { directions.isPlanningDirections }
+        set { directions.isPlanningDirections = newValue }
+    }
+    var directionsError: String? {
+        get { directions.directionsError }
+        set { directions.directionsError = newValue }
+    }
     var mapFocusToken = 0
     var lastRouteLoadID: String?
     /// True while MapKit walking geometry for the selected journey is being
     /// resolved. The overlay shows the ride segments and the UI shows a small
     /// progress state instead of a straight-line placeholder.
-    private(set) var isLoadingWalkingRoutes = false
-    private(set) var unavailableWalkingLegIDs: Set<String> = []
-    private(set) var resolvedWalkingRoutes: [String: WalkingRoute] = [:]
-    @ObservationIgnored private var journeyRouteIndex: Int?
-    @ObservationIgnored private var scheduledTransitJourneys: [TransitJourney] = []
-    @ObservationIgnored private var transitPlanGeneratedAt: Date?
-    @ObservationIgnored private var pendingDemoJourneyRoute: String?
-    @ObservationIgnored private let requestGate = LatestRequestGate()
-    @ObservationIgnored private var walkingRefinementToken = UUID()
-    /// Real MapKit routes already resolved per journey, keyed by journey id and
-    /// leg id. Re-ranking and re-previewing reuse these instead of falling back
-    /// to the planner's straight-line estimates.
-    @ObservationIgnored private var walkingRouteCache: [String: [String: WalkingRoute]] = [:]
+    var isLoadingWalkingRoutes: Bool {
+        get { directions.isLoadingWalkingRoutes }
+    }
+    var unavailableWalkingLegIDs: Set<String> {
+        get { directions.unavailableWalkingLegIDs }
+    }
+    var resolvedWalkingRoutes: [String: WalkingRoute] {
+        get { directions.resolvedWalkingRoutes }
+    }
     /// Manual tap focus. Cleared as soon as `TripProgress` changes phase or leg
     /// so automatic changes win again.
     @ObservationIgnored private var manualFocusedLegID: String?
     /// Last automatic progress key whose leg was pushed to the focus fields.
     @ObservationIgnored private var lastAutomaticProgressKey: String?
-    /// Monotonic revision embedded in `DirectionsOverlay.id` so the map redraws
-    /// when walk geometry or the focused leg changes.
-    @ObservationIgnored private var overlayRevision = 0
 
     private let locationTracking: LocationTrackingCoordinator
     private let watchSession: PhoneWatchSession
@@ -225,9 +254,7 @@ final class AppModel {
     private let realtime: RealtimeCoordinator
     private let widgetPublishing: WidgetPublishingCoordinator
     private let savedPlacesCoordinator: SavedPlacesCoordinator
-
-    @ObservationIgnored private var directionsTask: Task<Void, Never>?
-    @ObservationIgnored private var lastDirectionsPlanOrigin: CLLocationCoordinate2D?
+    private let directions: DirectionsCoordinator
     @ObservationIgnored private var lastLocationReplanAt: Date?
     /// Settings > Notifications. Defaults to on, but permission is only
     /// requested the first time the rider explicitly follows a trip.
@@ -249,6 +276,8 @@ final class AppModel {
     ) {
         let transitStore = TransitStore.shared
         store = transitStore
+        let travelHistory = TravelHistory()
+        self.history = travelHistory
         let watch = PhoneWatchSession()
         self.watchSession = watch
         self.trip = TripCoordinator(
@@ -258,6 +287,8 @@ final class AppModel {
         )
         self.realtime = realtime ?? RealtimeCoordinator()
         self.widgetPublishing = widgetPublishing ?? WidgetPublishingCoordinator()
+        let resolvedDirections = DirectionsCoordinator(store: transitStore, history: travelHistory)
+        self.directions = resolvedDirections
         let resolvedLocationTracking = locationTracking ?? LocationTrackingCoordinator()
         self.locationTracking = resolvedLocationTracking
         if ProcessInfo.processInfo.environment["DEMO_RESET_SAVED_PLACES"] == "1" {
@@ -329,8 +360,10 @@ final class AppModel {
             if let index = self.transitJourneys.firstIndex(where: { $0.id == updated.id }) {
                 self.transitJourneys[index] = updated
             }
-            if let index = self.scheduledTransitJourneys.firstIndex(where: { $0.id == updated.id }) {
-                self.scheduledTransitJourneys[index] = self.scheduledTransitJourneys[index]
+            if let index = self.directions.scheduledTransitJourneys
+                .firstIndex(where: { $0.id == updated.id }) {
+                self.directions.scheduledTransitJourneys[index] = self.directions
+                    .scheduledTransitJourneys[index]
                     .replacingRide(at: legIndex, with: newLeg)
             }
             if self.directionsOverlay != nil {
@@ -345,7 +378,7 @@ final class AppModel {
         trip.endTripTracking = { [weak self] in self?.locationTracking.endTripTracking() }
         trip.refreshTracking = { [weak self] in self?.locationTracking.updateTracking() }
         trip.applyWalkingReroute = { [weak self] route, journeyID, legID in
-            self?.applyWalkingReroute(route, journeyID: journeyID, legID: legID)
+            self?.directions.applyWalkingReroute(route, journeyID: journeyID, legID: legID)
         }
         trip.resetFocusTracking = { [weak self] in
             self?.manualFocusedLegID = nil
@@ -353,6 +386,77 @@ final class AppModel {
         }
         trip.resetAutomaticProgressKey = { [weak self] in
             self?.lastAutomaticProgressKey = nil
+        }
+
+        // Explicit seams into the directions coordinator: the model keeps
+        // ownership of map focus, location, notifications and trip state.
+        directions.userCoordinate = { [weak self] in self?.userCoordinate }
+        directions.modelNow = { [weak self] in self?.now ?? Date() }
+        directions.savedPlaces = { [weak self] in self?.savedPlaces ?? [] }
+        directions.decisions = { [weak self] in self?.decisions ?? DecisionLog() }
+        directions.scorer = { [weak self] in self?.scorer ?? PreferenceScorer() }
+        directions.liveArrival = { [weak self] leg, notBefore in
+            self?.liveArrival(for: leg, notBefore: notBefore)
+        }
+        directions.personalisationPrepareForNewList = { [weak self] in
+            self?.personalisation.prepareForNewList()
+        }
+        directions.isRiding = { [weak self] in self?.isRiding ?? false }
+        directions.onJourneyChangedWhileRiding = { [weak self] in
+            self?.cancelLeaveNotification()
+            self?.trip.endLiveActivity()
+        }
+        directions.clearManualFocusedLeg = { [weak self] in
+            self?.manualFocusedLegID = nil
+        }
+        directions.clearAutomaticProgressKey = { [weak self] in
+            self?.lastAutomaticProgressKey = nil
+        }
+        directions.resetTripNavigation = { [weak self] in
+            self?.tripProgress = nil
+            self?.tripNavigator = nil
+            self?.navigationInstruction = nil
+        }
+        directions.applyFocusRouteFields = { [weak self] leg in
+            self?.applyFocusRouteFields(to: leg)
+        }
+        directions.refreshModel = { [weak self] in self?.refresh() }
+        directions.scheduleLeaveNotification = { [weak self] in
+            self?.scheduleLeaveNotificationIfNeeded()
+        }
+        directions.focusMap = { [weak self] in self?.mapFocusToken += 1 }
+        directions.endTrip = { [weak self] in self?.endTrip() }
+        directions.clearTripOffRouteState = { [weak self] in
+            self?.clearTripOffRouteState()
+        }
+        directions.selectPlan = { [weak self] plan, closeSheet in
+            self?.selectRoutePlan(plan, closeSheet: closeSheet)
+        }
+        directions.logDecision = { [weak self] journey, source in
+            self?.logDecisionIfNeeded(for: journey, source: source)
+        }
+        directions.closeSearch = { [weak self] in self?.searchModel.close() }
+        directions.setRouteSelection = { [weak self] routeIndex, directionID, stopIndex, destination in
+            self?.selectedRouteIndex = routeIndex
+            self?.selectedDirectionID = directionID
+            self?.selectedStopIndex = stopIndex
+            self?.trackedDestinationIndex = destination
+        }
+        directions.resetRouteSelectionForPlan = { [weak self] in
+            self?.selectedRouteIndex = nil
+            self?.selectedDirectionID = nil
+            self?.selectedStopIndex = nil
+            self?.trackedDestinationIndex = nil
+            self?.vehicles = []
+            self?.nextArrivalDate = nil
+            self?.feedStatus = .none
+        }
+        directions.resetRideState = { [weak self] in self?.resetRideState() }
+        directions.hidePicker = { [weak self] in self?.isShowingPicker = false }
+        directions.resetRealtimeAttempt = { [weak self] in self?.realtime.resetAttempt() }
+        directions.resetRealtimeSelection = { [weak self] in
+            self?.realtime.reset()
+            self?.feedStatus = .none
         }
 
         let launchEnvironment = ProcessInfo.processInfo.environment
@@ -492,7 +596,7 @@ final class AppModel {
         guard hasRouteContext else { return }
         refresh()
         guard destinationPlace != nil, !isPlanningDirections else { return }
-        let reference = lastDirectionsPlanOrigin ?? location.coordinate
+        let reference = directions.lastDirectionsPlanOrigin ?? location.coordinate
         let moved = distance(reference, location.coordinate)
         guard moved >= 25 else { return }
         let now = Date()
@@ -685,7 +789,7 @@ final class AppModel {
         isShowingDirections = false
         searchedPlace = place
         destinationPlace = nil
-        resetDirectionResults()
+        directions.resetDirectionResults()
         clearSelection()
         mapFocusToken += 1
     }
@@ -697,7 +801,7 @@ final class AppModel {
         }
         searchedPlace = place
         destinationPlace = place
-        resetDirectionResults()
+        directions.resetDirectionResults()
         searchModel.close()
         isShowingDirections = true
         planDirections()
@@ -720,7 +824,7 @@ final class AppModel {
         // Transit options are timetable-bound; refresh them when the sheet is
         // reopened after a while instead of showing an old departure.
         if directionsMode == .transit,
-           let generated = transitPlanGeneratedAt,
+           let generated = directions.transitPlanGeneratedAt,
            now.timeIntervalSince(generated) > 120 {
             // Re-price the timetable but keep the rider's chosen option.
             planDirections(preservingJourneyID: selectedJourney?.id)
@@ -750,8 +854,8 @@ final class AppModel {
     func clearDestination() {
         searchedPlace = nil
         destinationPlace = nil
-        resetDirectionResults()
-        _ = requestGate.begin()
+        directions.resetDirectionResults()
+        directions.invalidatePendingRequests()
         isShowingDirections = false
         clearSelection()
     }
@@ -802,198 +906,16 @@ final class AppModel {
         return true
     }
 
-    private func resetDirectionResults() {
-        if isRiding, selectedJourney != nil {
-            endTrip()
-        }
-        selectedJourney = nil
-        selectedRoutePlan = nil
-        focusedLegID = nil
-        transitJourneys = []
-        scheduledTransitJourneys = []
-        routePlans = []
-        directionsOverlay = nil
-        directionsError = nil
-        isPlanningDirections = false
-        transitPlanGeneratedAt = nil
-        journeyRouteIndex = nil
-        tripProgress = nil
-        tripNavigator = nil
-        navigationInstruction = nil
-        manualFocusedLegID = nil
-        lastAutomaticProgressKey = nil
-        cancelWalkingRefinement(clearCache: true)
-    }
-
-    /// Invalidates an in-flight MapKit walking lookup so a late response can
-    /// never overwrite a newer journey's overlay.
-    private func cancelWalkingRefinement(clearCache: Bool) {
-        walkingRefinementToken = UUID()
-        isLoadingWalkingRoutes = false
-        unavailableWalkingLegIDs = []
-        resolvedWalkingRoutes = [:]
-        if clearCache {
-            walkingRouteCache = [:]
-        }
-    }
-
     func setDirectionsMode(_ mode: TravelMode) {
-        guard mode != directionsMode else { return }
-        directionsMode = mode
-        planDirections()
+        directions.setDirectionsMode(mode)
     }
 
     func planDirections(preservingJourneyID: String? = nil) {
-        guard let destination = destinationPlace else { return }
-
-        directionsTask?.cancel()
-        let requestID = requestGate.begin()
-        directionsError = nil
-        isPlanningDirections = true
-        let origin = userCoordinate ?? JourneyPlanner.naplesCenter
-        lastDirectionsPlanOrigin = origin
-        let mode = directionsMode
-
-        switch mode {
-        case .transit:
-            directionsTask = Task { @MainActor in
-                // Let the loading state reach the screen before the planner
-                // walks the timetable.
-                await Task.yield()
-                guard self.requestGate.isCurrent(requestID),
-                      self.destinationPlace?.id == destination.id else { return }
-
-                let started = Date()
-                let store = self.store
-                let decisions = self.decisions
-                let savedPlaces = self.savedPlaces
-                let scorer = self.scorer
-                let planNow = self.now
-                // The timetable walk is CPU-bound and touches no UI state, so
-                // keep it off the main actor. The store's lookup tables are
-                // immutable after loading and therefore safe to share.
-                let journeys = await TransitJourneyPlanner.planConcurrently(
-                    store: store,
-                    origin: origin,
-                    destination: destination,
-                    now: planNow,
-                    decisions: decisions,
-                    savedPlaces: savedPlaces,
-                    scorer: scorer
-                )
-                guard !Task.isCancelled else { return }
-                if ProcessInfo.processInfo.environment["DEBUG_PLAN"] == "1" {
-                    let preview = journeys.prefix(6).map {
-                        "\($0.rideLegs.first?.routeShortName ?? "?") \($0.totalMinutes)m"
-                    }.joined(separator: ", ")
-                    AppLog.planner.debug(
-                        "GUI plan: \(journeys.count, privacy: .public) journeys in \(Date().timeIntervalSince(started) * 1000, privacy: .public) ms; \(preview, privacy: .private)"
-                    )
-                }
-                guard self.requestGate.isCurrent(requestID) else { return }
-
-                self.scheduledTransitJourneys = journeys
-                self.transitPlanGeneratedAt = self.now
-                // Start empty so the first rerank installs the suggestion
-                // order (top suggestion first, all other options after it).
-                self.transitJourneys = []
-                self.routePlans = []
-                self.selectedRoutePlan = nil
-                self.personalisation.prepareForNewList()
-                self.rerankTransitJourneys()
-                self.isPlanningDirections = false
-
-                let preferred = self.pendingDemoJourneyRoute.flatMap { name in
-                    self.transitJourneys.first { journey in
-                        journey.rideLegs.contains {
-                            $0.routeShortName?.caseInsensitiveCompare(name) == .orderedSame
-                        }
-                    }
-                }
-                self.pendingDemoJourneyRoute = nil
-                // A location-driven re-plan keeps the rider's chosen option
-                // selected instead of jumping back to the first row.
-                let preserved = preservingJourneyID.flatMap { id in
-                    self.transitJourneys.first { $0.id == id }
-                }
-
-                if let chosen = preserved ?? preferred ?? self.transitJourneys.first {
-                    self.previewJourney(chosen)
-                } else {
-                    self.selectedJourney = nil
-                    self.directionsOverlay = nil
-                    self.directionsError = "No sensible public transport trip in the next hour. Try car, walk or bike."
-                }
-            }
-
-        case .car, .walking, .cycling:
-            transitJourneys = []
-            selectedJourney = nil
-            directionsOverlay = nil
-
-            directionsTask = Task { @MainActor in
-                do {
-                    let plan = try await MapKitRouteProvider.plan(
-                        from: origin,
-                        to: destination.coordinate,
-                        mode: mode
-                    )
-                    guard self.requestGate.isCurrent(requestID),
-                          self.destinationPlace?.id == destination.id,
-                          self.directionsMode == mode else { return }
-                    self.routePlans = [plan]
-                    self.isPlanningDirections = false
-                    self.selectRoutePlan(plan, closeSheet: false)
-                } catch {
-                    guard self.requestGate.isCurrent(requestID) else { return }
-                    self.routePlans = []
-                    self.selectedRoutePlan = nil
-                    self.directionsOverlay = nil
-                    self.isPlanningDirections = false
-                    self.directionsError = error.localizedDescription
-                }
-            }
-        }
+        directions.planDirections(preservingJourneyID: preservingJourneyID)
     }
 
-    /// Draws a journey on the map without closing the directions sheet.
-    /// Every preview — including the default option after planning and any
-    /// re-ranked option — resolves its own real MapKit walking geometry and
-    /// starts focused on its first ride leg.
     func previewJourney(_ journey: TransitJourney) {
-        let journeyChanged = selectedJourney?.id != journey.id
-        if isRiding, journeyChanged {
-            // A journey change cancels every reminder and the Live Activity
-            // for the old itinerary before the new leg set is scheduled.
-            cancelLeaveNotification()
-            trip.endLiveActivity()
-        }
-        selectedJourney = journey
-        selectedRoutePlan = nil
-        routePlans = []
-        manualFocusedLegID = nil
-        focusedLegID = journey.rideLegs.first?.id
-        resolvedWalkingRoutes = [:]
-        unavailableWalkingLegIDs = []
-        isLoadingWalkingRoutes = false
-        // A newly chosen option restarts navigation at its first leg.
-        if isRiding {
-            tripProgress = nil
-            tripNavigator = nil
-            navigationInstruction = nil
-            lastAutomaticProgressKey = nil
-        }
-        // Until MapKit returns, draw only the ride segments. The planner's
-        // straight-line walk estimates never reach the map.
-        directionsOverlay = buildDirectionsOverlay(for: journey)
-        applyFocusRouteFields(to: journey.rideLegs.first)
-
-        refresh()
-        if isRiding, journeyChanged {
-            scheduleLeaveNotificationIfNeeded()
-        }
-        mapFocusToken += 1
-        refineWalkingRoutes(for: journey)
+        directions.previewJourney(journey)
     }
 
     /// How the selected journey's walk leg should be presented right now.
@@ -1006,33 +928,11 @@ final class AppModel {
     }
 
     func walkingLegState(_ leg: TransitJourneyLeg) -> WalkingLegDisplayState {
-        guard leg.kind == .walk else { return .idle }
-        if let route = resolvedWalkingRoutes[leg.id] {
-            guard route.isDrawable else { return .unavailable }
-            return route.isApproximate ? .approximate : .real
-        }
-        if isLoadingWalkingRoutes, legNeedsWalkingRoute(leg) {
-            return .loading
-        }
-        return .idle
-    }
-
-    private func legNeedsWalkingRoute(_ leg: TransitJourneyLeg) -> Bool {
-        guard leg.kind == .walk,
-              let first = leg.coordinates.first,
-              let last = leg.coordinates.last else { return false }
-        return distance(first, last) >= 20
+        directions.walkingLegState(leg)
     }
 
     func selectJourney(_ journey: TransitJourney) {
-        // Tapping the already-selected option keeps it open and highlighted.
-        guard selectedJourney?.id != journey.id else { return }
-        previewJourney(journey)
-        logDecisionIfNeeded(for: journey, source: .selected)
-        // Keep the directions sheet open and every other option visible: the
-        // selected option expands into a step-by-step itinerary, exactly like a
-        // normal map app. "Show on map" is available when the rider wants the
-        // full map.
+        directions.selectJourney(journey)
     }
 
     // MARK: - Personalisation settings
@@ -1091,38 +991,13 @@ final class AppModel {
             now: now,
             origin: userCoordinate,
             destination: destination,
-            context: journeyContext(for: destination, at: now),
+            context: directions.journeyContext(for: destination, at: now),
             store: store
         )
     }
 
     func selectRoutePlan(_ plan: RoutePlan, closeSheet: Bool = true) {
-        selectedRoutePlan = plan
-        selectedJourney = nil
-        focusedLegID = nil
-        transitJourneys = []
-
-        selectedRouteIndex = nil
-        selectedDirectionID = nil
-        selectedStopIndex = nil
-        trackedDestinationIndex = nil
-        vehicles = []
-        nextArrivalDate = nil
-        feedStatus = .none
-        journeyRouteIndex = nil
-
-        directionsOverlay = DirectionsOverlay(
-            id: "plan-\(plan.id)",
-            segments: [
-                DirectionsOverlay.Segment(
-                    id: plan.id,
-                    coordinates: plan.coordinates,
-                    style: overlayStyle(for: plan.mode)
-                )
-            ]
-        )
-        if closeSheet { isShowingDirections = false }
-        mapFocusToken += 1
+        directions.selectRoutePlan(plan, closeSheet: closeSheet)
     }
 
     /// Highlights a particular ride leg of the selected journey (useful when a
@@ -1160,7 +1035,7 @@ final class AppModel {
         selectedDirectionID = "\(routeIndex)-\(direction)"
         selectedStopIndex = leg.boardingStopIndex
         trackedDestinationIndex = leg.alightingStopIndex
-        journeyRouteIndex = routeIndex
+        self.directions.journeyRouteIndex = routeIndex
         realtime.resetAttempt()
     }
 
@@ -1288,62 +1163,20 @@ final class AppModel {
         }
     }
 
-    private func applyWalkingReroute(_ route: WalkingRoute, journeyID: String, legID: String) {
-        guard isRiding,
-              let current = selectedJourney,
-              current.id == journeyID,
-              !route.isApproximate,
-              route.isDrawable,
-              route.coordinates.count >= 2,
-              route.minutes > 0 else { return }
-
-        resolvedWalkingRoutes[legID] = route
-        var cache = walkingRouteCache[journeyID] ?? [:]
-        cache[legID] = route
-        walkingRouteCache[journeyID] = cache
-
-        let updated = current.updatingWalking(using: [legID: route])
-        selectedJourney = updated
-        if let index = transitJourneys.firstIndex(where: { $0.id == updated.id }) {
-            transitJourneys[index] = updated
-        }
-        if let index = scheduledTransitJourneys.firstIndex(where: { $0.id == updated.id }) {
-            scheduledTransitJourneys[index] = scheduledTransitJourneys[index]
-                .updatingWalking(using: [legID: route])
-        }
-        if var state = tripNavigator {
-            state.isOffRoute = false
-            state.distanceFromWalkRoute = nil
-            state.walkProgressMeters = 0
-            state.walkStepIndex = 0
-            state.distanceToNextTurn = nil
-            tripNavigator = state
-        }
-        if directionsOverlay != nil {
-            directionsOverlay = buildDirectionsOverlay(for: updated)
-        }
-        rerankAfterWalkingRefinement()
-        refresh()
-        scheduleLeaveNotificationIfNeeded()
+    private func clearTripOffRouteState() {
+        guard var state = tripNavigator else { return }
+        state.isOffRoute = false
+        state.distanceFromWalkRoute = nil
+        state.walkProgressMeters = 0
+        state.walkStepIndex = 0
+        state.distanceToNextTurn = nil
+        tripNavigator = state
     }
 
     /// Builds the overlay for a journey using only resolved walking routes, with
     /// the focused leg highlighted and a fresh revision so the map redraws.
     private func buildDirectionsOverlay(for journey: TransitJourney) -> DirectionsOverlay {
-        overlayRevision += 1
-        return JourneyOverlayBuilder.makeOverlay(
-            for: journey,
-            walkingRoutes: resolvedWalkingRoutes,
-            store: store,
-            focusedLegID: focusedLegID,
-            revision: overlayRevision
-        )
-    }
-
-    private func isShowingOverlay(for journey: TransitJourney) -> Bool {
-        directionsOverlay?.id.hasPrefix(
-            JourneyOverlayBuilder.overlayPrefix(journeyID: journey.id)
-        ) == true
+        directions.buildDirectionsOverlay(for: journey)
     }
 
     // MARK: - Live bus arrival at a journey leg
@@ -1430,205 +1263,8 @@ final class AppModel {
         return journey.legs[..<index].reduce(0) { $0 + $1.minutes }
     }
 
-    /// The one context shared by ranking and decision logging. It only stores
-    /// coarse cells; the exact coordinate is used transiently to measure
-    /// walking access and then discarded.
-    private func journeyContext(for destination: RoutePlace, at date: Date) -> JourneyContext {
-        let origin = userCoordinate ?? JourneyPlanner.naplesCenter
-        return JourneyContext.make(
-            now: date,
-            origin: origin,
-            destination: destination.coordinate,
-            originCell: userCoordinate.map(JourneyCell.init) ?? .unknown,
-            destinationCell: JourneyCell(coordinate: destination.coordinate),
-            store: store,
-            savedPlaces: savedPlaces,
-            decisions: decisions
-        )
-    }
-
-    /// Re-prices scheduled journeys with live bus ETAs and re-ranks them.
-    /// Existing rows keep their place and identity so a 15-second poll, a
-    /// walking refinement or a training completion can never make a tapped
-    /// option jump away or vanish. Only the top suggestion may move, and only
-    /// when the caller explicitly requests it.
     func rerankTransitJourneys(moveSuggestionToTop: Bool = false) {
-        guard let destination = destinationPlace,
-              directionsMode == .transit else { return }
-
-        let adjusted = scheduledTransitJourneys.map { scheduled -> TransitJourney in
-            // Re-apply any real walking durations already resolved for this
-            // journey so a live re-rank never reverts it to planner estimates.
-            let journey = scheduled.updatingWalking(using: walkingRouteCache[scheduled.id] ?? [:])
-            // A live delay can only re-price a single-ride bus journey. On a
-            // multi-leg trip the later departures are fixed timetable times, so
-            // shifting every leg would invent buses that never run. Those
-            // journeys keep their scheduled times and still show the live ETA.
-            guard journey.rideLegs.count == 1,
-                  let ride = journey.rideLegs.first,
-                  LiveCapability.supports(ride, store: store),
-                  let scheduledDeparture = ride.departure else { return journey }
-            let walkMinutes = journey.legs.first?.minutes ?? 0
-            let walkReady = now.addingTimeInterval(TimeInterval(walkMinutes * 60))
-            let earliest = max(walkReady, scheduledDeparture.addingTimeInterval(-600))
-            guard let live = liveArrival(for: ride, notBefore: earliest) else { return journey }
-            let shift = live.expected.timeIntervalSince(scheduledDeparture)
-            guard abs(shift) > 30 else { return journey }
-            return journey.shifted(by: shift)
-        }
-
-        let context = journeyContext(for: destination, at: now)
-        let ranked = TransitJourneyPlanner.rank(
-            adjusted,
-            store: store,
-            context: context,
-            decisions: decisions,
-            scorer: scorer
-        )
-        applyRerankedOptions(ranked, moveSuggestionToTop: moveSuggestionToTop)
-    }
-
-    /// Installs a new ranking without dropping options. By default existing
-    /// rows keep their order (and the chosen row stays exactly where it was);
-    /// the selected copy is refreshed by journey id.
-    private func applyRerankedOptions(_ ranked: [TransitJourney], moveSuggestionToTop: Bool) {
-        let merged = RouteOptionOrder.merge(
-            previous: transitJourneys,
-            reranked: ranked,
-            moveSuggestionToTop: moveSuggestionToTop
-        )
-        transitJourneys = merged
-        if let selected = selectedJourney,
-           let updated = merged.first(where: { $0.id == selected.id }) {
-            selectedJourney = updated
-        }
-    }
-
-    /// Resolves real MapKit geometry for every access, transfer and egress
-    /// walk leg of a journey. Called for the default option after planning and
-    /// for every option the rider previews or that re-ranking selects.
-    private func refineWalkingRoutes(for journey: TransitJourney) {
-        let walkLegs = journey.legs.filter { legNeedsWalkingRoute($0) }
-        let token = UUID()
-        walkingRefinementToken = token
-
-        guard !walkLegs.isEmpty else {
-            isLoadingWalkingRoutes = false
-            unavailableWalkingLegIDs = []
-            let cached = walkingRouteCache[journey.id] ?? [:]
-            resolvedWalkingRoutes = cached
-            if isShowingOverlay(for: journey) {
-                directionsOverlay = buildDirectionsOverlay(for: journey)
-            }
-            return
-        }
-
-        let cached = walkingRouteCache[journey.id] ?? [:]
-        isLoadingWalkingRoutes = true
-        resolvedWalkingRoutes = [:]
-
-        if walkLegs.allSatisfy({ cached[$0.id] != nil }) {
-            completeWalkingRefinement(for: journey, routes: cached, token: token)
-            return
-        }
-
-        Task { [weak self] in
-            let routes = await Self.resolveWalkingRoutes(for: walkLegs, cached: cached)
-            self?.completeWalkingRefinement(for: journey, routes: routes, token: token)
-        }
-    }
-
-    private nonisolated static func resolveWalkingRoutes(
-        for walkLegs: [TransitJourneyLeg],
-        cached: [String: WalkingRoute]
-    ) async -> [String: WalkingRoute] {
-        await withTaskGroup(
-            of: (String, WalkingRoute).self,
-            returning: [String: WalkingRoute].self
-        ) { group in
-            for leg in walkLegs {
-                guard let start = leg.coordinates.first,
-                      let end = leg.coordinates.last else { continue }
-                if let route = cached[leg.id] {
-                    group.addTask { (leg.id, route) }
-                } else {
-                    group.addTask {
-                        let route = await WalkingRouter.shared.route(from: start, to: end)
-                        return (leg.id, route)
-                    }
-                }
-            }
-            var results: [String: WalkingRoute] = [:]
-            for await (id, route) in group {
-                results[id] = route
-            }
-            return results
-        }
-    }
-
-    private func completeWalkingRefinement(
-        for journey: TransitJourney,
-        routes: [String: WalkingRoute],
-        token: UUID
-    ) {
-        guard walkingRefinementToken == token,
-              let current = selectedJourney,
-              current.id == journey.id else { return }
-
-        walkingRouteCache[journey.id] = routes
-        resolvedWalkingRoutes = routes
-        unavailableWalkingLegIDs = Set(
-            journey.legs
-                .filter { legNeedsWalkingRoute($0) && !(routes[$0.id]?.isDrawable ?? false) }
-                .map(\.id)
-        )
-        isLoadingWalkingRoutes = false
-
-        // Real walk durations can change the totals and the ranking. Every
-        // presentation (list, detail, Live Activity) reads this refined copy.
-        let refined = current.updatingWalking(using: routes)
-        selectedJourney = refined
-        if let index = transitJourneys.firstIndex(where: { $0.id == refined.id }) {
-            transitJourneys[index] = refined
-        }
-        if let index = scheduledTransitJourneys.firstIndex(where: { $0.id == refined.id }) {
-            // Keep the unshifted timetable base as the source of truth for
-            // later live re-pricing; only its walking durations change here.
-            let base = scheduledTransitJourneys[index]
-            scheduledTransitJourneys[index] = base.updatingWalking(using: routes)
-        }
-        if isShowingOverlay(for: refined) {
-            directionsOverlay = buildDirectionsOverlay(for: refined)
-        }
-        rerankAfterWalkingRefinement()
-    }
-
-    /// Re-scores the visible offers after MapKit walking times replace the
-    /// 80 m/min estimates. Live re-pricing rebuilds from the scheduled base
-    /// later, so this only changes the current list.
-    private func rerankAfterWalkingRefinement() {
-        guard directionsMode == .transit,
-              let destination = destinationPlace,
-              !transitJourneys.isEmpty else { return }
-        let now = Date()
-        let ranked = TransitJourneyPlanner.rank(
-            transitJourneys,
-            store: store,
-            context: journeyContext(for: destination, at: now),
-            decisions: decisions,
-            scorer: scorer
-        )
-        // Walking refinements update prices in place; the chosen row keeps
-        // its position and stays highlighted while its itinerary changes.
-        applyRerankedOptions(ranked, moveSuggestionToTop: false)
-    }
-
-    private func overlayStyle(for mode: TravelMode) -> OverlayStyle {
-        switch mode {
-        case .car: return .car
-        case .cycling: return .cycling
-        case .walking, .transit: return .walking(approximate: false)
-        }
+        directions.rerankTransitJourneys(moveSuggestionToTop: moveSuggestionToTop)
     }
 
     func applySelection(
@@ -1637,43 +1273,16 @@ final class AppModel {
         stopIndex: Int,
         destinationStopIndex: Int? = nil
     ) {
-        searchedPlace = nil
-        destinationPlace = nil
-        searchModel.close()
-        isShowingDirections = false
-        transitJourneys = []
-        scheduledTransitJourneys = []
-        routePlans = []
-        selectedJourney = nil
-        selectedRoutePlan = nil
-        focusedLegID = nil
-        directionsOverlay = nil
-        directionsError = nil
-        journeyRouteIndex = nil
-        cancelWalkingRefinement(clearCache: true)
-
-        selectedRouteIndex = routeIndex
-        selectedDirectionID = directionID
-        selectedStopIndex = stopIndex
-        trackedDestinationIndex = destinationStopIndex
-        resetRideState()
-        isShowingPicker = false
-        realtime.resetAttempt()
-        refresh()
+        directions.applySelection(
+            routeIndex: routeIndex,
+            directionID: directionID,
+            stopIndex: stopIndex,
+            destinationStopIndex: destinationStopIndex
+        )
     }
 
     func clearSelection() {
-        selectedRouteIndex = nil
-        selectedDirectionID = nil
-        selectedStopIndex = nil
-        trackedDestinationIndex = nil
-        focusedLegID = nil
-        realtime.reset()
-        feedStatus = .none
-        cancelWalkingRefinement(clearCache: true)
-        resetRideState()
-        isShowingPicker = false
-        refresh()
+        directions.clearSelection()
     }
 
     func openPicker() {
@@ -1683,84 +1292,11 @@ final class AppModel {
     // MARK: - Destination offers
 
     func rankedOffers(to destinationStopIndex: Int) -> [JourneyOffer] {
-        var offers = JourneyPlanner.directOffers(
-            store: store,
-            from: userCoordinate,
-            to: destinationStopIndex,
-            now: now
-        )
-
-        guard !offers.isEmpty else { return [] }
-
-        let calendar = TransitClock.calendar
-        let hour = calendar.component(.hour, from: now)
-        let weekday = calendar.component(.weekday, from: now)
-        let weekend = weekday == 1 || weekday == 7
-        let destination = store.stop(at: destinationStopIndex)
-
-        for index in offers.indices {
-            let offer = offers[index]
-            let route = store.route(at: offer.routeIndex)
-            let routeID = route?.id ?? ""
-            let features = PreferenceFeatures(
-                hour: hour,
-                isWeekend: weekend,
-                modeAffinity: history.modeAffinity(mode: route?.mode.rawValue ?? "", hour: hour, weekend: weekend),
-                routeAffinity: history.routeAffinity(routeID: routeID, hour: hour, weekend: weekend),
-                stopAffinity: history.stopAffinity(stopID: destination?.id ?? "", hour: hour, weekend: weekend),
-                familiarity: history.familiarity,
-                waitMinutes: max(0, offer.departure.timeIntervalSince(now) / 60),
-                rideMinutes: Double(offer.rideMinutes),
-                walkMinutes: Double(offer.walkMinutes),
-                transfers: 0,
-                recency: history.recency(routeID: routeID)
-            )
-            offers[index].score = scorer.score(features)
-        }
-
-        return offers.sorted {
-            if abs($0.score - $1.score) > 0.0001 {
-                return $0.score > $1.score
-            }
-            if $0.departure != $1.departure {
-                return $0.departure < $1.departure
-            }
-            return $0.rideMinutes < $1.rideMinutes
-        }
+        directions.rankedOffers(to: destinationStopIndex)
     }
 
     func use(offer: JourneyOffer) {
-        recordTrip(
-            routeIndex: offer.routeIndex,
-            direction: offer.direction,
-            boardingStopIndex: offer.boardingStopIndex,
-            destinationStopIndex: offer.destinationStopIndex
-        )
-        applySelection(
-            routeIndex: offer.routeIndex,
-            directionID: offer.directionID,
-            stopIndex: offer.boardingStopIndex,
-            destinationStopIndex: offer.destinationStopIndex
-        )
-    }
-
-    private func recordTrip(
-        routeIndex: Int,
-        direction: Int,
-        boardingStopIndex: Int,
-        destinationStopIndex: Int
-    ) {
-        guard let route = store.route(at: routeIndex),
-              let boarding = store.stop(at: boardingStopIndex),
-              let destination = store.stop(at: destinationStopIndex) else { return }
-        history.record(TravelEvent(
-            date: Date(),
-            routeID: route.id,
-            direction: direction,
-            boardingStopID: boarding.id,
-            destinationStopID: destination.id,
-            mode: route.mode.rawValue
-        ))
+        directions.use(offer: offer)
     }
 
     // MARK: - Waiting / riding
@@ -1918,7 +1454,7 @@ final class AppModel {
                 guard let self else { return 0 }
                 return self.realtime.rerankSignature(
                     for: snapshot,
-                    scheduledJourneys: self.scheduledTransitJourneys,
+                    scheduledJourneys: self.directions.scheduledTransitJourneys,
                     store: self.store,
                     now: self.now
                 ) { [self] leg, notBefore, walkMinutes in
@@ -1977,10 +1513,6 @@ final class AppModel {
         }
     }
 
-    deinit {
-        directionsTask?.cancel()
-    }
-
     // MARK: - SwiftUI preview
 
     /// Builds a fully populated model without location permissions, timers or
@@ -2004,7 +1536,7 @@ final class AppModel {
 
         selectedRouteIndex = routeIndex
         selectedDirectionID = direction.id
-        journeyRouteIndex = routeIndex
+        self.directions.journeyRouteIndex = routeIndex
 
         let stopIndices = direction.stopIndices
         let originIndex = stopIndices[stopIndices.count / 5]
@@ -2177,7 +1709,7 @@ final class AppModel {
             }
         }
 
-        pendingDemoJourneyRoute = environment["DEMO_DIRECTIONS_ROUTE"]
+        directions.pendingDemoJourneyRoute = environment["DEMO_DIRECTIONS_ROUTE"]
 
         if let destinationName = environment["DEMO_DIRECTIONS"],
            let destinationIndex = store.stops.indices.first(where: {
