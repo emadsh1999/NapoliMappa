@@ -4,7 +4,7 @@ import Foundation
 
 /// Guards the shipped App Store privacy manifest: the app writes its own
 /// UserDefaults (including App Group defaults) and declares no tracking or
-/// collected data. `docs/PRIVACY.md` and `PrivacyView` describe the same flow.
+/// collected data. `docs/PRIVACY.md` describes the same flow.
 @Suite("Privacy manifest")
 struct PrivacyManifestTests {
     private func manifest() throws -> [String: Any] {
@@ -27,14 +27,14 @@ struct PrivacyManifestTests {
         #expect(collected.isEmpty)
     }
 
-    @Test("App manifest declares UserDefaults required reason CA92.1")
-    func declaresUserDefaultsReason() throws {
+    @Test("App manifest declares UserDefaults required reasons CA92.1 and 1C8F.1")
+    func declaresUserDefaultsReasons() throws {
         let manifest = try manifest()
         let accessed = try #require(manifest["NSPrivacyAccessedAPITypes"] as? [[String: Any]])
         let userDefaults = try #require(
             accessed.first { $0["NSPrivacyAccessedAPIType"] as? String == "NSPrivacyAccessedAPICategoryUserDefaults" }
         )
         let reasons = try #require(userDefaults["NSPrivacyAccessedAPITypeReasons"] as? [String])
-        #expect(reasons == ["CA92.1"])
+        #expect(Set(reasons) == ["CA92.1", "1C8F.1"])
     }
 }
