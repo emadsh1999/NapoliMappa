@@ -304,6 +304,9 @@
         }
       }
     },
+    "%lld stops to go" : {
+
+    },
     "%lld trips" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -568,6 +571,9 @@
         }
       }
     },
+    "Board here" : {
+
+    },
     "Board line %@ at %@, %@ (%lld min)" : {
       "localizations" : {
         "it" : {
@@ -587,6 +593,9 @@
           }
         }
       }
+    },
+    "Bus approaching" : {
+
     },
     "Bus passed" : {
       "localizations" : {
@@ -729,6 +738,9 @@
           }
         }
       }
+    },
+    "Close stop timing card" : {
+
     },
     "Continue %@" : {
       "localizations" : {
@@ -1356,6 +1368,9 @@
         }
       }
     },
+    "Live" : {
+
+    },
     "LIVE" : {
       "localizations" : {
         "it" : {
@@ -1676,6 +1691,9 @@
         }
       }
     },
+    "No service left today" : {
+
+    },
     "No trip running" : {
       "localizations" : {
         "it" : {
@@ -1695,6 +1713,9 @@
           }
         }
       }
+    },
+    "No upcoming departures" : {
+
     },
     "Nothing sensible runs in the next hour. Try a car, a walk or a bike." : {
       "localizations" : {
@@ -2222,6 +2243,9 @@
         }
       }
     },
+    "Scheduled" : {
+
+    },
     "SCHEDULED" : {
       "localizations" : {
         "it" : {
@@ -2343,6 +2367,9 @@
           }
         }
       }
+    },
+    "Set as destination" : {
+
     },
     "Settings" : {
       "localizations" : {
@@ -2863,16 +2890,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Usa la prossima partenza"
-          }
-        }
-      }
-    },
-    "Your widgets will show saved places, departures and trips from here." : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Da qui i widget mostreranno luoghi salvati, partenze e viaggi."
           }
         }
       }
