@@ -91,6 +91,7 @@ struct MapScreen: View {
                         header
                         freshnessBanner
                         locationBanner
+                        outsideServiceAreaBanner
                     }
                 }
                 .padding(.horizontal, 16)
@@ -173,6 +174,33 @@ struct MapScreen: View {
             .accessibilityIdentifier("banner-searching-location")
         } else {
             locationStateBanner
+        }
+    }
+
+    /// Dismissible status line shown when the last accepted fix is valid but
+    /// outside the Naples service area: the map keeps the Naples camera,
+    /// search/routes/lines keep working.
+    @ViewBuilder
+    private var outsideServiceAreaBanner: some View {
+        if let message = model.outsideServiceAreaMessage {
+            HStack(spacing: 8) {
+                Image(systemName: "location.circle")
+                    .foregroundStyle(.orange)
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                Button("Dismiss") {
+                    model.dismissOutsideServiceArea()
+                }
+                .font(.caption.weight(.semibold))
+                .frame(minWidth: 44, minHeight: 44)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+            .glassBackground(Capsule())
+            .glassSurfaceID("banner-outside-service-area", in: glassNamespace)
+            .accessibilityIdentifier("banner-outside-service-area")
         }
     }
 

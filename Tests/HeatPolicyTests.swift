@@ -76,6 +76,9 @@ struct HeatPolicyTests {
         #expect((15...25).contains(LocationPolicy.trackingDistanceFilter))
         #expect(LocationPolicy.activityType == .otherNavigation)
         #expect(LocationPolicy.maxFixAge <= 90)
+        // Indoor/cell fixes of 100–300 m are accepted so the avatar still
+        // appears; only wildly inaccurate fixes are rejected.
+        #expect(LocationPolicy.maxAcceptedAccuracy == 500)
         // Foreground route/directions tracking never keeps background GPS on.
         #expect(LocationPolicy.foregroundAllowsBackgroundUpdates == false)
         #expect(LocationPolicy.idleAllowsBackgroundUpdates == false)
@@ -217,6 +220,62 @@ struct HeatPolicyTests {
         let count = await counter.value
         #expect(first.id == second.id)
         #expect(count == 1, "second call must hit the cache instead of MKDirections")
+    }
+
+    @Test("Location policy accepts tight indoor fixes and rejects very wide or Null Island fixes")
+    func locationAcceptanceAccuracy() throws {
+        let naples = CLLocation(
+            coordinate: CLLocationCoordinate2D(latitude: 40.8442, longitude: 14.2585),
+            altitude: 0, horizontalAccuracy: 20, verticalAccuracy: 5, timestamp: Date()
+        )
+        #expect(LocationPolicy.accepts(naples), "20 m Naples fix accepted")
+
+        let indoor = CLLocation(
+            coordinate: CLLocationCoordinate2D(latitude: 40.8442, longitude: 14.2585),
+            altitude: 0, horizontalAccuracy: 250, verticalAccuracy: 5, timestamp: Date()
+        )
+        #expect(LocationPolicy.accepts(indoor), "250 m indoor fix accepted")
+
+        let wide = CLLocation(
+            coordinate: CLLocationCoordinate2D(latitude: 40.8442, longitude: 14.2585),
+            altitude: 0, horizontalAccuracy: 600, verticalAccuracy: 5, timestamp: Date()
+        )
+        #expect(!LocationPolicy.accepts(wide), "600 m cell fix rejected")
+
+        let nullIsland = CLLocation(
+            coordinate: CLLocationCoordinate2D(latitude: 0, longitude: 0),
+            altitude: 0, horizontalAccuracy: 20, verticalAccuracy: 5, timestamp: Date()
+        )
+        #expect(!LocationPolicy.accepts(nullIsland), "Null Island rejected")
+
+        let rome = CLLocation(
+            coordinate: CLLocationCoordinate2D(latitude: 41.9028, longitude: 12.4964),
+            altitude: 0, horizontalAccuracy: 20, verticalAccuracy: 5, timestamp: Date()
+        )
+        #expect(LocationPolicy.accepts(rome), "valid Rome fix accepted into state even though out of area")
+        #expect(!LocationValidation.isWithinServiceArea(rome.coordinate), "Rome is outside the Naples service area")
+        #expect(LocationValidation.isWithinServiceArea(naples.coordinate), "Naples is inside the Naples service area")
+    }
+
+    @Test("Out-of-area fix keeps the Naples camera and reports outside the area")
+    @MainActor
+    func outOfAreaShowsStatus() throws {
+        let model = AppModel(preview: true) // Naples fix
+        #expect(model.outsideServiceAreaMessage == nil, "Naples fix shows no banner")
+
+        let rome = CLLocationCoordinate2D(latitude: 41.9028, longitude: 12.4964)
+        model.userCoordinate = rome
+        #expect(model.displayedUserCoordinate?.latitude == rome.latitude, "avatar still shows out-of-area fix")
+        #expect(model.outsideServiceAreaMessage != nil, "out-of-area fix shows the banner")
+        #expect(model.outsideServiceAreaMessage == String(localized: "You are outside the Naples area"))
+
+        model.dismissOutsideServiceArea()
+        #expect(model.outsideServiceAreaMessage == nil, "dismissed banner stays hidden")
+
+        // A fresh in-area fix clears the dismissal and no banner is shown anyway.
+        let naples = CLLocationCoordinate2D(latitude: 40.8442, longitude: 14.2585)
+        model.userCoordinate = naples
+        #expect(model.outsideServiceAreaMessage == nil, "back in Naples, no banner")
     }
 }
 

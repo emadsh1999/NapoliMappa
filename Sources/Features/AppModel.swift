@@ -112,6 +112,23 @@ final class AppModel {
         )
     }
 
+    /// When the last accepted fix is valid but outside the Naples service
+    /// area, the map keeps the Naples camera and shows this dismissible
+    /// status line; search, routes and lines keep working.
+    var outsideServiceAreaMessage: String? {
+        guard !dismissedOutsideServiceArea,
+              let coordinate = displayedUserCoordinate,
+              LocationValidation.isValidCoordinate(coordinate),
+              !LocationValidation.isWithinServiceArea(coordinate) else { return nil }
+        return String(localized: "You are outside the Naples area")
+    }
+
+    /// Hides the "outside the Naples area" banner until the next location
+    /// update.
+    func dismissOutsideServiceArea() {
+        dismissedOutsideServiceArea = true
+    }
+
     var selectedRouteIndex: Int?
     var selectedDirectionID: String?
     var selectedStopIndex: Int?
@@ -271,6 +288,10 @@ final class AppModel {
     @ObservationIgnored private var demoBaseDate: Date?
     @ObservationIgnored private var demoBaseWall: Date?
     @ObservationIgnored private var didAutoBoard = false
+    /// Set when the rider dismisses the "outside the Naples area" banner;
+    /// cleared on the next location update so a fresh out-of-area fix can
+    /// re-show it.
+    @ObservationIgnored private var dismissedOutsideServiceArea = false
 
     init(
         preview: Bool = false,
@@ -572,6 +593,7 @@ final class AppModel {
     /// after a meaningful move) while the app is in the foreground.
     private func locationDidChange(_ location: CLLocation) {
         guard locationTracking.isSceneActive else { return }
+        dismissedOutsideServiceArea = false
         if isRiding {
             refresh()
             return

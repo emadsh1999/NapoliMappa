@@ -11,14 +11,16 @@ enum UserLocationPresentation {
 
     /// Shows the latest fix, or keeps the last known position while Core
     /// Location is briefly without a fix. Bogus coordinates (NaN, out of
-    /// range, Null Island or far outside Naples) are ignored so the map never
-    /// centers on the open ocean.
+    /// range, Null Island) are ignored so the avatar is never placed on the
+    /// open ocean. A valid fix outside the Naples service area is still
+    /// shown (the avatar marks where the rider is); only map centring is
+    /// gated on the service area.
     static func displayedCoordinate(
         fix: CLLocationCoordinate2D?,
         lastKnown: CLLocationCoordinate2D?
     ) -> CLLocationCoordinate2D? {
-        if let fix, LocationValidation.isUsableCoordinate(fix) { return fix }
-        if let lastKnown, LocationValidation.isUsableCoordinate(lastKnown) { return lastKnown }
+        if let fix, LocationValidation.isValidCoordinate(fix) { return fix }
+        if let lastKnown, LocationValidation.isValidCoordinate(lastKnown) { return lastKnown }
         return nil
     }
 
@@ -28,8 +30,8 @@ enum UserLocationPresentation {
         fix: CLLocationCoordinate2D?,
         lastKnown: CLLocationCoordinate2D?
     ) -> Bool {
-        let usableFix = fix.flatMap { LocationValidation.isUsableCoordinate($0) ? $0 : nil }
-        let usableLastKnown = lastKnown.flatMap { LocationValidation.isUsableCoordinate($0) ? $0 : nil }
+        let usableFix = fix.flatMap { LocationValidation.isValidCoordinate($0) ? $0 : nil }
+        let usableLastKnown = lastKnown.flatMap { LocationValidation.isValidCoordinate($0) ? $0 : nil }
         return usableFix == nil && usableLastKnown != nil
     }
 

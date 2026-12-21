@@ -2117,6 +2117,16 @@
         }
       }
     },
+    "You are outside the Naples area" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sei fuori dall'area di Napoli"
+          }
+        }
+      }
+    },
     "Selected" : {
       "localizations" : {
         "it" : {

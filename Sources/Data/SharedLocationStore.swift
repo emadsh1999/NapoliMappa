@@ -8,25 +8,44 @@ enum LocationValidation {
     /// Anchor used by the bundled Naples network.
     static let serviceAreaCenter = CLLocationCoordinate2D(latitude: 40.8442, longitude: 14.2585)
     /// Generous radius covering the whole bundled network and surrounding
-    /// municipalities. A fix farther away is ignored so a bogus cell/Wi-Fi
-    /// fix can never drag the map away from Naples (or out onto the ocean).
+    /// municipalities. A fix farther away is accepted into location state but
+    /// never used to drag the map away from Naples (or out onto the ocean).
     static let maxServiceAreaDistance: CLLocationDistance = 80_000
     /// Coordinates within 1 km of Null Island (0°, 0°) are never a real fix.
     static let nullIslandRadius: CLLocationDistance = 1_000
 
-    static func isUsableCoordinate(_ coordinate: CLLocationCoordinate2D) -> Bool {
+    /// Coordinate sanity only: finite latitude/longitude, a valid
+    /// `CLLocationCoordinate2D` and not near Null Island. Does not check the
+    /// Naples service area, so fixes from outside the region (App Review,
+    /// TestFlight testers abroad) are accepted into location state but never
+    /// used to centre the map.
+    static func isValidCoordinate(_ coordinate: CLLocationCoordinate2D) -> Bool {
         guard coordinate.latitude.isFinite,
               coordinate.longitude.isFinite,
               CLLocationCoordinate2DIsValid(coordinate) else { return false }
         let location = CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
         let nullIsland = CLLocation(latitude: 0, longitude: 0)
-        guard location.distance(from: nullIsland) > nullIslandRadius else { return false }
+        return location.distance(from: nullIsland) > nullIslandRadius
+    }
+
+    /// True when a valid coordinate lies inside the Naples service area. Used
+    /// by the map to decide whether to centre on a fix and by the widget to
+    /// decide whether to persist a location.
+    static func isWithinServiceArea(_ coordinate: CLLocationCoordinate2D) -> Bool {
+        guard isValidCoordinate(coordinate) else { return false }
         let naples = CLLocation(
             latitude: serviceAreaCenter.latitude,
             longitude: serviceAreaCenter.longitude
         )
-        let distance = location.distance(from: naples)
+        let distance = CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
+            .distance(from: naples)
         return distance.isFinite && distance <= maxServiceAreaDistance
+    }
+
+    /// True for a valid coordinate inside the Naples service area. The widget
+    /// only ever stores in-area locations, since its map covers Naples.
+    static func isUsableCoordinate(_ coordinate: CLLocationCoordinate2D) -> Bool {
+        isWithinServiceArea(coordinate)
     }
 }
 

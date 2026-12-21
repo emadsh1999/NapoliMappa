@@ -283,7 +283,7 @@ struct TransitMapView: UIViewRepresentable {
                 lastFollowCoordinate = nil
                 lastFollowAt = nil
                 didCenterOnUser = true
-                if let user = model.displayedUserCoordinate {
+                if let user = userCenterCoordinate {
                     center(on: user, distance: 2_500, animated: true)
                 }
             }
@@ -304,7 +304,7 @@ struct TransitMapView: UIViewRepresentable {
             wasRiding = model.isRiding
 
             if model.isRiding {
-                if followsUserDuringTrip, let user = model.displayedUserCoordinate {
+                if followsUserDuringTrip, let user = userCenterCoordinate {
                     // The camera follows the rider (not the vehicle) while a
                     // trip is active; Recenter re-enables it after panning.
                     follow(user)
@@ -313,7 +313,7 @@ struct TransitMapView: UIViewRepresentable {
                 lastFollowCoordinate = nil
                 lastFollowAt = nil
                 if !recenterRequested,
-                   let user = model.displayedUserCoordinate,
+                   let user = userCenterCoordinate,
                    !didCenterOnUser,
                    model.selectedDirection == nil,
                    model.directionsOverlay == nil,
@@ -373,6 +373,16 @@ struct TransitMapView: UIViewRepresentable {
             )
             lastIs3D = is3D
             lastStyle = style
+        }
+
+        /// The user coordinate to centre the camera on: `nil` when the latest
+        /// fix is valid but outside the Naples service area, so the map keeps
+        /// the Naples default camera instead of dragging to the open ocean or
+        /// an out-of-region fix.
+        private var userCenterCoordinate: CLLocationCoordinate2D? {
+            guard let coordinate = model?.displayedUserCoordinate,
+                  LocationValidation.isWithinServiceArea(coordinate) else { return nil }
+            return coordinate
         }
 
         private func center(on coordinate: CLLocationCoordinate2D, distance: CLLocationDistance, animated: Bool) {

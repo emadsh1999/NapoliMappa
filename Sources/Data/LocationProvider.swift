@@ -14,7 +14,7 @@ enum LocationPolicy {
     static let trackingDistanceFilter: CLLocationDistance = 15
     static let idleDistanceFilter: CLLocationDistance = 25
     static let activityType: CLActivityType = .otherNavigation
-    static let maxAcceptedAccuracy: CLLocationAccuracy = 100
+    static let maxAcceptedAccuracy: CLLocationAccuracy = 500
     static let maxFixAge: TimeInterval = 90
     static let idlePausesAutomatically = true
     static let foregroundPausesAutomatically = false
@@ -23,13 +23,14 @@ enum LocationPolicy {
     static let foregroundAllowsBackgroundUpdates = false
     static let trackingAllowsBackgroundUpdates = true
 
-    /// True when a Core Location fix is fresh, tight enough for the map and
-    /// lies inside the plausibility window for the bundled Naples network.
-    /// Rejects stale cached fixes, negative/wide/NaN accuracy and bogus
-    /// coordinates such as (0, 0) or fixes on the open ocean, which used to be
-    /// accepted and could auto-center the map on all-blue water.
+    /// True when a Core Location fix is fresh, tight enough for the map and a
+    /// plausible (non-Null-Island, finite-range) coordinate. Out-of-area
+    /// fixes are accepted into location state so the avatar still shows where
+    /// the rider is, but the map never centres on them (see
+    /// `LocationValidation.isWithinServiceArea`). Rejects stale cached fixes,
+    /// negative/wide/NaN accuracy and bogus coordinates such as (0, 0).
     static func accepts(_ location: CLLocation, now: Date = Date()) -> Bool {
-        guard LocationValidation.isUsableCoordinate(location.coordinate) else { return false }
+        guard LocationValidation.isValidCoordinate(location.coordinate) else { return false }
         let age = location.timestamp.timeIntervalSince(now)
         guard age.isFinite, abs(age) < maxFixAge else { return false }
         let accuracy = location.horizontalAccuracy

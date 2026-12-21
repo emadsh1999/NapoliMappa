@@ -82,8 +82,10 @@ final class LocationTrackingCoordinator {
     func setUserCoordinate(_ coordinate: CLLocationCoordinate2D?) {
         // Only plausible coordinates ever reach the map, planner or trip
         // state. Invalid direct/debug assignments clear the live fix instead
-        // of letting a bogus point drag the camera or feed MapKit.
-        if let coordinate, LocationValidation.isUsableCoordinate(coordinate) {
+        // of letting a bogus point drag the camera or feed MapKit. A valid
+        // fix outside the Naples service area is retained (the avatar still
+        // shows where the rider is) but the map never centres on it.
+        if let coordinate, LocationValidation.isValidCoordinate(coordinate) {
             userCoordinate = coordinate
             retainedUserCoordinate = coordinate
         } else {
