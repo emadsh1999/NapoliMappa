@@ -322,7 +322,6 @@ struct TransitMapView: UIViewRepresentable {
                     center(on: user, distance: 2_500, animated: true)
                 }
             }
-            publishStatus()
         }
 
         private func publishStatus() {
@@ -660,7 +659,6 @@ struct TransitMapView: UIViewRepresentable {
                 )
             }
             reconcileStopLabels(visibleStations: visibleStations, visibleBusStops: visibleBusStops, span: span)
-            publishStatus()
             // Annotations are added lazily on the first region callback, after
             // SwiftUI's initial `update(with:)`; reconcile the stop card here
             // so an automatically selected stop opens its card once its marker
@@ -1458,17 +1456,16 @@ struct TransitMapView: UIViewRepresentable {
         func mapView(_ mapView: MKMapView, regionWillChangeAnimated animated: Bool) {
             guard followsUserDuringTrip, isUserInteractingWithMap() else { return }
             followsUserDuringTrip = false
-            publishStatus()
         }
 
         func mapView(_ mapView: MKMapView, didAdd views: [MKAnnotationView]) {
-            publishStatus()
         }
 
         func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) {
-            // Panning and pinch-zoom fire this on every frame. While a diff is
-            // already queued, ignore frames instead of allocating/cancelling a
-            // work item per frame; resolution stays about 150 ms.
+            // Publish the camera status on every region change so UI tests
+            // (e.g. compass reset) see the new heading immediately. The
+            // expensive visible-region diff stays deferred and throttled.
+            publishStatus()
             guard regionUpdateWorkItem == nil else { return }
             let work = DispatchWorkItem { [weak self] in
                 guard let self else { return }
@@ -1495,7 +1492,6 @@ struct TransitMapView: UIViewRepresentable {
                     animated: false
                 )
             }
-            publishStatus()
         }
 
         func mapView(_ mapView: MKMapView, didSelect view: MKAnnotationView) {

@@ -7,6 +7,8 @@ struct MapScreen: View {
     @State private var selectedDetent: PresentationDetent = .medium
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Namespace private var glassNamespace
     #if DEBUG
     @State private var debugStatus = ""
@@ -38,6 +40,10 @@ struct MapScreen: View {
                 model.searchModel.refreshRecents()
             }
         }
+        // Track size class changes (rotation) so the map view re-renders and
+        // re-applies stop annotations after a rotate.
+        .onChange(of: horizontalSizeClass) { _, _ in }
+        .onChange(of: verticalSizeClass) { _, _ in }
     }
 
     private var compactLayout: some View {
