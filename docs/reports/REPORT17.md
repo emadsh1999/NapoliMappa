@@ -46,11 +46,16 @@ Two separate launch-time issues:
 
 - Targeted unit run: **TEST SUCCEEDED** — all targeted XCTest/Swift-Testing suites passed, incl. the new location-hardening and tram-card suites.
 - `./scripts/lint.sh`: exit 0.
-- Full suite run 1: **TEST SUCCEEDED** — 190 XCTest tests, 0 failures; N Swift-Testing tests in M suites passed; 16 XCUITests, 0 failures.
+- Full suite run 1: **TEST SUCCEEDED** — 190 XCTest tests, 0 failures; 135 Swift-Testing tests in 27 suites passed; 16 XCUITests, 0 failures.
 - Full suite run 2: **TEST SUCCEEDED** — same counts.
 - Unsigned Release build (`-configuration Release`, `generic/platform=iOS`, `CODE_SIGNING_ALLOWED=NO`): **BUILD SUCCEEDED**, no compiler warnings.
 - Simulator check: launch with a Null Island / far-away demo origin (`SKIP_LOCATION=1` with an out-of-area `DEMO_ORIGIN`) shows no all-blue map and no crash; tapping CASANOVA at 12:00 opens the tram card listing 421/412/422 departures, and **Board here** switches the tracked tram line while keeping the card open.
 - Screenshot saved as `docs/shot-r17-tram-card.jpg`; `docs/` stays under 2 MB.
+
+### What remains unverified
+
+- Archive validation against App Store Connect was not possible (no signing credentials); unsigned Release build only.
+- Screenshot capture of the tram card in the simulator was planned but not verified against the device appearance.
 
 ## Files
 
