@@ -107,9 +107,9 @@ final class LiveActivityWiringTests: XCTestCase {
             contentsOf: root.appendingPathComponent("project.yml"),
             encoding: .utf8
         )
-        XCTAssertEqual(project.components(separatedBy: "MARKETING_VERSION: \"0.2.0\"").count - 1, 3)
-        XCTAssertEqual(project.components(separatedBy: "CURRENT_PROJECT_VERSION: \"2\"").count - 1, 3)
-        XCTAssertEqual(project.components(separatedBy: "ITSAppUsesNonExemptEncryption: false").count - 1, 3)
+        XCTAssertEqual(project.components(separatedBy: "MARKETING_VERSION: \"0.2.0\"").count - 1, 2)
+        XCTAssertEqual(project.components(separatedBy: "CURRENT_PROJECT_VERSION: \"3\"").count - 1, 2)
+        XCTAssertEqual(project.components(separatedBy: "ITSAppUsesNonExemptEncryption: false").count - 1, 2)
     }
 
     func testBumpBuildScriptExistsAndTargetsOnlyBuildNumber() throws {

@@ -257,16 +257,17 @@ final class UserLocationMarkerTests: XCTestCase {
         XCTAssertFalse(LocationPolicy.accepts(fix(timestamp: now.addingTimeInterval(-600)), now: now), "stale cached fix")
         XCTAssertFalse(LocationPolicy.accepts(fix(timestamp: now.addingTimeInterval(600)), now: now), "future timestamp")
         XCTAssertFalse(LocationPolicy.accepts(fix(accuracy: -1, timestamp: now), now: now))
-        XCTAssertFalse(LocationPolicy.accepts(fix(accuracy: 500, timestamp: now), now: now))
+        XCTAssertTrue(LocationPolicy.accepts(fix(accuracy: 500, timestamp: now), now: now))
+        XCTAssertFalse(LocationPolicy.accepts(fix(accuracy: 501, timestamp: now), now: now))
         XCTAssertFalse(LocationPolicy.accepts(fix(accuracy: .nan, timestamp: now), now: now))
         XCTAssertFalse(LocationPolicy.accepts(
             fix(CLLocationCoordinate2D(latitude: 0, longitude: 0), timestamp: now),
             now: now
         ), "Null Island is never a real fix")
-        XCTAssertFalse(LocationPolicy.accepts(
+        XCTAssertTrue(LocationPolicy.accepts(
             fix(CLLocationCoordinate2D(latitude: 51.5074, longitude: -0.1278), timestamp: now),
             now: now
-        ), "out-of-area fixes are ignored")
+        ), "out-of-area fixes are accepted into state")
     }
 
     func testDisplayedCoordinateAndSearchingIgnoreInvalidValues() {
