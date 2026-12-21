@@ -3,7 +3,7 @@ import CoreLocation
 
 /// Coordinates the saved-place actions that need both the saved-places view
 /// model and the map/directions flow: pin drops, saved-place routing, deep
-/// links, the watch route fallback and demo seeding. The list itself stays in
+/// links, route fallback and demo seeding. The list itself stays in
 /// `SavedPlacesViewModel` / `SavedPlacesController`; this type owns no copy.
 @MainActor
 final class SavedPlacesCoordinator {

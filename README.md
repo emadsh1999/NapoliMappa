@@ -38,12 +38,10 @@ blue location dot, and the avatar gets tired while you wait.
   Saved places can be renamed, reordered, and removed from the Saved list or
   place card. Every delete asks for confirmation first; deleting a batch asks
   once (**Remove N places?**). They stay in App Group
-  `group.com.emad.howtogo` as JSON, so widgets read the same list, the watch
-  receives it over `WatchConnectivity`, and `howtogo://route?saved=<id>` still
-  opens directions to a saved place.
+  `group.com.emad.howtogo` as JSON, so widgets read the same list, and
+  `howtogo://route?saved=<id>` still opens directions to a saved place.
 - **Recent searches (72 hours)** — up to 30 recent destinations are kept newest
-  first on this iPhone only, outside the App Group so widgets and the watch
-  never see them. Searching an existing entry updates its date instead of
+  first on this iPhone only, outside the App Group so widgets never see them. Searching an existing entry updates its date instead of
   duplicating it; entries older than 72 hours are purged at launch, on read and
   when the app returns to the foreground. The search card shows a **Recent**
   section with relative age, swipe-to-delete and **Clear** with confirmation.
@@ -145,11 +143,6 @@ blue location dot, and the avatar gets tired while you wait.
   activity opens `howtogo://trip`. Background location is enabled only while a
   trip is followed, and foreground notifications still show a banner and play
   their sound.
-- **Apple Watch companion** — the watch shows the current leg (phase, leg
-  number/count, line, stops, countdown, scheduled/live flag) and the
-  saved-places list with a **Route here** button. A route request wakes the
-  phone's normal directions flow and the watch confirms with a haptic. The watch
-  target has no BusOne/ANM client and never fetches transit data itself.
 - **Arrival and leave-time countdown** — each offer shows how many stops away
   the live bus is and when to leave (“Leave in 9 min”). While riding, the card
   shows “Get off in N stops” with the next stop. Following a trip schedules one
@@ -191,8 +184,7 @@ blue location dot, and the avatar gets tired while you wait.
   calendar. Additional suites cover MapKit walking resolution with stubbed
   providers, the five-phase multi-leg `TripProgress` state machine (GPS jitter,
   hysteresis and late buses), journey overlays, all-mode Live Activity payloads,
-  per-leg notification plans, the watch payload and the Live Activity target
-  wiring, recent searches (72-hour boundary, dedupe, cap, persistence, Delete
+  per-leg notification plans, the Live Activity target wiring, recent searches (72-hour boundary, dedupe, cap, persistence, Delete
   a history reset), optional saved-place names / confirmed deletion, map-camera
   logic, station/stop selection, view models, Italian localisation and the six
   Round 10 coordinator characterizations. The full suite is 190 XCTest, 132
@@ -236,9 +228,7 @@ xcodegen generate
 
 Open `HowToGo.xcodeproj` and run the `HowToGo` scheme on an iOS 17+ simulator or
 device. The app needs location permission to place the avatar and compute
-nearby stops. The `HowToGoWatch` scheme runs the watch app on a paired watch
-simulator (watchOS 10+); the watch shows its empty state until the phone app
-has been opened once and has an active trip or saved places to send.
+nearby stops.
 
 ### Tests
 
@@ -330,14 +320,11 @@ xcrun simctl launch booted com.EmadShakerTamrin.HowToGo
 |---|---|---|
 | `HowToGo` | `com.EmadShakerTamrin.HowToGo` | iOS app: map, search, directions, saved places |
 | `HowToGoWidgets` | `com.EmadShakerTamrin.HowToGo.widgets` | WidgetKit extension: saved-place widgets and the trip Live Activity UI |
-| `HowToGoWatch` | `com.EmadShakerTamrin.HowToGo.watchkitapp` | watchOS companion embedded in the phone app |
-| `HowToGoTests` | `com.EmadShakerTamrin.HowToGo.tests` | XCTest bundle for the planner, data, walking, saved places, widgets, activities and watch payloads |
+| `HowToGoTests` | `com.EmadShakerTamrin.HowToGo.tests` | XCTest bundle for the planner, data, walking, saved places, widgets and activities |
 
 The app and widget share App Group `group.com.emad.howtogo` for saved places
 and the last-known location. The URL scheme is `howtogo`: `howtogo://route?saved=<id>`
-opens a saved place and `howtogo://trip` opens the current followed leg. The
-watch gets its data from the phone over `WatchConnectivity`; it has no App Group,
-GTFS bundle, BusOne client or direct network access.
+opens a saved place and `howtogo://trip` opens the current followed leg.
 
 ## Free-account limits
 
@@ -345,16 +332,14 @@ A free Apple ID personal team is enough to build and run this project on a
 simulator and usually on a device, but expect these limits:
 
 - provisioning expires after 7 days and must be refreshed;
-- App Groups, Live Activities and the watch companion capability may not be
-  available without a paid developer account. Without the App Group, saved
-  places still work inside the app, but the widget cannot read them; a Live
-  Activity request is refused when activities are not authorized; and the
-  watch target may need the companion relationship enabled manually in Signing
-  & Capabilities;
+- App Groups and Live Activities may not be available without a paid developer
+  account. Without the App Group, saved places still work inside the app, but
+  the widget cannot read them; a Live Activity request is refused when
+  activities are not authorized;
 - background location is best effort because the app asks for When-In-Use
   permission, not Always;
 - there is no APNs or backend. A Live Activity updates only while iOS lets the
-  app run, and the watch syncs only when the phone app has run at least once;
+  app run;
 - **BusOne Proxy is for personal, non-commercial use.** This project is a
   personal iOS app; BusOne Proxy is not a general public API. Commercial or
   public distribution needs a BusOne agreement, and the app must keep sending
@@ -549,7 +534,6 @@ between otherwise similar options, but changing lines is penalised.
 ## Project layout
 
 ```
-WatchApp/     watchOS SwiftUI companion (trip + saved places)
 Sources/
   App/        App entry, MapScreen, MapCardView (single search/directions
               sheet), SearchViewModel, SavedPlacesViewModel, MapControlsModel,
@@ -572,7 +556,6 @@ Sources/
               SavedPlacesView, SavedPlacesController, SavedPlaceNaming,
               PlaceSearchModel, LinePickerView, preference engine, Live Activity
               builder, trip notification planner
-  Watch/      shared watch payloads + phone WatchConnectivity bridge
 Resources/    Asset catalog, Localizable.xcstrings (EN + IT), napoli_transit.json,
               PreferenceModel.mlmodel
 Tests/        XCTest + Swift Testing suites + fixture timetable
@@ -612,7 +595,6 @@ docs/         Screenshots, ARCHITECTURE.md, PRIVACY.md, DATA-QUALITY.md;
 - [x] Planner off the main actor, with stop/trip indexes and a spatial grid
 - [x] Bundle generation/service-end metadata, freshness banner and weekly PR
 - [x] Italian public holidays mapped to the Sunday timetable profile
-- [x] Apple Watch companion with active-trip, saved places and route-here haptics
 - [x] Real MapKit walking geometry for every access, transfer and egress walk
 - [x] Current-leg `TripProgress` model with auto-advance and manual focus
 - [x] Live Activity and per-leg reminders for buses, metro, rail, tram and funicular

@@ -2,13 +2,11 @@ import SwiftUI
 import UIKit
 import CoreLocation
 
-/// The single search / destination / journey card over the map. In compact
-/// layouts it is the content of the bottom sheet; in regular or landscape
-/// layouts the same content is shown as a side sheet.
+/// The single search / destination / journey card over the map. Shown as a
+/// bottom sheet on iPhone.
 struct MapCardView: View {
     @Bindable var model: AppModel
     @Binding var selectedDetent: PresentationDetent
-    let isSideSheet: Bool
 
     @Environment(SearchViewModel.self) private var searchModel
     @Environment(SavedPlacesViewModel.self) private var savedPlacesModel
@@ -27,10 +25,9 @@ struct MapCardView: View {
     /// mid-word and longer names wrap cleanly onto a second line.
     @ScaledMetric(relativeTo: .caption2) private var chipLabelWidth: CGFloat = 76
 
-    init(model: AppModel, selectedDetent: Binding<PresentationDetent>, isSideSheet: Bool) {
+    init(model: AppModel, selectedDetent: Binding<PresentationDetent>) {
         _model = Bindable(wrappedValue: model)
         _selectedDetent = selectedDetent
-        self.isSideSheet = isSideSheet
     }
 
     private enum Mode {
@@ -86,9 +83,7 @@ struct MapCardView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background {
-            if isSideSheet {
-                Color.clear
-            } else if #available(iOS 26.0, *) {
+            if #available(iOS 26.0, *) {
                 // Let the system sheet's Liquid Glass material show through;
                 // both lists already hide their scroll content background.
                 Color.clear
@@ -228,7 +223,6 @@ struct MapCardView: View {
     }
 
     private func setDetent(_ detent: PresentationDetent) {
-        guard !isSideSheet else { return }
         if reduceMotion {
             var transaction = Transaction()
             transaction.disablesAnimations = true
@@ -774,7 +768,7 @@ struct MapCardView: View {
                                 .foregroundStyle(savedPlacesModel.isSaved(place) ? Color.accentColor : .secondary)
                                 .frame(width: GlassButtonMetrics.circleIconSize, height: GlassButtonMetrics.circleIconSize)
                         }
-                        .glassCircleButtonStyle(enabled: !isSideSheet)
+                        .glassCircleButtonStyle(enabled: true)
                         .frame(minWidth: 44, minHeight: 44)
                         .accessibilityLabel(
                             savedPlacesModel.isSaved(place)
@@ -791,7 +785,7 @@ struct MapCardView: View {
                             .foregroundStyle(.secondary)
                             .frame(width: GlassButtonMetrics.circleIconSize, height: GlassButtonMetrics.circleIconSize)
                     }
-                    .glassCircleButtonStyle(enabled: !isSideSheet)
+                    .glassCircleButtonStyle(enabled: true)
                     .frame(minWidth: 44, minHeight: 44)
                     .accessibilityLabel("Clear destination")
                 }
@@ -803,7 +797,7 @@ struct MapCardView: View {
                         .font(.subheadline.weight(.semibold))
                         .frame(maxWidth: .infinity)
                 }
-                .glassProminentButtonStyle(enabled: !isSideSheet)
+                .glassProminentButtonStyle(enabled: true)
                 .controlSize(.large)
             }
             .padding(16)
@@ -844,7 +838,7 @@ struct MapCardView: View {
                                 .foregroundStyle(savedPlacesModel.isSaved(place) ? Color.accentColor : .secondary)
                                 .frame(width: GlassButtonMetrics.circleIconSize, height: GlassButtonMetrics.circleIconSize)
                         }
-                        .glassCircleButtonStyle(enabled: !isSideSheet)
+                        .glassCircleButtonStyle(enabled: true)
                         .frame(minWidth: 44, minHeight: 44)
                         .accessibilityLabel(
                             savedPlacesModel.isSaved(place)
@@ -861,7 +855,7 @@ struct MapCardView: View {
                             .foregroundStyle(.secondary)
                             .frame(width: GlassButtonMetrics.circleIconSize, height: GlassButtonMetrics.circleIconSize)
                     }
-                    .glassCircleButtonStyle(enabled: !isSideSheet)
+                    .glassCircleButtonStyle(enabled: true)
                     .frame(minWidth: 44, minHeight: 44)
                     .accessibilityLabel("Clear destination")
                 }

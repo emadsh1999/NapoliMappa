@@ -109,7 +109,7 @@ enum TripActivityBuilder {
         }
 
         // Fallback whole-trip progress for callers that do not supply the
-        // pure navigator instruction (old tests / watch-style previews).
+        // pure navigator instruction (old tests / scheduled previews).
         let total = journey.arrival.timeIntervalSince(journey.departure)
         let fallbackProgress = total > 0
             ? min(max(now.timeIntervalSince(journey.departure) / total, 0), 1)

@@ -2,7 +2,7 @@ import Foundation
 import CoreLocation
 
 /// A place the rider chose to keep. Stored in the shared App Group so widgets
-/// and the watch can read the same list without their own copy.
+/// can read the same list without their own copy.
 struct SavedPlace: Identifiable, Codable, Equatable, Sendable {
     let id: String
     var name: String

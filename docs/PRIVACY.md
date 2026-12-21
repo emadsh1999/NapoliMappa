@@ -17,9 +17,9 @@ HowToGo works on your iPhone. There is no account, no advertising, no tracking a
 
 | Data | Where it is stored | Retention / control |
 |---|---|---|
-| Saved places | On this iPhone; shared with the HowToGo widget through App Group `group.com.emad.howtogo` and sent to a paired Apple Watch over WatchConnectivity | Deleted in Saved Places at any time |
+| Saved places | On this iPhone; shared with the HowToGo widget through App Group `group.com.emad.howtogo` | Deleted in Saved Places at any time |
 | Last known map position | App Group `group.com.emad.howtogo`, for the widget | Overwritten by newer fixes |
-| Recent searches | App's private `UserDefaults`, **not** in the App Group, so widgets and the Watch never read them | Kept **3 days (72 hours)** and at most **30 entries**; cleared with Clear recent searches in the search card |
+| Recent searches | App's private `UserDefaults`, **not** in the App Group, so widgets never read them | Kept **3 days (72 hours)** and at most **30 entries**; cleared with Clear recent searches in the search card |
 | Route-preference decision log | App's private Application Support (`HowToGo/decisions.json`), rolled to the newest 2,000 decisions | Kept on-device only; never uploaded |
 | Learned preference weights | App's private Documents (`PreferenceLearnedWeights.json`) | Kept on-device only; replaced when retrained |
 
@@ -60,7 +60,7 @@ Place search suggestions (`MKLocalSearchCompleter`), resolving a non-transit pla
 
 ### Nothing else
 
-Apart from Apple's MapKit services described above (including the widget's `MKMapSnapshotter` map-tile request), there are no other network clients in the app, widget extension or Watch app. There is no analytics, crash-reporting, ads or tracking SDK, no account system and no data broker sharing.
+Apart from Apple's MapKit services described above (including the widget's `MKMapSnapshotter` map-tile request), there are no other network clients in the app or widget extension. There is no analytics, crash-reporting, ads or tracking SDK, no account system and no data broker sharing.
 
 ## App Store Connect — App Privacy questionnaire answers
 
@@ -87,13 +87,11 @@ manifest:
 - **Collected data:** `NSPrivacyCollectedDataTypes` is empty. Nothing is sent
   to the developer or any analytics/ads SDK.
 - **Required-reason APIs:** only `NSPrivacyAccessedAPICategoryUserDefaults`
-  with reasons `CA92.1` and `1C8F.1` (the app, its widget and the watch payload
-  read and write their own preferences, including the shared App Group
-  defaults for saved places). No other required-reason API (file timestamps,
-  disk space, system boot time, active keyboard) is declared because the code
-  does not use them for those purposes.
-- The watch app target needs no manifest: it has no App Group, no
-  `UserDefaults` required-reason use and no bundled manifest is required for it.
+  with reasons `CA92.1` and `1C8F.1` (the app and its widget read and write
+  their own preferences, including the shared App Group defaults for saved
+  places). No other required-reason API (file timestamps, disk space, system
+  boot time, active keyboard) is declared because the code does not use them
+  for those purposes.
 
 `Tests/PrivacyManifestTests.swift` reads the manifest shipped in the built app
 and asserts that tracking/collection stay off and the UserDefaults reasons stay

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Shared on-disk locations for app data that widgets and the watch also read.
+/// Shared on-disk locations for app data that widgets also read.
 enum SavedPlaceStorage {
     static let appGroupID = StorageGroup.appGroupID
     static let storageKey = StorageKey.savedPlaces

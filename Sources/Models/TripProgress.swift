@@ -50,7 +50,7 @@ enum TripProgressPhase: String, Codable, Hashable, Sendable, CaseIterable {
 ///   rider “arrive” at the old scheduled time.
 ///
 /// The type lives in the model layer and touches no UI, network or ActivityKit,
-/// so AppModel, Watch and the Live Activity all share the same current leg.
+/// so AppModel and the Live Activity all share the same current leg.
 struct TripProgress: Equatable, Sendable, Codable {
     /// Enter radius for "at the boarding stop".
     static let boardingStopRadius: CLLocationDistance = 40

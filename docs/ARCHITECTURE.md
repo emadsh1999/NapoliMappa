@@ -1,9 +1,9 @@
 # HowToGo architecture
 
-HowToGo is a SwiftUI iPhone app with a watchOS companion, a WidgetKit
-extension and an ActivityKit Live Activity. The iPhone app owns the transit
-data and the live feed; the other targets render state that the phone sends or
-shares through the App Group.
+HowToGo is a SwiftUI iPhone app with a WidgetKit extension and an ActivityKit
+Live Activity. The iPhone app owns the transit data and the live feed; the
+other targets render state that the phone sends or shares through the App
+Group.
 
 ## Targets
 
@@ -11,13 +11,12 @@ shares through the App Group.
 | --- | --- | --- |
 | `HowToGo` | iOS 17+ | Map UI, transit planning, live feed, personalisation, Live Activity |
 | `HowToGoWidgets` | iOS 17+ | Saved-place map widget and the trip Live Activity presentations |
-| `HowToGoWatch` | watchOS 10+ | Trip and saved-place screens; no network or transit data |
 | `HowToGoTests` | iOS | XCTest and Swift Testing unit tests |
 | `HowToGoUITests` | iOS | Launch-level UI tests: single search card, save with Skip, delete confirmation, map/saved-list interactions |
 
 The Xcode project is generated from `project.yml` by XcodeGen. New Swift files
 are picked up from the source directories, with a few model/storage files
-shared explicitly with the widget and watch targets. The deployment target is
+shared explicitly with the widget target. The deployment target is
 iOS 17; anything newer (Liquid Glass on iOS 26) is `#available`-wrapped with a
 tested fallback.
 
@@ -47,14 +46,14 @@ AppModel (@MainActor @Observable, orchestrator, 1,757 lines)
         ├── TransitStore ───────────────── bundled GTFS JSON (immutable)
         ├── RoutePlanner / RaptorPlanner / SensibleRoutePolicy (pure)
         ├── WalkingRouter ──────────────── MKDirections
-        └── TripLiveActivityController / PhoneWatchSession
+        └── TripLiveActivityController
 ```
 
 Lower layers never import SwiftUI or reach back into `AppModel` as a stored
 reference. The six coordinators are `@MainActor` and receive explicit inputs
 and closures wired once in `AppModel.init`; they hold no strong cycle back to
 the model. `AppModel` keeps the public property and method names and forwards
-to them, so views, widgets, Watch payloads and tests observe the same API.
+to them, so views, widgets and tests observe the same API.
 The planner types are pure functions over an immutable `TransitStore`, which
 is what makes them safe to run concurrently and easy to test with a fixture
 timetable.
@@ -68,7 +67,7 @@ previews) and puts all three into the SwiftUI environment. `MapCardView`,
 `savedPlaces` views and `MapHeaderControls` read them from the environment
 rather than receiving bindings through `AppModel`. `AppModel` keeps references
 to the same objects for orchestration: deep links, planner reads of the saved
-list, watch/widget sync callbacks and debug launch flags.
+list, widget sync callbacks and debug launch flags.
 
 `AppModel` is `@MainActor` and uses the Observation framework. Stored
 properties that the UI reads are observable. Caches, task handles, timers and
@@ -80,15 +79,14 @@ invalidate every view. `PersonalisationService` is also `@Observable`; its
 Round 10 split the remaining orchestration into six focused coordinators. The
 search, recent-search, saved-place and map-control state had already moved out
 in Round 6. `AppModel` is now 1,757 lines and keeps cross-coordinator wiring,
-scene/lifecycle forwarding, notifications, watch sync and the public API the
-views use.
+scene/lifecycle forwarding, notifications and the public API the views use.
 
 ### Coordinators
 
 | Type | Owns | Notes |
 | --- | --- | --- |
 | `WidgetPublishingCoordinator` | Shared widget payload build, duplicate suppression and `WidgetCenter` reloads | Injected save/reload closures; no model reference |
-| `SavedPlacesCoordinator` | Pin-drop reverse geocoding, saved-place routing, `howtogo://` deep links, watch route fallback, demo seeding | Wraps the existing `SavedPlacesViewModel`/`SavedPlacesController`; owns no saved-place state |
+| `SavedPlacesCoordinator` | Pin-drop reverse geocoding, saved-place routing, `howtogo://` deep links, demo seeding | Wraps the existing `SavedPlacesViewModel`/`SavedPlacesController`; owns no saved-place state |
 | `LocationTrackingCoordinator` | `LocationProvider` lifecycle, idle/foreground/trip tracking policy, fix timeout, shared-location and widget triggers, observable location state | Depends on the `LocationProviding` protocol so tests can inject a fake |
 | `RealtimeCoordinator` | 15-second ANM poll lifecycle, vehicle rebuild, live vehicle append, next-arrival resolution, ANM shape matching, rerank signature, refresh-loop timer | Observable `vehicles`, `feedStatus`, `nextArrivalDate`; snapshot stays unobserved |
 | `TripCoordinator` | Trip start/end, waiting, ride tracking, next departure, Live Activity payload/update/end, reminders, focus-vehicle sync, navigation progress, off-route scheduling | Depends on `TripLiveActivitySink` and an optional walking-route closure; explicit model callbacks |
@@ -99,7 +97,7 @@ views use.
 | Type | Owns | Persistence / side effects |
 | --- | --- | --- |
 | `SearchViewModel` | Search-card visibility, query, in-flight resolution guard, suggestions via `PlaceSearchModel`, recent-search list operations | Delegates to `RecentSearchesStore`; never navigates |
-| `SavedPlacesViewModel` | Saved list, saved-places sheet visibility, pending optional name, pending delete confirmation, rename/move helpers, bookmark decision | Wraps `SavedPlacesController`; `onPlacesChanged` tells `AppModel` to refresh widgets and publish to the watch |
+| `SavedPlacesViewModel` | Saved list, saved-places sheet visibility, pending optional name, pending delete confirmation, rename/move helpers, bookmark decision | Wraps `SavedPlacesController`; `onPlacesChanged` tells `AppModel` to refresh widgets |
 | `MapControlsModel` | `is3D` and `MapLayerOption` style, localised toggle labels | App-container `UserDefaults` keys `StorageKey.mapIs3D` / `StorageKey.mapStyle` |
 
 The view models are `@MainActor @Observable`, contain no `@unchecked Sendable`
@@ -136,9 +134,9 @@ types and depend on injected defaults/clock so tests run deterministically.
   vehicles. Leg changes update focus and may ask `DirectionsCoordinator` for a
   walking reroute; ending the trip stops background tracking and clears the
   Live Activity.
-- **Widget/Watch**: `WidgetPublishingCoordinator` builds and saves the shared
+- **Widget**: `WidgetPublishingCoordinator` builds and saves the shared
   payload only when visible content changes (or on launch/reset/significant
-  move); `PhoneWatchSession` publishes saved places and trip snapshots.
+  move).
 
 ## Search card, saved places and recents
 
@@ -159,8 +157,8 @@ behaviour.
   "Saved place", and the suggested chips are localised. `SavedPlaceRemoval`
   builds the confirmation title for one place ("Remove X from saved places?")
   or a batch ("Remove N places?"); nothing is deleted until the pending removal
-  is confirmed. The App Group JSON format is unchanged, so widgets, the watch
-  sync and `howtogo://route?saved=<id>` keep working.
+is confirmed. The App Group JSON format is unchanged, so widgets and
+`howtogo://route?saved=<id>` keep working.
 - **Recent searches** — `RecentSearch` + `RecentSearchesStore` live in the
   app's own `UserDefaults` (not the App Group), capped at 30 newest entries.
   Repeated searches of the same stop/coordinate update the date and move the
@@ -295,18 +293,18 @@ and records the upgrade in the report.
 | Learned weights | Documents | JSON file |
 | Personalisation reset marker | `UserDefaults` | Date |
 
-The App Group is used only for data the widget or watch must read. Recent
+The App Group is used only for data the widget must read. Recent
 searches, the decision log and the learned model stay in the app container
 because no other target needs them. `StorageKey` and `StorageGroup` centralise
 the strings.
 
 `Resources/PrivacyInfo.xcprivacy` ships in the app bundle and in the widget
-extension (the watch target needs none). It declares no tracking and no
-collected data, and lists only the `UserDefaults` required-reason API with
-`CA92.1` and `1C8F.1`. `PrivacyManifestTests` checks the bundled plist against these
-invariants; `docs/PRIVACY.md` records the same statement for App Store Connect.
+extension. It declares no tracking and no collected data, and lists only the
+`UserDefaults` required-reason API with `CA92.1` and `1C8F.1`. `PrivacyManifestTests`
+checks the bundled plist against these invariants; `docs/PRIVACY.md` records
+the same statement for App Store Connect.
 
-## Live Activity, widgets and watch
+## Live Activity and widgets
 
 `TripActivityBuilder` turns the current `TripProgress` into a
 `TripActivityAttributes.ContentState`. `TripLiveActivityController` wraps
@@ -317,12 +315,7 @@ The widget `TimelineProvider` reads the shared location and saved places,
 renders a MapKit snapshot and asks WidgetKit to refresh every 20 minutes. It
 does not call the live bus feed. The widget opts out of iOS 17's default content
 margins so the snapshot fills the family, and uses
-`containerBackground(for: .widget)`. Both watch screens use
-`containerBackground(for: .navigation)` (watchOS 10).
-
-`PhoneWatchSession` and `WatchSessionModel` exchange Codable payloads through
-`WCSession`. The watch never loads GTFS or the realtime feed; it sends a route
-request and renders the trip snapshot the phone publishes.
+`containerBackground(for: .widget)`.
 
 ## Localisation
 
@@ -344,16 +337,13 @@ Sources/
   Map/        MKMapView wrapper, annotations, station layout/stop plan,
               MapCameraHelper, route overlays and cased polyline renderer
   Models/     Transit models, directions models, saved places/recent searches,
-              TripProgress/TripNavigator, Live Activity attributes, widget and
-              watch payloads
+              TripProgress/TripNavigator, Live Activity attributes
   Data/       TransitStore, GTFS freshness, realtime client, saved-places and
               recent-search stores, location provider, shared App Group storage
   Features/   AppModel and the six coordinators, personalisation, planners and
               policies, walking router, journey overlay builder, SwiftUI
               directions/offers/saved views, Live Activity, notifications and
               widget publishing helpers
-  Watch/      Shared watch payloads + PhoneWatchSession bridge
-WatchApp/     watchOS companion app
 WidgetExtension/  Saved-place widget + trip Live Activity presentations
 Tests/        XCTest + Swift Testing suites, including characterizations and
               the Round 8 transit data-quality regressions
@@ -371,7 +361,7 @@ UITests/      Launch-level UI tests
   `DecisionLog` and `OnDevicePreferenceLearner` (both protect mutable state
   with `NSLock`). No coordinator or view model uses it. `nonisolated(unsafe)`
   is used only where an Apple completion handler is `@Sendable` but the
-  framework guarantees main-thread delivery (`PhoneWatchSession`).
+  framework guarantees main-thread delivery.
 - Logging goes through `AppLog` (`Logger` + `OSSignposter`, privacy markers on
   names, stops and coordinates); `AppLog.map` and `mapSignposter` cover
   stop-plan and annotation work.
@@ -379,11 +369,11 @@ UITests/      Launch-level UI tests
 ## Testing and CI
 
 - 190 XCTest cases cover the timetable, planners, policy, walking routes,
-  personalisation, Live Activity wiring, watch payloads, optional saved-place
-  names, confirmed deletion, recent searches (72-hour boundary, dedupe, cap,
-  persistence, history reset), transit data quality and the six Round 10
-  coordinator characterization suites (widgets, saved places, location,
-  realtime, trip lifecycle/navigation, directions planning/offers).
+  personalisation, Live Activity wiring, optional saved-place names, confirmed
+  deletion, recent searches (72-hour boundary, dedupe, cap, persistence,
+  history reset), transit data quality and the six Round 10 coordinator
+  characterization suites (widgets, saved places, location, realtime, trip
+  lifecycle/navigation, directions planning/offers).
 - 134 Swift Testing tests in 26 suites cover the realtime and trip coordinator
   units, the six Round 10 characterizations, heat/refresh/overlay policy, map
   camera logic, station layout/importance, picked-journey map scope, view models, recent-age formatting,
@@ -398,8 +388,8 @@ UITests/      Launch-level UI tests
   independently of Xcode.
 - `scripts/lint.sh` runs SwiftLint with a small opt-in rule set (`force_cast`,
   `force_try`, `force_unwrapping`, `empty_count`, `empty_string`).
-- `.github/workflows/ci.yml` generates the project, lints, runs unit + UI tests
-  on the first available iPhone simulator and builds the watch scheme.
+- `.github/workflows/ci.yml` generates the project, lints and runs unit + UI
+  tests on the first available iPhone simulator.
 
 ## Reports
 

@@ -70,7 +70,7 @@ struct TripActivityAttributes: ActivityAttributes {
         var isRealtime: Bool
         var message: String
         /// 1-based current ride leg and total ride legs, so the lock screen,
-        /// Dynamic Island and watch can all say “leg 2 of 3”.
+        /// Dynamic Island can all say “leg 2 of 3”.
         var legIndex: Int
         var legCount: Int
         /// The quieter second line from `TripNavigator` (“Board line …”).

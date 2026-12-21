@@ -79,7 +79,7 @@ final class SearchViewModel {
 
     /// Records a destination the rider picked from search. Only transit stops
     /// keep a GTFS id; everything else is matched by coordinate. Kept outside
-    /// the App Group so widgets and the watch never read it.
+    /// the App Group so widgets never read it.
     func recordRecent(_ place: RoutePlace, at date: Date? = nil) {
         let stopID: String? = place.isTransitStop
             ? place.stopIndex.flatMap { store.stop(at: $0)?.id }

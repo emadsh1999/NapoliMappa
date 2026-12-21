@@ -97,7 +97,6 @@ final class LiveActivityWiringTests: XCTestCase {
         for path in [
             "Support/Info.plist",
             "Support/HowToGoWidgets-Info.plist",
-            "Support/HowToGoWatch-Info.plist",
         ] {
             let plist = try propertyList(at: path)
             XCTAssertEqual(plist["ITSAppUsesNonExemptEncryption"] as? Bool, false, path)

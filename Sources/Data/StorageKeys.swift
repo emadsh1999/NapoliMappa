@@ -2,7 +2,7 @@ import Foundation
 
 /// Typed keys for every value the app stores in `UserDefaults`. Keeping them in
 /// one place prevents the same string drifting between the app, widget and
-/// watch targets.
+/// test targets.
 enum StorageKey {
     static let travelHistory = "travel_history_v1"
     static let decisionLogMigrated = "decision_log_v1_migrated"

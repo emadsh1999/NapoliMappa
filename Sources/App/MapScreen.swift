@@ -7,8 +7,6 @@ struct MapScreen: View {
     @State private var selectedDetent: PresentationDetent = .medium
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Namespace private var glassNamespace
     #if DEBUG
     @State private var debugStatus = ""
@@ -19,19 +17,11 @@ struct MapScreen: View {
         _model = State(initialValue: model ?? AppModel.shared)
     }
 
-    private var usesSideSheet: Bool {
-        horizontalSizeClass == .regular || verticalSizeClass == .compact
-    }
-
     private var mapControls: MapControlsModel { model.mapControlsModel }
 
     var body: some View {
         Group {
-            if usesSideSheet {
-                sideSheetLayout
-            } else {
-                compactLayout
-            }
+            compactLayout
         }
         .environment(model.searchModel)
         .environment(model.savedPlacesModel)
@@ -59,8 +49,7 @@ struct MapScreen: View {
                 .sheet(isPresented: $isCardPresented) {
                     MapCardView(
                         model: model,
-                        selectedDetent: $selectedDetent,
-                        isSideSheet: false
+                        selectedDetent: $selectedDetent
                     )
                     .presentationDetents([.height(150), .medium, .large], selection: $selectedDetent)
                     .presentationBackgroundInteraction(.enabled(upThrough: .medium))
@@ -68,28 +57,6 @@ struct MapScreen: View {
                     .presentationCornerRadius(24)
                     .interactiveDismissDisabled()
                 }
-        }
-    }
-
-    private var sideSheetLayout: some View {
-        GeometryReader { proxy in
-            let panelWidth = min(400, max(320, proxy.size.width * 0.42))
-            ZStack(alignment: .trailing) {
-                mapContent(trailingInset: panelWidth + 24, cardBottomInset: 0)
-
-                MapCardView(
-                    model: model,
-                    selectedDetent: $selectedDetent,
-                    isSideSheet: true
-                )
-                .frame(width: panelWidth)
-                .frame(maxHeight: .infinity)
-                .glassBackground(RoundedRectangle(cornerRadius: 24, style: .continuous))
-                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-                .padding(.trailing, 12)
-                .padding(.vertical, 12)
-                .accessibilitySortPriority(0)
-            }
         }
     }
 

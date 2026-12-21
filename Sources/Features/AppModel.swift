@@ -207,7 +207,7 @@ final class AppModel {
         set { directions.focusedLegID = newValue }
     }
     /// Current-leg progress for the followed journey, mirrored from
-    /// `tripNavigator` for the Live Activity, watch and reminder planner.
+    /// `tripNavigator` for the Live Activity and reminder planner.
     private(set) var tripProgress: TripProgress? {
         get { trip.tripProgress }
         set { trip.tripProgress = newValue }

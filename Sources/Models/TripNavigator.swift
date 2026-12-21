@@ -101,8 +101,8 @@ struct TripNavigator: Equatable, Sendable {
 
     var hasArrived: Bool { phase == .arrived }
 
-    /// Compatibility snapshot for the Live Activity, watch payload and
-    /// per-leg reminder planner, which consume `TripProgress`.
+    /// Compatibility snapshot for the Live Activity payload and per-leg
+    /// reminder planner, which consume `TripProgress`.
     var progressSnapshot: TripProgress {
         TripProgress(
             rideIndex: rideIndex,

@@ -55,8 +55,8 @@ enum LiveActivityUpdatePolicy {
 }
 
 /// Owns the trip-following side effects that are independent of map state:
-/// quiet per-leg reminders, the Live Activity lifecycle and the watch trip
-/// snapshot. `AppModel` still decides what a trip is and builds the payloads.
+/// quiet per-leg reminders, the Live Activity lifecycle and trip snapshots.
+/// `AppModel` still decides what a trip is and builds the payloads.
 @MainActor
 @Observable
 final class TripCoordinator {
@@ -420,9 +420,9 @@ final class TripCoordinator {
         publishWidget()
     }
 
-    /// Builds the one payload both the Live Activity and the watch render from
-    /// the current `TripProgress` leg. Any ride mode is allowed; only a current
-    /// ANM surface bus can supply live ETA/stops-away data.
+    /// Builds the one payload the Live Activity renders from the current
+    /// `TripProgress` leg. Any ride mode is allowed; only a current ANM
+    /// surface bus can supply live ETA/stops-away data.
     private func activityPayload(at current: Date) -> TripActivityPayload? {
         guard isRiding,
               let journey = currentJourney(),
@@ -695,9 +695,9 @@ final class TripCoordinator {
 
     // MARK: - Payload builders
 
-    /// The one payload both the Live Activity and the watch render from the
-    /// current `TripProgress` leg. Any ride mode is allowed; only a current
-    /// ANM surface bus can supply live ETA/stops-away data.
+    /// The one payload the Live Activity renders from the current
+    /// `TripProgress` leg. Any ride mode is allowed; only a current ANM
+    /// surface bus can supply live ETA/stops-away data.
     static func activityPayload(
         journey: TransitJourney,
         progress: TripProgress,

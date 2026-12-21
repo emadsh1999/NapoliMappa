@@ -2,7 +2,7 @@ import Foundation
 import CoreLocation
 
 /// One destination the rider picked from search recently. Kept only on this
-/// device (outside the shared App Group) so widgets and the watch never see it.
+/// device (outside the shared App Group) so widgets never see it.
 struct RecentSearch: Identifiable, Codable, Equatable, Sendable {
     let id: String
     let name: String
