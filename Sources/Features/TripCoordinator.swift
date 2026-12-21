@@ -156,7 +156,6 @@ final class TripCoordinator {
     @discardableResult
     func updateLiveActivity(payload: TripActivityPayload?, at current: Date) -> Bool {
         guard let payload else {
-            let wasShowing = lastLiveActivityState != nil
             liveActivity.end()
             lastLiveActivityState = nil
             lastLiveActivityUpdate = nil
