@@ -18,20 +18,18 @@ enum JourneyMapScope {
         })
     }
 
-    /// True when a vehicle runs on one of the journey's ride legs, in the
-    /// leg's direction when the feed specifies one.
+    /// True when a vehicle runs on one of the journey's picked route lines.
+    /// Direction is deliberately ignored: a live bus travelling the other way
+    /// on the same line is still live movement on the picked route, and the
+    /// map should show it rather than leaving the route looking empty.
     static func includes(_ vehicle: LiveVehicle, in journey: TransitJourney) -> Bool {
         journey.rideLegs.contains { leg in
-            guard leg.routeIndex == vehicle.routeIndex else { return false }
-            if let direction = leg.direction {
-                return vehicle.direction == direction
-            }
-            return true
+            leg.routeIndex == vehicle.routeIndex
         }
     }
 
     /// Leaves the vehicle list untouched outside a journey; inside a journey
-    /// drops every vehicle that is not on one of its picked ride legs.
+    /// drops every vehicle that is not on one of its picked route lines.
     static func vehicles(_ vehicles: [LiveVehicle], for journey: TransitJourney?) -> [LiveVehicle] {
         guard let journey else { return vehicles }
         return vehicles.filter { includes($0, in: journey) }

@@ -68,20 +68,20 @@ struct JourneyMapScopeTests {
         )
     }
 
-    @Test("Only vehicles on the picked journey's routes and directions stay on the map")
+    @Test("Only vehicles on the picked journey's route lines stay on the map, in both directions")
     func vehiclesFollowPickedLegs() {
         let firstLeg = leg(id: "ride-1", routeIndex: 2, direction: 0)
         let secondLeg = leg(id: "ride-2", routeIndex: 5, direction: 1)
         let picked = journey(legs: [firstLeg, secondLeg])
         let vehicles = [
             vehicle(id: "picked-first", routeIndex: 2, direction: 0),
-            vehicle(id: "wrong-direction", routeIndex: 2, direction: 1),
+            vehicle(id: "opposite-direction", routeIndex: 2, direction: 1),
             vehicle(id: "picked-second", routeIndex: 5, direction: 1),
             vehicle(id: "other-line", routeIndex: 9, direction: 0)
         ]
 
         let kept = JourneyMapScope.vehicles(vehicles, for: picked)
-        #expect(kept.map(\.id) == ["picked-first", "picked-second"])
+        #expect(kept.map(\.id) == ["picked-first", "opposite-direction", "picked-second"])
         #expect(JourneyMapScope.vehicles(vehicles, for: nil).map(\.id) == vehicles.map(\.id))
     }
 

@@ -1272,11 +1272,16 @@ struct MapCardView: View {
         let noun = count == 1 ? "bus" : "buses"
         switch model.feedStatus {
         case .live(let date):
-            if count == 0 {
+            let liveCount = model.vehicles.filter(\.isRealtime).count
+            if liveCount == 0 {
+                if count > 0 {
+                    return "No ANM bus reporting · \(count) \(noun) on timetable estimate"
+                }
                 return "No ANM bus is reporting on this line right now"
             }
             let age = max(0, Int(Date().timeIntervalSince(date)))
-            return "\(count) \(noun) · updated \(age)s ago"
+            let liveNoun = liveCount == 1 ? "bus" : "buses"
+            return "\(liveCount) \(liveNoun) · updated \(age)s ago"
         case .connecting:
             return "Connecting to live ANM GPS…"
         case .error:

@@ -116,7 +116,10 @@ types and depend on injected defaults/clock so tests run deterministically.
   riding (15 s with a route/journey visible, none when idle/backgrounded) so
   progress, follow-camera and Live Activity throttling stay current.
   `AppModel` resolves journeys and pushes the selected vehicles into the map
-  and trip coordinator.
+  and trip coordinator. A fresh feed with no live bus on the focused route or
+  direction falls back to schedule-interpolated vehicles (without the live
+  dot) rather than blanking the line; a picked journey also appends live buses
+  from every picked road leg in either direction.
 - **Directions**: a query or destination change calls `DirectionsCoordinator`,
   which gates stale requests, plans transit itineraries and road/walk/bike
   plans, resolves MapKit walking geometry, builds the overlay and records the
@@ -183,7 +186,8 @@ behaviour.
   legs (coloured, labelled and iconised by the picked line) and hides every
   other line's stations; bus stops stay limited to the journey's bus legs.
   `JourneyMapScope` applies the same rule to vehicles, keeping only those on
-  the journey's picked routes and directions. The plan is compared
+  the journey's picked route lines in either direction (other lines and
+  vehicles stay hidden). The plan is compared
   before touching annotations; `StationBadgeView` draws Apple Maps-style filled
   badges (line colour or neutral blue-grey at interchanges, white glyph,
   28/34/40 pt local/interchange/central min sizes, glyph >= 14 pt, never
@@ -366,7 +370,7 @@ UITests/      Launch-level UI tests
   persistence, history reset), transit data quality and the six Round 10
   coordinator characterization suites (widgets, saved places, location,
   realtime, trip lifecycle/navigation, directions planning/offers).
-- 132 Swift Testing tests in 26 suites cover the realtime and trip coordinator
+- 134 Swift Testing tests in 26 suites cover the realtime and trip coordinator
   units, the six Round 10 characterizations, heat/refresh/overlay policy, map
   camera logic, station layout/importance, picked-journey map scope, view models, recent-age formatting,
   trip presentation, storage-key uniqueness, trip reminder scheduling,

@@ -151,6 +151,7 @@ extension RealtimeCoordinator {
         let seconds = TransitClock.secondsSinceMidnight(current)
 
         var result: [LiveVehicle] = []
+        var freshLiveSnapshot: ANMRealtimeSnapshot?
 
         if LiveCapability.supports(route), let snapshot {
             let externalRouteID = route.id.hasPrefix("ANM:") ? String(route.id.dropFirst(4)) : route.id
@@ -176,15 +177,20 @@ extension RealtimeCoordinator {
             }
 
             if snapshot.fetchedAt.timeIntervalSinceNow > -120 {
-                // A successful poll is authoritative even when the line has
-                // no bus reporting right now (e.g. outside service hours).
-                vehicles = result
-                feedStatus = .live(snapshot.fetchedAt)
-                return
+                if !result.isEmpty {
+                    vehicles = result
+                    feedStatus = .live(snapshot.fetchedAt)
+                    return
+                }
+                // A fresh feed with no bus reporting on this line/direction
+                // must not blank the map: fall through to timetable estimates
+                // (drawn without the live dot) so the route still shows motion.
+                freshLiveSnapshot = snapshot
             }
         }
 
-        // Timetable estimates for lines without a live feed (or outside service).
+        // Timetable estimates for lines without a live feed, stale feeds or a
+        // direction with no live bus reporting right now.
         let active = store.activeTrips(
             routeIndex: routeIndex,
             direction: direction.direction,
@@ -209,7 +215,11 @@ extension RealtimeCoordinator {
 
         vehicles = result
 
-        if !LiveCapability.supports(route) {
+        if let freshLiveSnapshot {
+            // Keep reporting the feed as live, but the vehicles on the map are
+            // timetable estimates until an ANM bus reports on this direction.
+            feedStatus = .live(freshLiveSnapshot.fetchedAt)
+        } else if !LiveCapability.supports(route) {
             feedStatus = .timetable
         } else if isFetching && snapshot == nil {
             feedStatus = .connecting
@@ -224,8 +234,10 @@ extension RealtimeCoordinator {
     /// just the line currently highlighted. Each vehicle keeps its own
     /// `routeIndex`, so the map tints it with that leg's colour and label.
     ///
-    /// A bus that has already passed the rider's boarding stop is skipped: the
-    /// rider cannot catch it, so drawing it as "their" bus would be misleading.
+    /// The map is a live view of the picked route: buses in either direction
+    /// and buses that already passed the boarding stop still move on the line.
+    /// Which bus is actually catchable stays the job of the live-arrival ETA;
+    /// hiding passed buses here would make a busy line look empty.
     func appendJourneyVehicles(
         store: TransitStore,
         journey: TransitJourney?,
@@ -257,9 +269,6 @@ extension RealtimeCoordinator {
                 : route.id
 
             for vehicle in snapshot.vehicles where vehicle.routeID == externalRouteID {
-                if let vehicleDirection = vehicle.direction, vehicleDirection != direction {
-                    continue
-                }
                 if let timestamp = vehicle.timestamp,
                    now.timeIntervalSince(timestamp) > 120 {
                     continue
@@ -268,19 +277,9 @@ extension RealtimeCoordinator {
                 let trip = matchedLiveTrip(
                     for: vehicle,
                     routeIndex: routeIndex,
-                    direction: direction,
+                    direction: vehicle.direction ?? direction,
                     store: store
                 )
-                if let trip,
-                   let boardingPosition = trip.stops.firstIndex(where: {
-                       $0.stopIndex == leg.boardingStopIndex
-                   }) {
-                    // The feed's current_stop_sequence is 1-based.
-                    if let sequence = vehicle.currentStopSequence,
-                       sequence - 1 > boardingPosition {
-                        continue
-                    }
-                }
 
                 let id = "live-\(vehicle.id)"
                 guard !seen.contains(id) else { continue }
