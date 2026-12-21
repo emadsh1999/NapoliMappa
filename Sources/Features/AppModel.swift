@@ -116,11 +116,16 @@ final class AppModel {
     var selectedDirectionID: String?
     var selectedStopIndex: Int?
     var trackedDestinationIndex: Int?
+    /// The tram station whose stop-timing card is open, as an index into the
+    /// map's `StationIndex.stations`. Tram stations are rail-like badges, not
+    /// numbered bus stops, so they need their own selection slot.
+    var selectedTramStationIndex: Int?
 
     /// Dismisses the stop-timing card and clears the selected stop. Called from
     /// the card's Close button and from tapping empty map space.
     func dismissStopCard() {
         selectedStopIndex = nil
+        selectedTramStationIndex = nil
     }
     var vehicles: [LiveVehicle] {
         get { realtime.vehicles }
@@ -445,6 +450,7 @@ final class AppModel {
             self?.selectedDirectionID = directionID
             self?.selectedStopIndex = stopIndex
             self?.trackedDestinationIndex = destination
+            self?.selectedTramStationIndex = nil
         }
         directions.resetRouteSelectionForPlan = { [weak self] in
             self?.selectedRouteIndex = nil
@@ -1252,6 +1258,31 @@ final class AppModel {
         )
     }
 
+    /// Applies a stop chosen from the stop-timing card. A bus card uses the
+    /// already tracked line; a tram station card carries its own tram line and
+    /// direction, so choosing a different line switches the tracked line to
+    /// it first and keeps the card open on the tram station.
+    func chooseStopFromTimingCard(
+        option: StopTimingOption,
+        stationIndex: Int?,
+        setDestination: Bool
+    ) {
+        if selectedRouteIndex != option.routeIndex || selectedDirectionID != option.directionID {
+            applySelection(
+                routeIndex: option.routeIndex,
+                directionID: option.directionID,
+                stopIndex: option.stopIndex,
+                destinationStopIndex: setDestination ? option.stopIndex : nil
+            )
+        } else {
+            selectedStopIndex = option.stopIndex
+            if setDestination {
+                trackedDestinationIndex = option.stopIndex
+            }
+        }
+        selectedTramStationIndex = stationIndex
+    }
+
     func clearSelection() {
         directions.clearSelection()
     }
@@ -1650,6 +1681,25 @@ final class AppModel {
 
         if environment["DEMO_PLANNER"] == "1" {
             openSearch()
+        }
+
+        if let stationName = environment["DEMO_TRAM_STATION"] {
+            // Debug/UI-test harness: open the tram timing card for the first
+            // tram station matching the query ("1" picks the first one).
+            let stationIndex = StationIndex(store: store)
+            let match = stationIndex.stations.enumerated().first { _, station in
+                guard !TramStationTimingResolver.options(for: station, store: store).isEmpty else {
+                    return false
+                }
+                if stationName == "1" { return true }
+                return station.stopIndices.contains { stopIndex in
+                    store.stop(at: stopIndex)?.name.localizedCaseInsensitiveContains(stationName) == true
+                }
+            }
+            if let match {
+                selectedStopIndex = nil
+                selectedTramStationIndex = match.offset
+            }
         }
 
         if environment["DEMO_PICKER"] == "1" {

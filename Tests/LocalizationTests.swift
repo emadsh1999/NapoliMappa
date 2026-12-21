@@ -128,6 +128,7 @@ struct LocalizationTests {
         let italian = try italianBundle()
         let expectations = [
             "Bus approaching": "Bus in arrivo",
+            "Tram approaching": "Tram in arrivo",
             "No service left today": "Nessun servizio per oggi",
             "No upcoming departures": "Nessuna partenza in programma",
             "Board here": "Sali qui",

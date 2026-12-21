@@ -10,12 +10,16 @@ enum UserLocationPresentation {
     static let maxAccuracyRadius: CLLocationDistance = 250
 
     /// Shows the latest fix, or keeps the last known position while Core
-    /// Location is briefly without a fix.
+    /// Location is briefly without a fix. Bogus coordinates (NaN, out of
+    /// range, Null Island or far outside Naples) are ignored so the map never
+    /// centers on the open ocean.
     static func displayedCoordinate(
         fix: CLLocationCoordinate2D?,
         lastKnown: CLLocationCoordinate2D?
     ) -> CLLocationCoordinate2D? {
-        fix ?? lastKnown
+        if let fix, LocationValidation.isUsableCoordinate(fix) { return fix }
+        if let lastKnown, LocationValidation.isUsableCoordinate(lastKnown) { return lastKnown }
+        return nil
     }
 
     /// True when a retained position is shown in place of a missing fix, so
@@ -24,7 +28,9 @@ enum UserLocationPresentation {
         fix: CLLocationCoordinate2D?,
         lastKnown: CLLocationCoordinate2D?
     ) -> Bool {
-        fix == nil && lastKnown != nil
+        let usableFix = fix.flatMap { LocationValidation.isUsableCoordinate($0) ? $0 : nil }
+        let usableLastKnown = lastKnown.flatMap { LocationValidation.isUsableCoordinate($0) ? $0 : nil }
+        return usableFix == nil && usableLastKnown != nil
     }
 
     /// Only a positive, finite and reasonably tight accuracy is worth drawing.

@@ -80,9 +80,14 @@ final class LocationTrackingCoordinator {
     }
 
     func setUserCoordinate(_ coordinate: CLLocationCoordinate2D?) {
-        userCoordinate = coordinate
-        if let coordinate {
+        // Only plausible coordinates ever reach the map, planner or trip
+        // state. Invalid direct/debug assignments clear the live fix instead
+        // of letting a bogus point drag the camera or feed MapKit.
+        if let coordinate, LocationValidation.isUsableCoordinate(coordinate) {
+            userCoordinate = coordinate
             retainedUserCoordinate = coordinate
+        } else {
+            userCoordinate = nil
         }
     }
 
@@ -128,6 +133,9 @@ final class LocationTrackingCoordinator {
     }
 
     private func handleUpdate(_ location: CLLocation) {
+        // Defense in depth: even a substitute provider cannot push a stale,
+        // inaccurate, out-of-area or Null Island fix into the map/UI state.
+        guard LocationPolicy.accepts(location, now: now()) else { return }
         setUserCoordinate(location.coordinate)
         userHorizontalAccuracy = location.horizontalAccuracy
         userCourse = UserLocationPresentation.heading(from: location.course)

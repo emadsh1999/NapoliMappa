@@ -46,6 +46,14 @@ enum MapCameraHelper {
         is3D ? .realistic : .flat
     }
 
+    /// True for a finite coordinate inside the valid latitude/longitude range.
+    /// Guards every MapKit camera/annotation call against NaN or ±infinity.
+    static func isValidCoordinate(_ coordinate: CLLocationCoordinate2D) -> Bool {
+        coordinate.latitude.isFinite
+            && coordinate.longitude.isFinite
+            && CLLocationCoordinate2DIsValid(coordinate)
+    }
+
     /// Returns a copy of the current camera with only its pitch changed, so
     /// toggling 2D/3D keeps the rider's centre, zoom, rotation and region.
     static func camera(from current: MKMapCamera, is3D: Bool) -> MKMapCamera {
@@ -76,6 +84,7 @@ enum MapCameraHelper {
     /// resets a 3D view or fights a pinch-zoom.
     static func camera(from current: MKMapCamera, centeredAt coordinate: CLLocationCoordinate2D) -> MKMapCamera {
         let copy = (current.copy() as? MKMapCamera) ?? MKMapCamera()
+        guard isValidCoordinate(coordinate) else { return copy }
         copy.centerCoordinate = coordinate
         copy.centerCoordinateDistance = current.centerCoordinateDistance
         copy.heading = current.heading

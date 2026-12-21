@@ -217,4 +217,127 @@ final class UserLocationMarkerTests: XCTestCase {
             XCTAssertFalse((unit["value"] as? String ?? "").isEmpty, key)
         }
     }
+
+    // MARK: Location plausibility hardening
+
+    func testLocationValidationRejectsBogusCoordinates() {
+        XCTAssertTrue(LocationValidation.isUsableCoordinate(dante))
+        XCTAssertFalse(LocationValidation.isUsableCoordinate(CLLocationCoordinate2D(latitude: 0, longitude: 0)))
+        XCTAssertFalse(LocationValidation.isUsableCoordinate(
+            CLLocationCoordinate2D(latitude: 51.5074, longitude: -0.1278)
+        ), "a fix in London must never drag the Naples map away")
+        XCTAssertFalse(LocationValidation.isUsableCoordinate(
+            CLLocationCoordinate2D(latitude: .nan, longitude: 14.25)
+        ))
+        XCTAssertFalse(LocationValidation.isUsableCoordinate(
+            CLLocationCoordinate2D(latitude: 40.84, longitude: .infinity)
+        ))
+        XCTAssertFalse(LocationValidation.isUsableCoordinate(CLLocationCoordinate2D(latitude: 91, longitude: 14.25)))
+        XCTAssertFalse(LocationValidation.isUsableCoordinate(CLLocationCoordinate2D(latitude: 40.84, longitude: 181)))
+    }
+
+    func testLocationPolicyRejectsStaleInaccurateNullIslandAndFarFixes() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func fix(
+            _ coordinate: CLLocationCoordinate2D = CLLocationCoordinate2D(latitude: 40.8437, longitude: 14.2527),
+            accuracy: CLLocationAccuracy = 20,
+            timestamp: Date
+        ) -> CLLocation {
+            CLLocation(
+                coordinate: coordinate,
+                altitude: 0,
+                horizontalAccuracy: accuracy,
+                verticalAccuracy: 5,
+                timestamp: timestamp
+            )
+        }
+
+        XCTAssertTrue(LocationPolicy.accepts(fix(timestamp: now), now: now))
+        XCTAssertTrue(LocationPolicy.accepts(fix(timestamp: now.addingTimeInterval(-30)), now: now))
+        XCTAssertFalse(LocationPolicy.accepts(fix(timestamp: now.addingTimeInterval(-600)), now: now), "stale cached fix")
+        XCTAssertFalse(LocationPolicy.accepts(fix(timestamp: now.addingTimeInterval(600)), now: now), "future timestamp")
+        XCTAssertFalse(LocationPolicy.accepts(fix(accuracy: -1, timestamp: now), now: now))
+        XCTAssertFalse(LocationPolicy.accepts(fix(accuracy: 500, timestamp: now), now: now))
+        XCTAssertFalse(LocationPolicy.accepts(fix(accuracy: .nan, timestamp: now), now: now))
+        XCTAssertFalse(LocationPolicy.accepts(
+            fix(CLLocationCoordinate2D(latitude: 0, longitude: 0), timestamp: now),
+            now: now
+        ), "Null Island is never a real fix")
+        XCTAssertFalse(LocationPolicy.accepts(
+            fix(CLLocationCoordinate2D(latitude: 51.5074, longitude: -0.1278), timestamp: now),
+            now: now
+        ), "out-of-area fixes are ignored")
+    }
+
+    func testDisplayedCoordinateAndSearchingIgnoreInvalidValues() {
+        let bogus = CLLocationCoordinate2D(latitude: 0, longitude: 0)
+        let nan = CLLocationCoordinate2D(latitude: .nan, longitude: 14.25)
+
+        let fallback = UserLocationPresentation.displayedCoordinate(fix: bogus, lastKnown: dante)
+        XCTAssertEqual(fallback?.latitude ?? 0, dante.latitude, accuracy: 0.000_001)
+        let fallbackNaN = UserLocationPresentation.displayedCoordinate(fix: nan, lastKnown: toledo)
+        XCTAssertEqual(fallbackNaN?.latitude ?? 0, toledo.latitude, accuracy: 0.000_001)
+        XCTAssertNil(UserLocationPresentation.displayedCoordinate(fix: bogus, lastKnown: bogus))
+        XCTAssertNil(UserLocationPresentation.displayedCoordinate(fix: nil, lastKnown: nan))
+
+        XCTAssertTrue(UserLocationPresentation.isSearching(fix: bogus, lastKnown: dante))
+        XCTAssertFalse(UserLocationPresentation.isSearching(fix: dante, lastKnown: toledo))
+        XCTAssertFalse(UserLocationPresentation.isSearching(fix: bogus, lastKnown: bogus))
+    }
+
+    func testAppModelIgnoresInvalidDirectCoordinateAssignments() throws {
+        let model = AppModel(preview: true)
+        let original = try XCTUnwrap(model.displayedUserCoordinate)
+
+        model.userCoordinate = CLLocationCoordinate2D(latitude: 0, longitude: 0)
+        XCTAssertNil(model.userCoordinate)
+        XCTAssertEqual(model.displayedUserCoordinate?.latitude ?? 0, original.latitude, accuracy: 0.000_001)
+        XCTAssertTrue(model.isSearchingForUserLocation)
+
+        model.userCoordinate = CLLocationCoordinate2D(latitude: .nan, longitude: 14.25)
+        XCTAssertNil(model.userCoordinate)
+
+        model.userCoordinate = toledo
+        XCTAssertEqual(model.userCoordinate?.latitude ?? 0, toledo.latitude, accuracy: 0.000_001)
+        XCTAssertFalse(model.isSearchingForUserLocation)
+    }
+
+    func testMapCameraGuardsInvalidCoordinates() {
+        XCTAssertTrue(MapCameraHelper.isValidCoordinate(dante))
+        XCTAssertFalse(MapCameraHelper.isValidCoordinate(CLLocationCoordinate2D(latitude: .nan, longitude: 14.25)))
+        XCTAssertFalse(MapCameraHelper.isValidCoordinate(CLLocationCoordinate2D(latitude: 40.84, longitude: .infinity)))
+        XCTAssertFalse(MapCameraHelper.isValidCoordinate(CLLocationCoordinate2D(latitude: 91, longitude: 14.25)))
+
+        let camera = MKMapCamera(lookingAtCenter: dante, fromDistance: 1_800, pitch: 0, heading: 0)
+        let unchanged = MapCameraHelper.camera(
+            from: camera,
+            centeredAt: CLLocationCoordinate2D(latitude: .nan, longitude: 14.25)
+        )
+        XCTAssertEqual(unchanged.centerCoordinate.latitude, dante.latitude, accuracy: 0.000_001)
+        XCTAssertEqual(unchanged.centerCoordinate.longitude, dante.longitude, accuracy: 0.000_001)
+    }
+
+    func testSharedLocationStoreRejectsBogusFixes() throws {
+        let suite = "LocationValidationTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let valid = CLLocation(
+            coordinate: dante,
+            altitude: 0,
+            horizontalAccuracy: 20,
+            verticalAccuracy: 5,
+            timestamp: now
+        )
+        XCTAssertTrue(SharedLocationStore.record(valid, defaults: defaults))
+        XCTAssertEqual(SharedLocationStore.lastKnown(from: defaults)?.latitude ?? 0, dante.latitude, accuracy: 0.000_001)
+
+        let bogus = CLLocation(latitude: 0, longitude: 0)
+        XCTAssertFalse(SharedLocationStore.record(bogus, defaults: defaults))
+        XCTAssertEqual(SharedLocationStore.lastKnown(from: defaults)?.latitude ?? 0, dante.latitude, accuracy: 0.000_001)
+
+        let farAway = SharedLocation(latitude: 51.5074, longitude: -0.1278, updatedAt: now)
+        defaults.set(try JSONEncoder().encode(farAway), forKey: SharedLocationStore.storageKey)
+        XCTAssertNil(SharedLocationStore.lastKnown(from: defaults))
+    }
 }

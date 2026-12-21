@@ -109,7 +109,14 @@ types and depend on injected defaults/clock so tests run deterministically.
 
 - **Location**: `CLLocationManager` → `LocationProvider` → `LocationTrackingCoordinator`
   updates observable position/state, records the shared location for widgets and
-  calls back into `AppModel` for refresh/reranking and widget publishing.
+  calls back into `AppModel` for refresh/reranking and widget publishing. Every fix
+  passes through shared plausibility checks (`LocationValidation.isUsableCoordinate`
+  / `LocationPolicy.accepts`) that reject NaN/out-of-range coordinates, Null Island
+  `(0, 0)`, stale or future timestamps, wide/NaN/negative accuracy and fixes far
+  outside the bundled Naples service area, so a bogus cell/Wi-Fi fix can never drag
+  the map onto all-blue water or feed MapKit an invalid coordinate. `SharedLocationStore`
+  validates before persisting and `displayedCoordinate`/`isSearching` skip unusable
+  fixes while retaining the last good position.
 - **Realtime buses**: `RealtimeCoordinator` polls BusOne every 15 s while the
   scene is active or a trip is followed, detects a changed rerank key, and
   asks `AppModel` to refresh. Its refresh loop ticks every 1 s while waiting or
@@ -200,20 +207,27 @@ behaviour.
   Station/bus name labels are separate collision-managed annotations sitting
   below their badge (`offsetY` clears the 28/34/40 pt circle) so a label can
   never hide its own marker.
-- **Stop-timing card** — tapping a numbered stop opens `StopTimingCardView`
-  inside a `UIHostingController` added to the map with explicit Auto Layout
-  constraints (`safeAreaRegions = []`, so the map's ignored safe area does not
-  shift it). `syncStopCard(with:)` runs from `updateUIView` and again after the
-  visible-region annotation diff, because MapKit only reports a usable region
-  after the first SwiftUI update; the card shows once the selected stop's marker
-  exists and hides when **Close** or an empty-map tap clears
-  `selectedStopIndex`, when the stop leaves the active line/journey, or while
-  its marker is scrolled out of the viewport (it returns when the marker
-  re-enters). Positioning
-  clamps between the window's top safe area + floating header (60 pt) and the
-  compact bottom sheet's current detent (`cardBottomInset`), so the card and its
+- **Stop-timing card** — tapping a numbered bus/trolleybus stop opens
+  `StopTimingCardView` inside a `UIHostingController` added to the map with explicit
+  Auto Layout constraints (`safeAreaRegions = []`, so the map's ignored safe area does
+  not shift it). Tapping a tram station whose lines include at least one tram opens
+  the same card, scoped to every tram line calling there, with the rider's tracked
+  tram line leading and a compact line chooser when several lines share the station.
+  Metro, rail and funicular stations (including rail+tram interchanges) keep the old
+  dismiss-only behaviour; interchanges show tram lines only. `syncStopCard(with:)`
+  runs from `updateUIView` and again after the visible-region annotation diff,
+  because MapKit only reports a usable region after the first SwiftUI update; the
+  card shows once the selected marker exists and hides when **Close** or an empty-map
+  tap clears the selection, when the stop leaves the active line/journey, or while
+  its marker is scrolled out of the viewport (it returns when the marker re-enters).
+  Positioning clamps between the window's top safe area + floating header (60 pt) and
+  the compact bottom sheet's current detent (`cardBottomInset`), so the card and its
   **Close** button stay tappable above the sheet. The card owns a 15-second
   `TimelineView`; the map's one-second tick never rebuilds it.
+  **Board here** and **Set as destination** select the card's route/direction/stop
+  through `AppModel.chooseStopFromTimingCard`, which switches the tracked line to a
+  different tram line when needed, keeps the station card open, and never clears
+  journey state.
 - **Motion and accessibility** — Reduce Motion is honoured by the map 2D/3D
   toggle and the Saved-places Edit-mode animation (`withAnimation(nil)`),
   the stop-timing card's VoiceOver label is localised (stop, line, approaching/

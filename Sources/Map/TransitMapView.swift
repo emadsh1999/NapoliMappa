@@ -87,10 +87,15 @@ struct TransitMapView: UIViewRepresentable {
         /// by stop index. Recomputed whenever the plan inputs change so a
         /// refresh tick never renumbers.
         private var busNumbering: [Int: BusStopNumbering] = [:]
-        /// The stop timing callout, presented above the tapped bus-stop marker
-        /// and refreshed only while visible.
+        /// The stop timing callout, presented above the tapped stop/station
+        /// marker and refreshed only while visible.
+        private enum StopCardKey: Equatable {
+            case bus(stopIndex: Int)
+            case tram(stationIndex: Int)
+        }
         private var stopCardHost: UIHostingController<StopTimingCardView>?
-        private var stopCardStopIndex: Int?
+        private var stopCardKey: StopCardKey?
+        private var stopCardTarget: StopTimingTarget?
         private var stopCardLeading: NSLayoutConstraint?
         private var stopCardTop: NSLayoutConstraint?
         private var stopCardWidth: NSLayoutConstraint?
@@ -371,6 +376,7 @@ struct TransitMapView: UIViewRepresentable {
         }
 
         private func center(on coordinate: CLLocationCoordinate2D, distance: CLLocationDistance, animated: Bool) {
+            guard MapCameraHelper.isValidCoordinate(coordinate) else { return }
             mapView.setCamera(
                 MapCameraHelper.centeredCamera(at: coordinate, distance: distance, is3D: currentIs3D),
                 animated: animated
@@ -867,21 +873,81 @@ struct TransitMapView: UIViewRepresentable {
                 setTapped(false, for: old)
             }
             selectedStopKey = key
+            guard let model else { return }
             switch key {
             case .bus(let stopIndex):
-                guard let model,
-                      model.selectedRouteIndex != nil,
+                guard model.selectedRouteIndex != nil,
                       let coordinate = busStopAnnotations[stopIndex]?.coordinate else {
-                    model?.selectedStopIndex = nil
+                    model.dismissStopCard()
                     hideStopCard()
                     return
                 }
+                model.selectedTramStationIndex = nil
                 model.selectedStopIndex = stopIndex
-                showStopCard(stopIndex: stopIndex, coordinate: coordinate)
-            case .station, .none:
-                model?.selectedStopIndex = nil
+                if let target = busStopCardTarget(model: model, stopIndex: stopIndex) {
+                    showStopCard(key: .bus(stopIndex: stopIndex), target: target, coordinate: coordinate)
+                }
+            case .station(let stationPosition):
+                // A tram station opens the same timing card as a bus stop,
+                // scoped to the tram line(s) calling there. Metro, rail and
+                // funicular stations keep the old dismiss-only behaviour.
+                model.dismissStopCard()
+                if let stations = stationIndex,
+                   stations.stations.indices.contains(stationPosition),
+                   !TramStationTimingResolver.options(
+                       for: stations.stations[stationPosition],
+                       store: model.store
+                   ).isEmpty {
+                    model.selectedTramStationIndex = stationPosition
+                    syncStopCard(with: model)
+                } else {
+                    hideStopCard()
+                }
+            case .none:
+                model.dismissStopCard()
                 hideStopCard()
             }
+        }
+
+        /// Builds the card target for a numbered bus/trolleybus stop from the
+        /// tracked surface line and direction.
+        private func busStopCardTarget(model: AppModel, stopIndex: Int) -> StopTimingTarget? {
+            guard let routeIndex = model.selectedRouteIndex,
+                  let direction = model.selectedDirection else { return nil }
+            return StopTimingTarget(
+                stationIndex: nil,
+                stopName: model.store.stop(at: stopIndex)?.name ?? "",
+                options: [StopTimingOption(
+                    routeIndex: routeIndex,
+                    directionID: direction.id,
+                    direction: direction.direction,
+                    headsign: direction.headsign,
+                    stopIndex: stopIndex
+                )]
+            )
+        }
+
+        /// Builds the card target for a tram station: every tram line calling
+        /// there, with the rider's tracked tram line (if any) first.
+        private func tramStationCardTarget(model: AppModel, stationPosition: Int) -> StopTimingTarget? {
+            guard let stations = stationIndex,
+                  stations.stations.indices.contains(stationPosition) else { return nil }
+            let station = stations.stations[stationPosition]
+            let options = TramStationTimingResolver.options(
+                for: station,
+                store: model.store,
+                preferredRouteIndex: model.selectedRouteIndex,
+                preferredDirectionID: model.selectedDirectionID
+            )
+            guard !options.isEmpty else { return nil }
+            let name = station.stopIndices
+                .compactMap { model.store.stops.indices.contains($0) ? model.store.stops[$0].name : nil }
+                .first ?? "Station"
+            return StopTimingTarget(
+                stationIndex: stationPosition,
+                stopName: name,
+                options: options
+            )
         }
 
         /// Shows, repositions or hides the stop-timing card so it always
@@ -890,23 +956,39 @@ struct TransitMapView: UIViewRepresentable {
         /// runs before MapKit reports a usable region) an existing selection
         /// waits rather than being dismissed.
         private func syncStopCard(with model: AppModel) {
-            var showsStopCard = true
             #if DEBUG
-            if hidesDemoStopCard { showsStopCard = false }
-            #endif
-            guard showsStopCard,
-                  let stopIndex = model.selectedStopIndex,
-                  model.selectedRouteIndex != nil else {
+            // DEMO_HIDE_STOP_CARD=1 suppresses the card for debug screenshots.
+            if hidesDemoStopCard {
                 hideStopCard()
                 return
             }
-            if let coordinate = busStopAnnotations[stopIndex]?.coordinate {
-                if stopCardStopIndex != stopIndex {
-                    showStopCard(stopIndex: stopIndex, coordinate: coordinate)
-                } else {
-                    repositionStopCard(at: coordinate)
+            #endif
+
+            // A tram station card takes precedence and does not need a tracked
+            // surface line: the station's own tram lines supply the target.
+            if let stationPosition = model.selectedTramStationIndex {
+                if let coordinate = stationAnnotations[stationPosition]?.coordinate,
+                   let target = tramStationCardTarget(model: model, stationPosition: stationPosition) {
+                    showStopCard(key: .tram(stationIndex: stationPosition), target: target, coordinate: coordinate)
+                } else if stopCardKey != nil
+                            || (hasBuiltStopPlan && stationAnnotations[stationPosition] == nil) {
+                    // Either the station scrolled out of the viewport, zoom
+                    // hid it, or it is no longer part of the active journey.
+                    hideStopCard()
                 }
-            } else if stopCardStopIndex != nil
+                return
+            }
+
+            guard let stopIndex = model.selectedStopIndex,
+                  model.selectedRouteIndex != nil,
+                  model.selectedDirection != nil else {
+                hideStopCard()
+                return
+            }
+            if let coordinate = busStopAnnotations[stopIndex]?.coordinate,
+               let target = busStopCardTarget(model: model, stopIndex: stopIndex) {
+                showStopCard(key: .bus(stopIndex: stopIndex), target: target, coordinate: coordinate)
+            } else if stopCardKey != nil
                         || (hasBuiltStopPlan && !stopPlan.busStops.contains(where: { $0.stopIndex == stopIndex })) {
                 // Either the marker scrolled out of the viewport or the stop
                 // is no longer part of the active line/journey.
@@ -917,13 +999,22 @@ struct TransitMapView: UIViewRepresentable {
         /// Presents the stop timing callout above the given marker. The card
         /// refreshes only while visible via its own `TimelineView`; the map's
         /// one-second tick never touches it.
-        private func showStopCard(stopIndex: Int, coordinate: CLLocationCoordinate2D) {
-            guard let model,
-                  stopCardStopIndex != stopIndex else { return }
-            stopCardStopIndex = stopIndex
-            let card = StopTimingCardView(model: model, stopIndex: stopIndex)
+        private func showStopCard(
+            key: StopCardKey,
+            target: StopTimingTarget,
+            coordinate: CLLocationCoordinate2D
+        ) {
+            guard let model else { return }
+            let card = StopTimingCardView(model: model, target: target) { [weak self] in
+                guard let self,
+                      let key = self.stopCardKey,
+                      let coordinate = self.stopCardCoordinate(for: key) else { return }
+                self.repositionStopCard(at: coordinate)
+            }
             if let host = stopCardHost {
-                host.rootView = card
+                if stopCardKey != key || stopCardTarget != target {
+                    host.rootView = card
+                }
                 host.view.isHidden = false
             } else {
                 let host = UIHostingController(rootView: card)
@@ -944,12 +1035,15 @@ struct TransitMapView: UIViewRepresentable {
                 stopCardHeight = height
                 stopCardHost = host
             }
+            stopCardKey = key
+            stopCardTarget = target
             repositionStopCard(at: coordinate)
         }
 
         private func hideStopCard() {
+            stopCardKey = nil
+            stopCardTarget = nil
             guard let host = stopCardHost else { return }
-            stopCardStopIndex = nil
             NSLayoutConstraint.deactivate([
                 stopCardLeading, stopCardTop, stopCardWidth, stopCardHeight
             ].compactMap { $0 })
@@ -961,6 +1055,16 @@ struct TransitMapView: UIViewRepresentable {
             host.removeFromParent()
             host.view.removeFromSuperview()
             stopCardHost = nil
+        }
+
+        /// Current on-screen coordinate of the marker the open card points at.
+        private func stopCardCoordinate(for key: StopCardKey) -> CLLocationCoordinate2D? {
+            switch key {
+            case .bus(let stopIndex):
+                return busStopAnnotations[stopIndex]?.coordinate
+            case .tram(let stationPosition):
+                return stationAnnotations[stationPosition]?.coordinate
+            }
         }
 
         /// Positions the stop-timing card above the marker, clamped between
@@ -1194,6 +1298,7 @@ struct TransitMapView: UIViewRepresentable {
         /// Frames a freshly chosen line's shape with room for the top header
         /// and the bottom card, matching the previous single-line fit.
         private func fitLine(_ coordinates: [CLLocationCoordinate2D]) {
+            let coordinates = coordinates.filter(MapCameraHelper.isValidCoordinate)
             guard !coordinates.isEmpty else { return }
             var rect = MKMapRect.null
             for coordinate in coordinates {
@@ -1209,6 +1314,7 @@ struct TransitMapView: UIViewRepresentable {
         }
 
         private func fit(_ coordinates: [CLLocationCoordinate2D]) {
+            let coordinates = coordinates.filter(MapCameraHelper.isValidCoordinate)
             guard !coordinates.isEmpty else { return }
 
             if coordinates.count == 1, let only = coordinates.first {
@@ -1279,6 +1385,7 @@ struct TransitMapView: UIViewRepresentable {
         }
 
         private func follow(_ coordinate: CLLocationCoordinate2D) {
+            guard MapCameraHelper.isValidCoordinate(coordinate) else { return }
             let now = Date()
             if let lastCoordinate = lastFollowCoordinate {
                 let moved = CLLocation(latitude: lastCoordinate.latitude, longitude: lastCoordinate.longitude)
@@ -1312,14 +1419,14 @@ struct TransitMapView: UIViewRepresentable {
         @objc private func handleMapTap(_ gesture: UITapGestureRecognizer) {
             guard gesture.state == .ended,
                   let model,
-                  stopCardStopIndex != nil else { return }
+                  stopCardKey != nil else { return }
             let point = gesture.location(in: mapView)
             let hitAnnotation = allMapAnnotations.contains(where: { annotation in
                 let p = mapView.convert(annotation.coordinate, toPointTo: mapView)
                 return hypot(p.x - point.x, p.y - point.y) < 28
             })
             if !hitAnnotation {
-                model.selectedStopIndex = nil
+                model.dismissStopCard()
             }
         }
 
@@ -1357,8 +1464,8 @@ struct TransitMapView: UIViewRepresentable {
                 guard let self else { return }
                 self.regionUpdateWorkItem = nil
                 self.updateVisibleStopAnnotations()
-                if let stopIndex = self.stopCardStopIndex,
-                   let coordinate = self.busStopAnnotations[stopIndex]?.coordinate {
+                if let key = self.stopCardKey,
+                   let coordinate = self.stopCardCoordinate(for: key) {
                     self.repositionStopCard(at: coordinate)
                 }
             }

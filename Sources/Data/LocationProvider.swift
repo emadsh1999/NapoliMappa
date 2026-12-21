@@ -22,6 +22,20 @@ enum LocationPolicy {
     static let idleAllowsBackgroundUpdates = false
     static let foregroundAllowsBackgroundUpdates = false
     static let trackingAllowsBackgroundUpdates = true
+
+    /// True when a Core Location fix is fresh, tight enough for the map and
+    /// lies inside the plausibility window for the bundled Naples network.
+    /// Rejects stale cached fixes, negative/wide/NaN accuracy and bogus
+    /// coordinates such as (0, 0) or fixes on the open ocean, which used to be
+    /// accepted and could auto-center the map on all-blue water.
+    static func accepts(_ location: CLLocation, now: Date = Date()) -> Bool {
+        guard LocationValidation.isUsableCoordinate(location.coordinate) else { return false }
+        let age = location.timestamp.timeIntervalSince(now)
+        guard age.isFinite, abs(age) < maxFixAge else { return false }
+        let accuracy = location.horizontalAccuracy
+        guard accuracy.isFinite, accuracy >= 0, accuracy <= maxAcceptedAccuracy else { return false }
+        return true
+    }
 }
 
 /// One place that maps a location mode to every `CLLocationManager` switch.
@@ -247,11 +261,8 @@ final class LocationProvider: NSObject, CLLocationManagerDelegate {
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         isRequestingIdleFix = false
-        guard let location = locations.last else { return }
-        // Ignore stale cached fixes and wildly inaccurate cell fixes.
-        guard abs(location.timestamp.timeIntervalSinceNow) < LocationPolicy.maxFixAge,
-              location.horizontalAccuracy >= 0,
-              location.horizontalAccuracy <= LocationPolicy.maxAcceptedAccuracy else { return }
+        guard let location = locations.last,
+              LocationPolicy.accepts(location, now: Date()) else { return }
         onUpdate?(location)
     }
 

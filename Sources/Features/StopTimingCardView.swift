@@ -1,44 +1,58 @@
 import SwiftUI
 import CoreLocation
 
-/// Compact glass callout shown above a numbered bus-stop marker when the rider
-/// taps it. Presents the next departures for the chosen line/direction at that
-/// stop. Refreshes only while visible (a `TimelineView` tick), never the
+/// Compact glass callout shown above a numbered bus-stop marker or a tram
+/// station badge when the rider taps it. Presents the next departures for the
+/// chosen line/direction at that stop. A tram station can serve several tram
+/// lines, so the card offers a compact line chooser when more than one line
+/// calls there. Refreshes only while visible (a `TimelineView` tick), never the
 /// global one-second map tick.
 struct StopTimingCardView: View {
     @Bindable var model: AppModel
-    /// The stop the rider tapped.
-    let stopIndex: Int
+    /// The stop/station and line options the card is timing.
+    let target: StopTimingTarget
+    /// Called when the card's own height may have changed (switching tram
+    /// line changes the departure rows), so the map host can re-measure it.
+    var onContentSizeChange: (() -> Void)?
 
-    private var routeIndex: Int? { model.selectedRouteIndex }
-    private var direction: RouteDirection? { model.selectedDirection }
+    @State private var chosenRouteIndex: Int?
+
     private var store: TransitStore { model.store }
-    private var stop: Stop? { store.stop(at: stopIndex) }
-
-    /// Line badge / direction text, e.g. "168 to Capodimonte".
-    private var lineHeading: String {
-        guard let route = routeIndex.flatMap({ store.route(at: $0) }),
-              let direction = direction else { return "" }
-        return "\(route.shortName) to \(direction.headsign)"
-    }
-
     private var isRiding: Bool { model.isRiding }
+    private var isTram: Bool { target.isTram }
+
+    private var activeOption: StopTimingOption? {
+        if let chosenRouteIndex,
+           let chosen = target.options.first(where: { $0.routeIndex == chosenRouteIndex }) {
+            return chosen
+        }
+        return target.options.first
+    }
 
     var body: some View {
         Group {
-            if let stop, let routeIndex, let direction = direction {
-                card(stop: stop, routeIndex: routeIndex, direction: direction)
+            if let option = activeOption,
+               let stop = store.stop(at: option.stopIndex) {
+                card(option: option, stop: stop)
             } else {
                 EmptyView()
             }
         }
         .frame(width: 300)
         .fixedSize(horizontal: false, vertical: true)
+        .onChange(of: target) { oldTarget, newTarget in
+            if oldTarget.stationIndex != newTarget.stationIndex {
+                chosenRouteIndex = nil
+            } else if let chosenRouteIndex,
+                      !newTarget.options.contains(where: { $0.routeIndex == chosenRouteIndex }) {
+                self.chosenRouteIndex = nil
+            }
+        }
     }
 
     @ViewBuilder
-    private func card(stop: Stop, routeIndex: Int, direction: RouteDirection) -> some View {
-        let result = timedResult(routeIndex: routeIndex, direction: direction, stopIndex: stopIndex)
+    private func card(option: StopTimingOption, stop: Stop) -> some View {
+        let result = timedResult(option: option)
 
         VStack(alignment: .leading, spacing: 0) {
             // Pointer triangle aiming down at the marker.
@@ -47,12 +61,12 @@ struct StopTimingCardView: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
-                    lineBadge(route: store.route(at: routeIndex))
+                    lineBadge(route: store.route(at: option.routeIndex))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(stop.name)
+                        Text(target.stopName.isEmpty ? stop.name : target.stopName)
                             .font(.headline.weight(.semibold))
                             .lineLimit(1)
-                        Text(lineHeading)
+                        Text(lineHeading(option: option))
                             .font(.caption.weight(.medium))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -63,10 +77,14 @@ struct StopTimingCardView: View {
                         .accessibilityLabel(String(localized: "Close stop timing card"))
                 }
 
+                if isTram, target.options.count > 1 {
+                    lineChooser(current: option)
+                }
+
                 if isRiding,
-                   let stopsToGo = stopsToGo(routeIndex: routeIndex, direction: direction, stopIndex: stopIndex) {
+                   let stopsToGo = stopsToGo(option: option) {
                     HStack(spacing: 4) {
-                        Image(systemName: "bus.fill")
+                        Image(systemName: isTram ? "tram.fill" : "bus.fill")
                             .font(.caption2)
                         Text("\(stopsToGo) stops to go")
                             .font(.caption.weight(.semibold))
@@ -80,7 +98,7 @@ struct StopTimingCardView: View {
                 if result.isApproaching {
                     HStack(spacing: 6) {
                         Circle().fill(Color.green).frame(width: 7, height: 7)
-                        Text("Bus approaching")
+                        Text(isTram ? "Tram approaching" : "Bus approaching")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.green)
                     }
@@ -92,9 +110,9 @@ struct StopTimingCardView: View {
                     TimelineView(.periodic(from: .now, by: 15)) { _ in
                         let fresh = StopTimingProvider.times(
                             store: store,
-                            routeIndex: routeIndex,
-                            direction: direction.direction,
-                            stopIndex: stopIndex,
+                            routeIndex: option.routeIndex,
+                            direction: option.direction,
+                            stopIndex: option.stopIndex,
                             now: Date(),
                             snapshot: model.realtimeSnapshot
                         )
@@ -111,14 +129,21 @@ struct StopTimingCardView: View {
 
                 HStack(spacing: 10) {
                     Button("Board here") {
-                        model.selectedStopIndex = stopIndex
+                        model.chooseStopFromTimingCard(
+                            option: option,
+                            stationIndex: target.stationIndex,
+                            setDestination: false
+                        )
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
 
                     Button("Set as destination") {
-                        model.selectedStopIndex = stopIndex
-                        model.trackedDestinationIndex = stopIndex
+                        model.chooseStopFromTimingCard(
+                            option: option,
+                            stationIndex: target.stationIndex,
+                            setDestination: true
+                        )
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
@@ -133,7 +158,7 @@ struct StopTimingCardView: View {
                 .strokeBorder(Color.white.opacity(0.35), lineWidth: 1)
         )
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(stopTimingAccessibilityLabel(result: result, stop: stop, direction: direction))
+        .accessibilityLabel(stopTimingAccessibilityLabel(result: result, stop: stop, option: option))
         .glassBackground(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
@@ -168,34 +193,82 @@ struct StopTimingCardView: View {
         }
     }
 
+    /// Compact chips for the tram lines sharing one station.
+    private func lineChooser(current: StopTimingOption) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(target.options) { candidate in
+                    let route = store.route(at: candidate.routeIndex)
+                    let color = RouteColor.forRoute(route).color
+                    let selected = candidate.routeIndex == current.routeIndex
+                    Button {
+                        chosenRouteIndex = candidate.routeIndex
+                        DispatchQueue.main.async { onContentSizeChange?() }
+                    } label: {
+                        Text(route?.shortName ?? "?")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(selected ? Color.white : color)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .background(
+                                Capsule().fill(selected ? color : color.opacity(0.14))
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(route?.longName.isEmpty == false
+                        ? (route?.longName ?? "")
+                        : (route?.shortName ?? ""))
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    /// Line badge / direction text, e.g. "168 to Capodimonte" or "421 to ...".
+    private func lineHeading(option: StopTimingOption) -> String {
+        let name = store.route(at: option.routeIndex)?.shortName ?? "?"
+        return "\(name) to \(option.headsign)"
+    }
+
     /// Stops remaining from the followed vehicle/boarding to this stop, when a
     /// journey is active.
-    private func stopsToGo(routeIndex: Int, direction: RouteDirection, stopIndex: Int) -> Int? {
+    private func stopsToGo(option: StopTimingOption) -> Int? {
         guard isRiding,
               let journey = model.selectedJourney,
-              let leg = journey.rideLegs.first(where: { $0.routeIndex == routeIndex && $0.direction == direction.direction }),
+              let leg = journey.rideLegs.first(where: {
+                  $0.routeIndex == option.routeIndex && $0.direction == option.direction
+              }),
               let boarding = leg.boardingStopIndex,
-              let stopIndices = model.selectedDirection?.stopIndices,
+              let stopIndices = store.directions(for: option.routeIndex)
+                .first(where: { $0.id == option.directionID })?.stopIndices,
               let boardingPos = stopIndices.firstIndex(of: boarding),
-              let targetPos = stopIndices.firstIndex(of: stopIndex),
+              let targetPos = stopIndices.firstIndex(of: option.stopIndex),
               targetPos >= boardingPos else { return nil }
         return targetPos - boardingPos
     }
 
-    private func timedResult(routeIndex: Int, direction: RouteDirection, stopIndex: Int) -> StopTimingResult {
+    private func timedResult(option: StopTimingOption) -> StopTimingResult {
         StopTimingProvider.times(
             store: store,
-            routeIndex: routeIndex,
-            direction: direction.direction,
-            stopIndex: stopIndex,
+            routeIndex: option.routeIndex,
+            direction: option.direction,
+            stopIndex: option.stopIndex,
             now: Date(),
             snapshot: model.realtimeSnapshot
         )
     }
 
-    private func stopTimingAccessibilityLabel(result: StopTimingResult, stop: Stop, direction: RouteDirection) -> String {
-        var parts = [stop.name, lineHeading]
-        if result.isApproaching { parts.append(String(localized: "Bus approaching")) }
+    private func stopTimingAccessibilityLabel(
+        result: StopTimingResult,
+        stop: Stop,
+        option: StopTimingOption
+    ) -> String {
+        let name = target.stopName.isEmpty ? stop.name : target.stopName
+        var parts = [name, lineHeading(option: option)]
+        if result.isApproaching {
+            parts.append(String(localized: isTram ? "Tram approaching" : "Bus approaching"))
+        }
         if result.noServiceToday { parts.append(String(localized: "No service left today")) }
         for row in result.rows {
             let tag = row.tag == .live ? String(localized: "Live") : String(localized: "Scheduled")
