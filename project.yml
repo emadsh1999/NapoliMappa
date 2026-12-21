@@ -3,7 +3,6 @@ options:
   bundleIdPrefix: com.EmadShakerTamrin
   deploymentTarget:
     iOS: "17.0"
-    watchOS: "10.0"
   createIntermediateGroups: true
 
 settings:
@@ -57,8 +56,6 @@ targets:
     dependencies:
       - target: HowToGoWidgets
         embed: true
-      - target: HowToGoWatch
-        embed: true
 
   HowToGoWidgets:
     type: app-extension
@@ -95,32 +92,6 @@ targets:
         MARKETING_VERSION: "0.2.0"
         CURRENT_PROJECT_VERSION: "2"
 
-  HowToGoWatch:
-    type: application
-    platform: watchOS
-    sources:
-      - path: WatchApp
-      - path: Sources/Models/SavedPlace.swift
-      - path: Sources/Watch/WatchPayloads.swift
-    info:
-      path: Support/HowToGoWatch-Info.plist
-      properties:
-        CFBundleDisplayName: HowToGo
-        CFBundleShortVersionString: "$(MARKETING_VERSION)"
-        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
-        ITSAppUsesNonExemptEncryption: false
-        WKApplication: true
-        WKCompanionAppBundleIdentifier: com.EmadShakerTamrin.HowToGo
-        WKRunsIndependentlyOfCompanionApp: false
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.EmadShakerTamrin.HowToGo.watchkitapp
-        DEVELOPMENT_TEAM: CX3KTQP74T
-        TARGETED_DEVICE_FAMILY: "4"
-        SKIP_INSTALL: YES
-        MARKETING_VERSION: "0.2.0"
-        CURRENT_PROJECT_VERSION: "2"
-
   HowToGoUITests:
     type: bundle.ui-testing
     platform: iOS
@@ -153,13 +124,6 @@ targets:
         BUNDLE_LOADER: "$(TEST_HOST)"
 
 schemes:
-  HowToGoWatch:
-    build:
-      targets:
-        HowToGoWatch: all
-    run:
-      config: Debug
-
   HowToGo:
     build:
       targets:

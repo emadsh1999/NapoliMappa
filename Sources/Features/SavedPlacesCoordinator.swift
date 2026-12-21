@@ -79,19 +79,6 @@ final class SavedPlacesCoordinator {
         return true
     }
 
-    /// Resolves a watch route request to the phone's saved record (so a
-    /// renamed place keeps its stable GTFS id) or its sent coordinates.
-    func watchRoutePlace(for request: WatchRouteRequest) -> SavedPlace {
-        viewModel.places.first { $0.id == request.placeID }
-            ?? SavedPlace(
-                id: request.placeID,
-                name: request.name,
-                subtitle: request.subtitle,
-                latitude: request.latitude,
-                longitude: request.longitude
-            )
-    }
-
     /// Two stable saved places for the saved-list UI tests and screenshots.
     func seedDemoSavedPlaces(store: TransitStore) {
         let wanted = [("DANTE", "Dante"), ("GARIBALDI", "Garibaldi")]

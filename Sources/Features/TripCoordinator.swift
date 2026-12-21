@@ -62,7 +62,6 @@ enum LiveActivityUpdatePolicy {
 final class TripCoordinator {
     @ObservationIgnored private let reminders: TripReminderScheduler
     @ObservationIgnored private let liveActivity: TripLiveActivitySink
-    @ObservationIgnored private let watchSession: PhoneWatchSession
     @ObservationIgnored private let store: TransitStore
 
     private(set) var notificationsAuthorized = false
@@ -113,12 +112,10 @@ final class TripCoordinator {
     init(
         reminders: TripReminderScheduler,
         liveActivity: TripLiveActivitySink,
-        watchSession: PhoneWatchSession,
         store: TransitStore = .shared
     ) {
         self.reminders = reminders
         self.liveActivity = liveActivity
-        self.watchSession = watchSession
         self.store = store
     }
 
@@ -163,9 +160,6 @@ final class TripCoordinator {
             liveActivity.end()
             lastLiveActivityState = nil
             lastLiveActivityUpdate = nil
-            if wasShowing {
-                watchSession.publish(trip: nil)
-            }
             return false
         }
 
@@ -184,10 +178,6 @@ final class TripCoordinator {
             }
             lastLiveActivityState = payload.state
             lastLiveActivityUpdate = current
-            watchSession.publish(trip: WatchTripSnapshot(
-                journeyID: payload.attributes.journeyID,
-                state: payload.state
-            ))
             return true
         }
 
@@ -209,20 +199,14 @@ final class TripCoordinator {
 
         lastLiveActivityState = payload.state
         lastLiveActivityUpdate = current
-        watchSession.publish(trip: WatchTripSnapshot(
-            journeyID: payload.attributes.journeyID,
-            state: payload.state
-        ))
         return false
     }
 
-    /// Ends the activity and clears the watch card when a trip is cancelled,
-    /// replaced or reset.
+    /// Ends the activity when a trip is cancelled, replaced or reset.
     func endLiveActivity() {
         liveActivity.end()
         lastLiveActivityState = nil
         lastLiveActivityUpdate = nil
-        watchSession.publish(trip: nil)
     }
 
     // MARK: - Trip lifecycle

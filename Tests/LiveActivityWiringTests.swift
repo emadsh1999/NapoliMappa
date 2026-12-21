@@ -49,19 +49,12 @@ final class LiveActivityWiringTests: XCTestCase {
         for bundleID in [
             "com.EmadShakerTamrin.HowToGo",
             "com.EmadShakerTamrin.HowToGo.widgets",
-            "com.EmadShakerTamrin.HowToGo.watchkitapp",
             "com.EmadShakerTamrin.HowToGo.tests",
         ] {
             XCTAssertTrue(project.contains(bundleID), "missing \(bundleID)")
         }
         XCTAssertTrue(project.contains("DEVELOPMENT_TEAM: CX3KTQP74T"))
         XCTAssertTrue(project.contains("Sources/Models/TripActivityAttributes.swift"))
-
-        let watchInfo = try propertyList(at: "Support/HowToGoWatch-Info.plist")
-        XCTAssertEqual(
-            watchInfo["WKCompanionAppBundleIdentifier"] as? String,
-            "com.EmadShakerTamrin.HowToGo"
-        )
     }
 
     func testWidgetBundleContainsBothWidgets() throws {

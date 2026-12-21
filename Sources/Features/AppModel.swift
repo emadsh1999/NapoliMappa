@@ -258,7 +258,6 @@ final class AppModel {
     @ObservationIgnored private var lastAutomaticProgressKey: String?
 
     private let locationTracking: LocationTrackingCoordinator
-    private let watchSession: PhoneWatchSession
     private let trip: TripCoordinator
     private let realtime: RealtimeCoordinator
     private let widgetPublishing: WidgetPublishingCoordinator
@@ -287,12 +286,9 @@ final class AppModel {
         store = transitStore
         let travelHistory = TravelHistory()
         self.history = travelHistory
-        let watch = PhoneWatchSession()
-        self.watchSession = watch
         self.trip = TripCoordinator(
             reminders: TripReminderScheduler(center: reminderCenter ?? SystemTripReminderCenter()),
-            liveActivity: TripLiveActivityController(),
-            watchSession: watch
+            liveActivity: TripLiveActivityController()
         )
         self.realtime = realtime ?? RealtimeCoordinator()
         self.widgetPublishing = widgetPublishing ?? WidgetPublishingCoordinator()
@@ -331,7 +327,6 @@ final class AppModel {
         }
         savedModel.onPlacesChanged = { [weak self] places in
             guard let self else { return }
-            self.watchSession.publish(savedPlaces: places)
             self.publishWidgetPayload()
         }
         personalisation.onTrainingCompleted = { [weak self] in
@@ -491,28 +486,6 @@ final class AppModel {
         }
 
         configureDemoClock()
-
-        watchSession.onRouteRequest = { [weak self] request, reply in
-            Task { @MainActor in
-                guard let self else {
-                    reply(false)
-                    return
-                }
-                guard (-90...90).contains(request.latitude),
-                      (-180...180).contains(request.longitude) else {
-                    reply(false)
-                    return
-                }
-                // Prefer the phone's saved record so a renamed place keeps its
-                // stable GTFS id. A place deleted since the last sync still
-                // routes by the coordinates the watch sent.
-                let saved = self.savedPlacesCoordinator.watchRoutePlace(for: request)
-                self.route(to: saved)
-                reply(true)
-            }
-        }
-        watchSession.activate()
-        watchSession.publish(savedPlaces: savedPlaces)
 
         resolvedLocationTracking.hasRouteContext = { [weak self] in
             self?.hasRouteContext ?? false

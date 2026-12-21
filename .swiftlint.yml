@@ -1,6 +1,5 @@
 included:
   - Sources
-  - WatchApp
   - WidgetExtension
 excluded:
   - build

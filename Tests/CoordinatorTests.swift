@@ -454,8 +454,7 @@ struct TripCoordinatorTests {
     ) -> (TripCoordinator, TestReminderCenter, TestLiveActivitySink) {
         let coordinator = TripCoordinator(
             reminders: TripReminderScheduler(center: center),
-            liveActivity: sink,
-            watchSession: PhoneWatchSession()
+            liveActivity: sink
         )
         return (coordinator, center, sink)
     }
